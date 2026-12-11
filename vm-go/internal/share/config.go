@@ -162,10 +162,10 @@ func GuestPath(home string, folders []Folder, path string) string {
 	}
 	for name, dir := range names(folders) {
 		if dir == path {
-			return "~/AVMShared/" + name
+			return "/Users/Shared/" + name
 		}
 	}
-	return "~/AVMShared/" + filepath.Base(path)
+	return "/Users/Shared/" + filepath.Base(path)
 }
 
 // names gives every ticked folder its name in the export.

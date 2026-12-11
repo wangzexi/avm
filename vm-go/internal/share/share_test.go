@@ -230,7 +230,7 @@ func TestGuestMountsHomeFoldersAtTheSamePlace(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 	disks := []Folder{{"/Volumes/a/Photos", true}, {"/Volumes/b/Photos", true}}
-	for path, want := range map[string]string{"/Users/me/Desktop": "~/Desktop", "/Volumes/b/Photos": "~/AVMShared/Photos-2"} {
+	for path, want := range map[string]string{"/Users/me/Desktop": "~/Desktop", "/Volumes/b/Photos": "/Users/Shared/Photos-2"} {
 		if shown := GuestPath("/Users/me", disks, path); shown != want {
 			t.Errorf("%s is shown at %s", path, shown)
 		}

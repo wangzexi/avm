@@ -10,6 +10,10 @@ support="/Library/Application Support/avm"
 until dscl . -list /Users >/dev/null 2>&1; do sleep 2; done
 id "$user" >/dev/null 2>&1 ||
 	sysadminctl -addUser "$user" -fullName "$user" -password "$password" -admin || exit 1
+# Right after the account is made the system still answers from a membership
+# cache that does not know it, so the new user is not yet an administrator.
+dsmemberutil flushcache
+dscacheutil -flushcache
 home="/Users/$user"
 createhomedir -c -u "$user"
 mkdir -p "$home/Library/Application Support/avm" "$home/Library/LaunchAgents" "$home/Library/Preferences"

@@ -204,9 +204,7 @@ func (w *routingWindow) build(ctx context.Context, image string) (string, error)
 		}
 		return "installing", err
 	}
-	if downloaded {
-		_ = os.Remove(image)
-	}
+	// The installer stays, so making the guest again does not download it again.
 	return "", nil
 }
 

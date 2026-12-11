@@ -32,7 +32,9 @@ func runMountScript(t *testing.T, home, alreadyMounted string, folders ...string
 	fake := func(name string) string { return "'" + bin + "/" + name + "'" }
 	script := strings.NewReplacer(
 		"/sbin/mount_nfs", fake("mount_nfs"), "/sbin/umount", fake("umount"), "/sbin/mount", fake("mount"),
-		"/usr/bin/defaults", fake("quiet"), "/usr/bin/killall", fake("quiet")).Replace(mountScript)
+		"/usr/bin/defaults", fake("quiet"), "/usr/bin/killall", fake("quiet"),
+		// The real /Users/Shared must stay out of the test.
+		"other=/Users/Shared", "other='"+home+"/Shared'").Replace(mountScript)
 	command := exec.Command("/bin/sh", append([]string{"-c", script, "avm", "1", "/X"}, folders...)...)
 	command.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
 	if out, err := command.CombinedOutput(); err != nil || len(out) != 0 {
@@ -58,10 +60,10 @@ func TestGuestNeverHidesItsOwnFiles(t *testing.T) {
 	}
 	got := runMountScript(t, home, "", "Desktop", "Desktop", "Documents", "Documents", "Downloads", "Downloads", "work", "code/work", "Disk", "")
 	want := `mount host:/X/Desktop ~/Desktop
-mount host:/X/Documents ~/AVMShared/Documents
-mount host:/X/Downloads ~/AVMShared/Downloads
+mount host:/X/Documents ~/Shared/Documents
+mount host:/X/Downloads ~/Shared/Downloads
 mount host:/X/work ~/code/work
-mount host:/X/Disk ~/AVMShared/Disk
+mount host:/X/Disk ~/Shared/Disk
 `
 	if got != want {
 		t.Errorf("got:\n%s", got)
@@ -75,5 +77,32 @@ func TestGuestUnmountsWhatIsNoLongerShared(t *testing.T) {
 		"/dev/disk1 on / (apfs)\n"
 	if got := runMountScript(t, home, table, "Desktop", "Desktop"); got != "umount ~/My Photos\n" {
 		t.Errorf("got:\n%s", got)
+	}
+}
+
+func TestSharedFolderOfSomethingElseIsNotCovered(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "Shared", "Disk"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "Shared", "Disk", "theirs.txt"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	for name, body := range map[string]string{"mount": "exit 0", "mount_nfs": `echo mounted >>'` + bin + `/log'`, "quiet": "exit 0"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := func(name string) string { return "'" + bin + "/" + name + "'" }
+	script := strings.NewReplacer("/sbin/mount_nfs", fake("mount_nfs"), "/sbin/mount", fake("mount"),
+		"/usr/bin/defaults", fake("quiet"), "/usr/bin/killall", fake("quiet"), "other=/Users/Shared", "other='"+home+"/Shared'").Replace(mountScript)
+	command := exec.Command("/bin/sh", "-c", script, "avm", "1", "/X", "Disk", "")
+	command.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	if err := command.Run(); err == nil {
+		t.Error("the script should report that it could not share the folder")
+	}
+	if _, err := os.Stat(filepath.Join(bin, "log")); err == nil {
+		t.Error("a folder that already holds files was covered")
 	}
 }

@@ -56,15 +56,15 @@ func startSharing(root string, done <-chan struct{}) func() {
 
 // mountScript makes the guest's mounts match the shared folders: a folder from
 // the host's home at the same place in the guest's, anything else under
-// ~/AVMShared. It takes the port, the export path, then a name and a path below
+// /Users/Shared, the place macOS keeps for sharing. It takes the port, the export path, then a name and a path below
 // home (empty for elsewhere) for each folder.
 const mountScript = `
 port=$1 export=$2
 shift 2
-other="$HOME/AVMShared"
+other=/Users/Shared
 mounted=$(/sbin/mount)
 # Earlier versions put this shortcut on the desktop.
-case "$(/usr/bin/readlink "$HOME/Desktop/Host" 2>/dev/null)" in "$other"*) /bin/rm -f "$HOME/Desktop/Host" ;; esac
+case "$(/usr/bin/readlink "$HOME/Desktop/Host" 2>/dev/null)" in "$HOME/AVMShared"*) /bin/rm -f "$HOME/Desktop/Host" ;; esac
 # A guest's .DS_Store files do not belong in the host's folders.
 /usr/bin/defaults write com.apple.desktopservices DSDontWriteNetworkStores -bool true
 wanted="|"
@@ -87,6 +87,12 @@ while [ $# -ge 2 ]; do
 		fi
 	fi
 	/bin/mkdir -p "$d" || { failed=1; continue; }
+	# Shared is used by other things too: never cover what is already in a folder there.
+	if [ "$d" != "$HOME/$below" ] && inside=$(/bin/ls -A "$d" 2>/dev/null) &&
+		[ -n "$(printf '%s\n' "$inside" | /usr/bin/grep -vxE '\.DS_Store|\.localized')" ]; then
+		failed=1
+		continue
+	fi
 	if /sbin/mount_nfs -o "vers=3,tcp,port=$port,mountport=$port,locallocks,hard,intr,nobrowse,actimeo=1,rsize=1048576,wsize=1048576" "host:$export/$name" "$d"; then
 		[ "$d" = "$HOME/Desktop" ] && finder=1
 	else
