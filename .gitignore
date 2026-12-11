@@ -1,0 +1,18 @@
+target/
+.build/
+*.ipsw
+*.img
+logs/*
+!logs/.gitkeep
+.DS_Store
+README.md.bak-*
+
+app/.build/
+
+
+/dist/
+
+/gateway/gateway
+
+# CI 里的构建缓存
+.build-state/

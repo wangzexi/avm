@@ -1,0 +1,201 @@
+//go:build darwin && arm64
+
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// A freshly installed guest is set up by writing to its disk before it ever
+// boots, so nobody has to go through Setup Assistant. This works for every
+// macOS version and needs no administrator rights on the host.
+
+//go:embed guest_firstboot.sh
+var firstbootScript []byte
+
+const (
+	supportDirectory = "Library/Application Support/avm"
+	daemonPath       = "Library/LaunchDaemons/local.avm.firstboot.plist"
+	// launchd only loads a daemon owned by root, and this process is not root.
+	// A volume mounted without ownership lets an existing root file be renamed
+	// and rewritten, which keeps its owner. This one is a list nothing needs.
+	rootOwned = "private/etc/networks"
+)
+
+// prepareGuestDisk arranges for the guest on disk to create its account, log in
+// by itself and run the Guest Agent when it first boots.
+func prepareGuestDisk(disk string, who account) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	agent, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "bootstrap", "avm-guest"))
+	if err != nil {
+		return fmt.Errorf("the bundled Guest Agent is missing: %w", err)
+	}
+	return withDataVolume(disk, func(volume string) error {
+		return writeFirstBoot(volume, agent, who)
+	})
+}
+
+// writeFirstBoot puts everything on the mounted data volume.
+func writeFirstBoot(volume string, agent []byte, who account) error {
+	at := func(path string) string { return filepath.Join(volume, path) }
+	if err := os.MkdirAll(at(supportDirectory), 0755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(at(supportDirectory+"/avm-guest"), agent, 0755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(at(supportDirectory+"/firstboot.sh"), firstbootScript, 0755); err != nil {
+		return err
+	}
+	// Marks Setup Assistant as done.
+	if err := os.WriteFile(at("private/var/db/.AppleSetupDone"), nil, 0644); err != nil {
+		return err
+	}
+	var arguments strings.Builder
+	for _, argument := range []string{"/bin/sh", "/" + supportDirectory + "/firstboot.sh", who.User, who.Password} {
+		var escaped bytes.Buffer
+		if err := xml.EscapeText(&escaped, []byte(argument)); err != nil {
+			return err
+		}
+		arguments.WriteString("<string>" + escaped.String() + "</string>")
+	}
+	daemon := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>local.avm.firstboot</string>
+<key>ProgramArguments</key><array>` + arguments.String() + `</array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+`
+	original, err := os.ReadFile(at(rootOwned))
+	if err != nil {
+		return fmt.Errorf("unexpected guest disk layout: %w", err)
+	}
+	if _, err := os.Stat(at("Library/LaunchDaemons")); err != nil {
+		return fmt.Errorf("unexpected guest disk layout: %w", err)
+	}
+	if err := os.Rename(at(rootOwned), at(daemonPath)); err != nil {
+		return err
+	}
+	// Writing in place keeps the owner.
+	if err := os.WriteFile(at(daemonPath), []byte(daemon), 0644); err != nil {
+		return err
+	}
+	return os.WriteFile(at(rootOwned), original, 0644)
+}
+
+// withDataVolume mounts the data volume of a raw macOS disk for the duration of
+// use.
+func withDataVolume(disk string, use func(mountPoint string) error) (err error) {
+	attached, err := plistCommand("/usr/bin/hdiutil", "attach", "-nomount", "-noverify",
+		"-imagekey", "diskimage-class=CRawDiskImage", "-plist", disk)
+	if err != nil {
+		return fmt.Errorf("opening the guest disk: %w", err)
+	}
+	var image struct {
+		Entities []struct {
+			Device string `json:"dev-entry"`
+		} `json:"system-entities"`
+	}
+	if err := json.Unmarshal(attached, &image); err != nil || len(image.Entities) == 0 {
+		return errors.New("the guest disk has no partitions")
+	}
+	var devices []string
+	for _, e := range image.Entities {
+		devices = append(devices, strings.TrimPrefix(e.Device, "/dev/"))
+	}
+	// The shortest name is the whole disk; detaching it detaches the rest.
+	whole := slices.MinFunc(devices, func(a, b string) int { return len(a) - len(b) })
+	defer func() {
+		if out, detach := exec.Command("/usr/bin/hdiutil", "detach", "/dev/"+whole).CombinedOutput(); detach != nil {
+			err = errors.Join(err, fmt.Errorf("closing the guest disk: %s", bytes.TrimSpace(out)))
+		}
+	}()
+	listed, err := plistCommand("/usr/sbin/diskutil", "apfs", "list", "-plist")
+	if err != nil {
+		return err
+	}
+	volume, err := dataVolume(listed, devices)
+	if err != nil {
+		return err
+	}
+	mountPoint, err := os.MkdirTemp("", "avm-guest-disk-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(mountPoint)
+	if out, err := exec.Command("/usr/sbin/diskutil", "mount", "nobrowse", "-mountPoint", mountPoint, volume).CombinedOutput(); err != nil {
+		return fmt.Errorf("mounting the guest disk: %s", bytes.TrimSpace(out))
+	}
+	defer func() {
+		if out, unmount := exec.Command("/usr/sbin/diskutil", "unmount", mountPoint).CombinedOutput(); unmount != nil {
+			err = errors.Join(err, fmt.Errorf("unmounting the guest disk: %s", bytes.TrimSpace(out)))
+		}
+	}()
+	return use(mountPoint)
+}
+
+// dataVolume picks, from diskutil's list, the data volume of the system that
+// lives on one of the devices. Only the attached image is ever considered, so
+// the host's own volumes cannot be chosen.
+func dataVolume(listed []byte, devices []string) (string, error) {
+	var all struct {
+		Containers []struct {
+			PhysicalStores []struct{ DeviceIdentifier string }
+			Volumes        []struct {
+				DeviceIdentifier string
+				Roles            []string
+			}
+		}
+	}
+	if err := json.Unmarshal(listed, &all); err != nil {
+		return "", err
+	}
+	for _, c := range all.Containers {
+		ours := len(c.PhysicalStores) > 0
+		for _, store := range c.PhysicalStores {
+			ours = ours && slices.Contains(devices, store.DeviceIdentifier)
+		}
+		if !ours {
+			continue
+		}
+		data, system := "", false
+		for _, v := range c.Volumes {
+			if slices.Contains(v.Roles, "Data") {
+				data = v.DeviceIdentifier
+			}
+			system = system || slices.Contains(v.Roles, "System")
+		}
+		if data != "" && system {
+			return data, nil
+		}
+	}
+	return "", errors.New("the guest disk has no macOS data volume")
+}
+
+// plistCommand runs a command that prints a property list and returns it as
+// JSON.
+func plistCommand(name string, args ...string) ([]byte, error) {
+	out, err := exec.Command(name, args...).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return nil, fmt.Errorf("%s: %s", filepath.Base(name), bytes.TrimSpace(exit.Stderr))
+	} else if err != nil {
+		return nil, err
+	}
+	convert := exec.Command("/usr/bin/plutil", "-convert", "json", "-o", "-", "-")
+	convert.Stdin = bytes.NewReader(out)
+	return convert.Output()
+}

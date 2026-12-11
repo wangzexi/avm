@@ -1,0 +1,76 @@
+//go:build darwin && arm64
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"local.avm/vm/internal/guest"
+)
+
+const usage = `avm：在这台电脑上操作子电脑
+
+用法
+  avm vm "命令"            在子电脑里用 zsh 执行一行命令，支持管道和重定向
+  avm vm 程序 参数...       在子电脑里直接运行一个程序，参数原样传递
+  avm exec -- /路径 参数... 同上，但不经过 shell
+  avm start                启动子电脑
+  avm help                 显示全部命令（网络设置、电脑互通、高级设置见后半部分）
+
+例子
+  avm vm "sw_vers"
+  avm vm "ls ~/Desktop"
+  avm vm open -a Safari https://example.com
+
+注意
+  子电脑要开着并且已经登录。命令结束后一次性返回输出和退出码。
+  需要「子电脑设置 → 电脑互通」里的「这台电脑操作子电脑」开着（默认开）。`
+
+// allowed reads a switch of the settings window; it is on until the user turns
+// it off.
+func allowed(root, name string) bool {
+	data, err := os.ReadFile(filepath.Join(root, "preferences.json"))
+	var saved map[string]bool
+	if err != nil || json.Unmarshal(data, &saved) != nil {
+		return true
+	}
+	on, found := saved[name]
+	return on || !found
+}
+
+// guestArgv is what "avm vm" or "avm exec" runs in the guest.
+func guestArgv(args []string) ([]string, error) {
+	switch {
+	case len(args) >= 2 && args[0] == "vm":
+		if len(args) == 2 {
+			return []string{"/bin/zsh", "-lc", args[1]}, nil
+		}
+		return append([]string{"/bin/zsh", "-lc", `exec "$@"`, "avm"}, args[1:]...), nil
+	case len(args) >= 3 && args[0] == "exec" && args[1] == "--":
+		return args[2:], nil
+	}
+	return nil, errors.New(usage)
+}
+
+// runInGuest returns the exit status of the command.
+func runInGuest(root string, args []string) (int, error) {
+	argv, err := guestArgv(args)
+	if err != nil {
+		return 2, err
+	}
+	if !allowed(root, "hostControl") {
+		return 1, errors.New("avm: 「这台电脑操作子电脑」已经关掉。在「子电脑设置 → 电脑互通」里打开。")
+	}
+	reply, err := guest.Exec(root, 0, argv...)
+	if err != nil {
+		return 1, fmt.Errorf("avm: 连不上子电脑，它开着并且登录了吗？（%w）", err)
+	}
+	if _, err := os.Stdout.Write(reply.Output); err != nil {
+		return 1, err
+	}
+	return reply.Status, nil
+}

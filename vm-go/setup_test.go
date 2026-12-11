@@ -1,0 +1,57 @@
+//go:build darwin && arm64
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestDownloadCarriesOn(t *testing.T) {
+	content := bytes.Repeat([]byte("macos"), 100_000)
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Header.Get("Range"))
+		http.ServeContent(w, r, "image", time.Time{}, bytes.NewReader(content))
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "image.partial")
+	if err := os.WriteFile(path, content[:1234], 0600); err != nil {
+		t.Fatal(err)
+	}
+	var received, total int64
+	err := download(context.Background(), server.Client(), server.URL, path, func(r, n int64) { received, total = r, n })
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, content) {
+		t.Fatalf("file differs (%d bytes), %v", len(got), err)
+	}
+	if len(asked) != 1 || asked[0] != "bytes=1234-" || received != total || total != int64(len(content)) {
+		t.Fatalf("asked %q, progress %d/%d", asked, received, total)
+	}
+}
+
+// A server that ignores the range sends the whole file, which must replace the
+// partial one rather than follow it.
+func TestDownloadStartsOverWithoutRanges(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("whole"))
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "image.partial")
+	os.WriteFile(path, []byte("leftover from before"), 0600)
+	if err := download(context.Background(), server.Client(), server.URL, path, func(int64, int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "whole" {
+		t.Fatalf("file holds %q", got)
+	}
+}

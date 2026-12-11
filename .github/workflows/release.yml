@@ -1,0 +1,49 @@
+# Pushing a tag such as v1.2.0 builds that version and publishes it. Installed
+# copies pick it up by themselves.
+name: release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    env:
+      AVM_BUILD_STATE: ${{ github.workspace }}/.build-state
+      AVM_REPOSITORY: ${{ github.repository }}
+      AVM_UPDATE_KEY: ${{ vars.AVM_UPDATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: vm-go/go.mod
+          cache: false
+      - run: zsh scripts/check.sh
+      - name: Build
+        run: |
+          [[ -n "$AVM_UPDATE_KEY" ]] || { echo 'Set the repository variable AVM_UPDATE_KEY'; exit 1; }
+          export AVM_VERSION="${GITHUB_REF_NAME#v}"
+          zsh scripts/build-go-vm.sh "$PWD/dist/AVM.app" release distribution
+        shell: bash
+      - name: Add third-party notices
+        run: |
+          source scripts/dev-build-env.sh
+          python3 scripts/collect-notices.py dist/AVM.app/Contents/Resources/ThirdParty
+          codesign --force --sign - dist/AVM.app
+        shell: zsh -e {0}
+      - name: Package and sign
+        run: |
+          ditto -c -k --keepParent dist/AVM.app dist/AVM.zip
+          source scripts/dev-build-env.sh
+          (cd vm-go && go run ./cmd/sign-update "${GITHUB_REF_NAME#v}" "$GITHUB_WORKSPACE/dist/AVM.zip")
+        shell: zsh -e {0}
+        env:
+          AVM_UPDATE_PRIVATE_KEY: ${{ secrets.AVM_UPDATE_PRIVATE_KEY }}
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" dist/AVM.zip dist/update.json dist/update.json.sig --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

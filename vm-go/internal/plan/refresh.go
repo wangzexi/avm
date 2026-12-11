@@ -1,0 +1,201 @@
+package plan
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const maxNodes = 300
+
+// Fetch downloads a subscription over the host's own network, so that it works
+// before the guest has any node. Errors never repeat the link, which carries
+// the user's access token.
+func Fetch(ctx context.Context, link string) (string, error) {
+	u, err := url.Parse(link)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return "", errors.New("订阅链接应以 http:// 或 https:// 开头")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	if err != nil {
+		return "", errors.New("订阅链接无效")
+	}
+	// Providers choose the format by client; this one gets the URI list.
+	request.Header.Set("User-Agent", "v2rayN")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("连不上 %s", u.Host)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%s 返回 %d", u.Host, response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, MaxSubscriptionSize+1))
+	if err != nil || len(data) > MaxSubscriptionSize {
+		return "", errors.New("订阅内容读取失败或超过 2 MB")
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+// Changes counts what a merge did.
+type Changes struct{ Added, Updated, Removed, Kept, Dropped int }
+
+func sourceID(link string) string {
+	sum := sha256.Sum256([]byte(link))
+	return hex.EncodeToString(sum[:8])
+}
+
+// Merge brings the nodes of one subscription up to date. A node keeps its ID
+// when its name is unchanged, so routes keep working. A node that left the
+// subscription is deleted unless a route in use still refers to it.
+func (p *Plan) Merge(link string, fresh []Node, inUse ...map[string]Rule) Changes {
+	var changes Changes
+	if len(fresh) == 0 {
+		return changes
+	}
+	source := sourceID(link)
+	used := usedNodes(inUse)
+	claimed := make([]bool, len(fresh))
+	// claim takes the first unclaimed fresh node with this name and protocol.
+	claim := func(old Node) (Node, bool) {
+		for i, n := range fresh {
+			if !claimed[i] && n.Name == old.Name && n.Kind == old.Kind {
+				claimed[i] = true
+				return n, true
+			}
+		}
+		return Node{}, false
+	}
+	nodes := make([]Node, 0, len(p.Nodes)+len(fresh))
+	for _, old := range p.Nodes {
+		// Nodes imported from a file have no source and are adopted by name.
+		if old.Source != source && old.Source != "" {
+			nodes = append(nodes, old)
+			continue
+		}
+		if next, ok := claim(old); ok {
+			next.ID, next.Source = old.ID, source
+			nodes = append(nodes, next)
+			changes.Updated++
+			continue
+		}
+		switch {
+		case old.Source == "":
+			nodes = append(nodes, old)
+		case used[old.ID]:
+			old.Missing = true
+			nodes = append(nodes, old)
+			changes.Kept++
+		default:
+			changes.Removed++
+		}
+	}
+	stamp := time.Now().UnixNano()
+	for i, n := range fresh {
+		if claimed[i] {
+			continue
+		}
+		if len(nodes) >= maxNodes {
+			changes.Dropped++
+			continue
+		}
+		n.ID, n.Source = fmt.Sprintf("subscription-%d-%d", stamp, i), source
+		nodes = append(nodes, n)
+		changes.Added++
+	}
+	p.Nodes = nodes
+	for _, saved := range p.Subscriptions {
+		if saved == link {
+			return changes
+		}
+	}
+	p.Subscriptions = append(p.Subscriptions, link)
+	return changes
+}
+
+func usedNodes(inUse []map[string]Rule) map[string]bool {
+	used := map[string]bool{}
+	for _, rules := range inUse {
+		for _, rule := range rules {
+			for _, list := range [][][]string{rule.Stages, rule.Chains} {
+				for _, ids := range list {
+					for _, id := range ids {
+						used[id] = true
+					}
+				}
+			}
+		}
+	}
+	return used
+}
+
+// Subscription is what the page may know about a saved link: never the link.
+type Subscription struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+func (p Plan) Listed() []Subscription {
+	list := []Subscription{}
+	for _, link := range p.Subscriptions {
+		entry := Subscription{ID: sourceID(link), Name: "订阅"}
+		if u, err := url.Parse(link); err == nil && u.Host != "" {
+			entry.Name = u.Host
+		}
+		for _, n := range p.Nodes {
+			if n.Source == entry.ID && !n.Missing {
+				entry.Count++
+			}
+		}
+		list = append(list, entry)
+	}
+	return list
+}
+
+// Link returns the saved link with this ID, or "".
+func (p Plan) Link(id string) string {
+	for _, link := range p.Subscriptions {
+		if sourceID(link) == id {
+			return link
+		}
+	}
+	return ""
+}
+
+// Unsubscribe forgets a link and deletes its nodes, except those a route uses.
+func (p *Plan) Unsubscribe(id string, inUse ...map[string]Rule) Changes {
+	var changes Changes
+	used := usedNodes(inUse)
+	var links []string
+	for _, link := range p.Subscriptions {
+		if sourceID(link) != id {
+			links = append(links, link)
+		}
+	}
+	p.Subscriptions = links
+	nodes := make([]Node, 0, len(p.Nodes))
+	for _, n := range p.Nodes {
+		switch {
+		case n.Source != id:
+		case used[n.ID]:
+			n.Source, n.Missing = "", true
+			changes.Kept++
+		default:
+			changes.Removed++
+			continue
+		}
+		nodes = append(nodes, n)
+	}
+	p.Nodes = nodes
+	return changes
+}

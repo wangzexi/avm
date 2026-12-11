@@ -1,0 +1,122 @@
+//go:build darwin && arm64
+
+package main
+
+/*
+#cgo CFLAGS: -fobjc-arc
+#cgo LDFLAGS: -framework AppKit -framework Virtualization -framework AVFoundation -framework WebKit
+#include <stdlib.h>
+#include "desktop.h"
+*/
+import "C"
+
+import (
+	"path/filepath"
+	"runtime/cgo"
+	"time"
+	"unsafe"
+
+	vz "github.com/Code-Hex/vz/v4"
+	"local.avm/vm/internal/profile"
+)
+
+// actionHandler receives what the user does in this process's windows.
+type actionHandler interface {
+	handle(action int, input string) error
+}
+
+// vmWindow handles the title bar of the VM process.
+type vmWindow struct {
+	opts     options
+	shutdown func() error
+}
+
+func (w vmWindow) handle(action int, input string) error {
+	switch action {
+	case C.avmActionShutdown:
+		return w.shutdown()
+	case C.avmActionOpenNetwork:
+		return openRouting(w.opts)
+	}
+	return nil
+}
+
+func openDesktop(vm *vz.VirtualMachine, actions vmWindow) error {
+	view, err := vz.NewVirtualMachineView(vm)
+	if err != nil {
+		return err
+	}
+	defer view.Close()
+	if err := view.SetAutomaticallyReconfiguresDisplay(true); err != nil {
+		return err
+	}
+	handle := cgo.NewHandle(actionHandler(actions))
+	defer handle.Delete()
+	changed := make(chan vz.VirtualMachineState, 1)
+	unsubscribe, err := vm.StateChangedNotify(changed)
+	if err != nil {
+		return err
+	}
+	defer unsubscribe()
+	if err := view.WithNativeView(func(pointer unsafe.Pointer) error {
+		C.avmDesktopPrepare(pointer, C.uintptr_t(handle))
+		return nil
+	}); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go showNetworkState(actions.opts, done)
+	go func() {
+		for {
+			state := vm.State()
+			if state == vz.VirtualMachineStateStopped || state == vz.VirtualMachineStateError {
+				C.avmDesktopStop()
+				return
+			}
+			select {
+			case <-changed:
+			case <-done:
+				return
+			}
+		}
+	}()
+	C.avmDesktopRun()
+	return nil
+}
+
+// showNetworkState keeps the full screen toolbar's network light current.
+func showNetworkState(opts options, done <-chan struct{}) {
+	config := opts.proxy
+	if config == "" {
+		config = filepath.Join(opts.root, "singbox.json")
+	}
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	for {
+		status, err := profile.ReadStatus(filepath.Dir(config))
+		ok := C.int(0)
+		if err == nil && status.State != "blocked" && configMatches(config, status.AppliedHash) {
+			ok = 1
+		}
+		C.avmDesktopNetwork(ok)
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+//export avmDesktopAction
+func avmDesktopAction(callback C.uintptr_t, action C.int, input *C.char) {
+	handler := cgo.Handle(callback).Value().(actionHandler)
+	value := C.GoString(input)
+	go func() {
+		if err := handler.handle(int(action), value); err != nil {
+			message := C.CString(err.Error())
+			defer C.free(unsafe.Pointer(message))
+			C.avmDesktopMessage(message)
+		}
+	}()
+}

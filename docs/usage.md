@@ -1,0 +1,216 @@
+# AVM 使用说明(开发版)
+
+AVM 运行一台 macOS 虚拟机。来宾的网络只经你配置的代理链出去;链路断了就断网,不会回退到宿主机网络。
+
+下文用两个变量:
+
+```sh
+R="$HOME/Library/Application Support/avm-dev"   # 开发数据目录
+A="$R/AVM-Go.app/Contents/MacOS"                # 编好的程序
+P="$R/<profile>"                                 # 一台 VM 的目录,例如 "$R/lab"
+```
+
+## 1. 构建
+
+```sh
+scripts/build-go-vm.sh "$R/AVM-Go.app"
+```
+
+产物都在 `AVM-Go.app/Contents/MacOS`,包括:
+
+- `avm`:启动器;
+- `avm-vm-go`:VM 进程;
+- `avm-gateway`:网关,内嵌 sing-box。
+
+## 2. 安装一台 VM
+
+```sh
+mkdir -m 700 "$P"
+"$A/avm-vm-go" -root "$P" -install /path/to/UniversalMac_xx_Restore.ipsw   # 可加 -disk-gib 32
+```
+
+安装程序会检查磁盘空间,要求"磁盘大小 + 20GB"。虚拟磁盘是稀疏文件,实际只占装进去的内容。
+
+首次开机要带上 Guest Agent 安装器:
+
+```sh
+"$A/avm-vm-go" -root "$P" -bootstrap-agent
+```
+
+在来宾里完成设置向导,然后打开终端运行:
+
+```sh
+bash "/Volumes/My Shared Files/AVM Guest Agent/install-guest-agent.sh"
+```
+
+装好后,宿主机执行 `"$A/avm" -root "$P" exec -- /usr/bin/sw_vers` 能返回版本号,就说明 Agent 可用。
+
+### 免登录、不锁屏
+
+AVM 虚拟机靠宿主机的登录保护,自己应当开机直接进桌面、永不锁屏。装好 Agent 后在宿主机执行一次(会询问来宾管理员密码):
+
+```sh
+scripts/prepare-template.sh "$A/avm" "$P"
+```
+
+它打开自动登录、关掉锁屏和屏幕保护,同时做好下一节的模板准备。已经在用的虚拟机也可以直接运行。
+
+## 2b. 从模板克隆(几秒完成,首次开机自动换身份)
+
+装好一台 VM、走完设置向导、装好 Agent 之后,可以把它作为模板,之后的新 VM 直接克隆出来。
+
+准备模板(上一节执行过就不用重复;模板 VM 要开着并且已登录):
+
+```sh
+scripts/prepare-template.sh "$A/avm" "$R/<模板>"
+```
+
+除了关掉登录和锁屏,这一步还把 `scripts/guest-personalize.sh` 以 root 身份装进来宾的 `/Library/Application Support/avm/personalize`,并加一条 sudo 规则:只允许免密运行这一个脚本。做完后把模板关机。
+
+克隆(模板必须关机;新目录必须和模板在同一个 APFS 卷上):
+
+```sh
+mkdir -m 700 "$R/<新VM>"
+"$A/avm-vm-go" -root "$R/<新VM>" -clone-from "$R/<模板>"
+```
+
+- 磁盘和辅助存储用 APFS 克隆复制,几乎不占额外空间,直到两边内容分叉。
+- 宿主为克隆生成新的机器标识(序列号和硬件 UUID 都会变)和新的随机 MAC。
+- 克隆目录里会留一个 `personalize-pending` 标记。第一次开机、Agent 就绪后,VM 进程自动运行个性化脚本:随机改电脑名和主机名,删除 SSH 主机密钥,清空用户缓存,重建 Spotlight 索引。成功后删除标记,失败就保留标记,下次开机再试。日志里会出现 `personalized guest: identity: Mac-XXXXXX`。
+- 克隆会继承模板的账户、密码和已装软件。登录钥匙串等用户数据不会重置;模板里不要登录 Apple ID,也不要存放个人数据。
+
+## 3. 代理配置 `singbox.json`
+
+VM 窗口标题栏右侧的齿轮打开设置（网络设置、电脑互通、高级设置）；全屏时点顶部中间的小把手。关闭窗口会关机（先确认）。第一次只要在网络设置里粘贴订阅链接，分流会自动配好。虚拟机里用 `host:端口` 访问宿主机上的服务（仅 TCP，对应宿主的 localhost）。剪贴板（文字和图片，需要已登录的来宾 Agent）、扬声器和麦克风默认共享，可在高级设置里关闭；麦克风还需要宿主 macOS 和来宾应用授权。文件共享走 NFS：在「电脑互通」里打开要共享的文件夹（默认桌面、文稿、下载；可以添加其他文件夹，但个人目录、资源库、整块硬盘这类含系统和软件数据的位置不能共享），它们以读写方式出现在来宾的 `~/AVMShared/<文件夹名>`，来宾桌面上的「Host」指向这里。开关立即生效。来宾里的应用第一次访问时，macOS 会询问是否允许访问网络宗卷，需要点「允许」。未设置代理时，来宾有网卡和地址，但无法联网。
+
+首次请求宿主麦克风授权时，也可以选择「暂不接入麦克风，先启动」。之后完成授权并重启虚拟机，麦克风才会接入。
+
+推荐使用 sing-box JSON。配置保存在 `$P/singbox.json`，例如：
+
+```json
+{
+  "outbounds": [
+    {"type": "socks", "tag": "main", "server": "192.0.2.10", "server_port": 1080}
+  ],
+  "route": {"final": "main"},
+  "dns": {
+    "servers": [
+      {"type": "tcp", "tag": "remote", "server": "1.1.1.1", "detour": "main"}
+    ],
+    "final": "remote"
+  }
+}
+```
+
+- AVM 提供名为 `avm-guest` 的入口。配置可省略 `inbounds`，或者填空数组。虚拟网卡仍由 AVM 网关接管。
+- 可用 `route.rules` 分流 TCP 连接，用 `dns.rules` 分流 DNS。使用域名流量规则时，默认开启 DNS 反向映射，也可在路由规则中显式加 `sniff`。来宾的普通非 DNS UDP 仍会丢弃。
+- 可配置代理协议、`detour` 串联、`selector` 和 `urltest`。在 `route.final` 指定默认代理才会放行未命中的连接。省略时默认使用 `avm-block`，代理故障也不会回退直连。
+- DNS 上游必须为远端 IP，并设置 `detour`。省略 DNS 上游时，经默认出口访问 `1.1.1.1:53`。默认出口为阻断时，该路径也会阻断。
+- 节点的 `server` 当前必须填 IP，TLS 的 `server_name` 仍可填域名。配置拒绝直连、宿主 DNS、宿主监听与 TUN、下载型规则集和其他未开放的顶层功能。
+- `avm-gateway check /path/to/singbox.json` 可验证标准配置能否启动。标准配置允许有意阻断，因此通过校验不代表真实节点可达。
+
+
+### 命令行
+
+设置窗口里能做的事命令行都能做(`avm help`),包括手动添加订阅解析不了的节点,见[让 AI 帮你配置](ai-configuration.md)。
+
+### 整份配置的应用命令
+
+发行版运行 `avm network proxy status`、`avm network proxy check <配置文件>` 和 `avm network proxy apply <配置文件>`;开发版在 `network` 前加 `-root <profile>`。`check` 检查配置是否可加载,不保证实际连通。`apply` 要求来宾 Agent 已运行,会确认网关加载并从来宾检查出口;失败时恢复并确认原配置,如遇其他进程并发修改则不覆盖其内容。配置与界面中的代理开关使用同一把锁。
+
+### 兼容旧文件和旧格式
+
+只有 `singbox.json` 不存在时才读取同目录的旧 `gateway.json`。配置界面保存时统一写入 `singbox.json`。
+
+放在 `$P/singbox.json`。没有这个文件时,来宾有网卡和地址,但出不去。
+
+```json
+{
+  "dns": "223.5.5.5:53",
+  "active": "main",
+  "chains": {
+    "main":   [{"type": "socks", "server": "192.0.2.10", "server_port": 1080}],
+    "backup": [{"type": "socks", "server": "192.0.2.20", "server_port": 1080},
+               {"type": "shadowsocks", "server": "198.51.100.7", "server_port": 8388,
+                "method": "aes-128-gcm", "password": "..."}]
+  }
+}
+```
+
+- `chains`:每条链是一组 sing-box 出站,按顺序串联。后一跳经前一跳拨号,最后一跳就是出口。
+- `active`:当前使用的链。
+- `dns`:来宾的 DNS 查询都经当前链,以 TCP 发到这个上游。
+- 允许的类型:socks、http、shadowsocks、vmess、vless、anytls、trojan、hysteria2、tuic。
+- `server` 和 `dns` 都必须写 IP 地址,不能写域名,这样不会用到宿主机的 DNS。
+- 不能写 tag、detour、bind_interface、domain_resolver 这类会绕开链的字段,也不能有 direct、block、selector 出站。不合规的配置会被拒绝。
+
+先检查一份配置:它会校验格式,并经链发一次 DNS 查询。
+
+```sh
+"$A/avm-gateway" check /path/to/singbox.json      # 打印 chain ok 表示可用
+```
+
+## 4. 一键启动
+
+二选一:
+
+- 命令行:`"$A/avm" -root "$P" start`。启动 VM 和网关,VM 关机后命令才返回。
+- 图形界面:`open -n "$R/AVM-Go.app" --args -root "$P"`,然后点"打开桌面"。
+
+两种方式走的是同一段代码。
+
+## 5. 运行中切换代理(VM 不重启)
+
+任选一种:
+
+- 直接替换 `$P/singbox.json`。先写到临时文件再 `mv` 过去,网关会在约 0.5 秒内发现变化。
+- 线路页的「导入订阅…」和「应用」。
+
+启动器导入会先运行 `avm-gateway check`。标准 sing-box 配置通过检查仅表示配置可加载,不代表链路连通。
+
+切换规则:
+
+- 旧格式链路在切换前进行 DNS 探测;标准 sing-box 策略只进行加载验证,实际可达性需要另行检查。
+- 生效时,所有旧连接都会被重置,来宾里的应用会立刻重连,新连接走新链路。
+- 旧格式探测或配置加载失败时保留旧链路,原因写在日志里。标准配置加载成功但链路不通时,必须自行恢复原配置。
+
+## 6. 隔离规则(fail-closed)
+
+- VM 只有一块网卡,接在网关上;没有 NAT,也没有桥接。
+- 网关自己应答 DHCP,只给一个固定租约:来宾 10.77.0.2,网关和 DNS 都是 10.77.0.1。ARP 只应答网关地址。
+- 只转发 TCP 和发往 53 端口的 DNS。ICMP、其他 UDP(包括 QUIC 和 NTP)和 IPv6 一律丢弃。
+- 目的地是私有或共享地址的连接一律拒绝,避免来宾借出口节点进入你的内网:10/8、172.16/12、192.168/16、100.64/10、169.254/16、198.18/15,以及回环、组播、广播。
+- 链路不通时不回 RST,也不回 ICMP。来宾看到的是连接超时,网卡一直保持连接。
+- 网关崩溃后,由 VM 进程在同一块网卡上自动重启它,VM 不受影响。
+
+## 7. 自己验证隔离
+
+在来宾里(或用 `avm exec`):
+
+- `curl https://myip.ipip.net`:应显示出口节点的 IP,不是宿主机的 IP。
+- 访问宿主的局域网 IP、Tailscale IP、127.0.0.1 或 10.77.0.1 上的服务:都应失败。
+- 停掉第一跳代理:`curl -m 10 http://1.1.1.1` 应超时(curl 退出码 28),而不是被拒绝;代理恢复后自动通。
+- 下载过程中替换 `singbox.json`:下载连接应被重置(curl 56);之后的新连接出口变为新链路的 IP。
+
+## 8. 日志与排查
+
+VM 进程和网关的输出,在命令行启动时打印到终端,在图形界面启动时写进 `$P/launcher.log`。常见日志:
+
+| 日志 | 含义 |
+|---|---|
+| `avm-gateway: switched to chain "x"` | 已切换到链 x |
+| `avm-gateway: keeping current chain: ...` | 新配置未生效,继续用旧链路,后面是原因 |
+| `avm-gateway: tcp <目的>: exit refused: ...` | 该连接没能经链建立,来宾只会看到超时 |
+| `avm-vm-go: gateway pid N exited (...); restarting` | 网关退出并被重新拉起 |
+
+## 9. 开发用功能(只在设置环境变量时启用)
+
+- **`AVM_DEV_INPUT=1`**:VM 进程在 `$P/input.sock`(权限 0600)上接受 `key`、`click`、`shot`、`vnc`、`toolbar` 命令,把键盘和鼠标事件直接交给来宾视图。宿主机锁屏时也能用来自动走完设置向导。`scripts/dev-vm.sh` 打开的 dev 版默认开启。`shot <png 路径>` 截下虚拟机窗口;`click <x> <y>` 的坐标是来宾画面内的点,左上角为原点(Retina 截图上的像素坐标除以 2,纵向再减去 32 点的标题栏)。来宾显示器休眠时截图是黑的,先发一次 `key 56` 唤醒。
+- **`AVM_DEV_VNC=<密码>`**:开启 Virtualization 内置的 VNC 服务,用于在没有屏幕录制权限时(比如通过 ssh)读取来宾画面。
+  - 它监听所有网卡,所以必须设置至少 8 位的密码,而且只应在设置阶段短时开启。
+  - 查端口:向 `input.sock` 发 `vnc` 命令。
+
+正常启动正式版时这两项都不开启。
+
+
+在线路页导入已经下载的订阅文件。每条规则从左到右是依次串联的节点框，把节点拖进框里（或先点节点再点框），拖到「+」框增加一级。同一框里的节点互为备份并自动择优；想固定出口，最后一框只放一个节点。空规则默认阻断，「宿主直连」只能单独使用。点击「应用」生效；每条规则右侧会自动显示目标看到的出口 IP（国内规则查询 ip.3322.net，AI 查询 claude.ai，其他查询 Cloudflare）和从虚拟机访问的耗时，失败显示「不通」。AI 服务规则覆盖 Claude、OpenAI、Gemini 等。
