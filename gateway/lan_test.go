@@ -88,12 +88,12 @@ func TestLANCanGoThroughAProxyNode(t *testing.T) {
 	}
 	t.Cleanup(exit.Close)
 	_, guest := newRig(t, exit)
-	conn, err := guest.dialTCP(within(t, 2*time.Second), "192.168.50.7:80")
+	conn, err := guest.dialTCP(within(t, patience), "192.168.50.7:80")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(patience))
 	if _, err := conn.Write([]byte("ping")); err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,10 @@ import (
 	"github.com/miekg/dns"
 )
 
+// patience is how long a connection that should work may take. Build machines
+// running the race detector are slow.
+const patience = 15 * time.Second
+
 func TestStandardConfigRejectsUnsafePaths(t *testing.T) {
 	for _, document := range []string{
 		`{"inbounds":[{"type":"tun"}]}`,
@@ -71,10 +75,10 @@ func TestStandardGatewayRoutingAndDNS(t *testing.T) {
 	gateway, guest := newRig(t, exit)
 	checkConnection := func(addr string, wantEcho bool) {
 		t.Helper()
-		conn, err := guest.dialTCP(within(t, 2*time.Second), addr)
+		conn, err := guest.dialTCP(within(t, patience), addr)
 		if err == nil {
 			defer conn.Close()
-			_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+			_ = conn.SetDeadline(time.Now().Add(patience))
 			if _, err = conn.Write([]byte("ping")); err == nil {
 				_, err = io.ReadFull(conn, make([]byte, 4))
 			}
@@ -102,12 +106,12 @@ func TestStandardGatewayRoutingAndDNS(t *testing.T) {
 	if err := reply.Unpack(result); err != nil || !reply.Response || reply.Id != query.Id {
 		t.Fatalf("DNS reply = %v, %v", reply, err)
 	}
-	conn, err := guest.dialTCP(within(t, 2*time.Second), "203.0.113.53:53")
+	conn, err := guest.dialTCP(within(t, patience), "203.0.113.53:53")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(patience))
 	query.SetQuestion("second.example.com.", dns.TypeA)
 	wire, err = query.Pack()
 	if err != nil {
@@ -232,12 +236,12 @@ func TestMatchedRuleDoesNotFallBackToDefaultExit(t *testing.T) {
 	t.Cleanup(exit.Close)
 	_, guest := newRig(t, exit)
 	probe := func(domain string) bool {
-		conn, err := guest.dialTCP(within(t, 2*time.Second), "203.0.113.9:80")
+		conn, err := guest.dialTCP(within(t, patience), "203.0.113.9:80")
 		if err != nil {
 			return false
 		}
 		defer conn.Close()
-		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		_ = conn.SetDeadline(time.Now().Add(patience))
 		if _, err = fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: %s\r\n\r\n", domain); err != nil {
 			return false
 		}
