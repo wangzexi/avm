@@ -16,8 +16,7 @@
   --r-ai:light-dark(#d96c1c,#f3a160); --r-ai-soft:light-dark(#fdf0e3,#3c2c1d);
   --r-cn:light-dark(#d23f4e,#f28b94); --r-cn-soft:light-dark(#fceaec,#3d2226);
   --r-lan:light-dark(#6b7280,#a3a9b5); --r-lan-soft:light-dark(#eef0f3,#303238);
-  --r-other:light-dark(#3b72d1,#87a9ec); --r-other-soft:light-dark(#e8effb,#212d43);
-  --shadow:0 1px 2px #10182810,0 0 0 .5px #1018280a; --shadow-up:0 8px 24px #1018281f,0 1px 3px #10182814; }
+  --r-other:light-dark(#3b72d1,#87a9ec); --r-other-soft:light-dark(#e8effb,#212d43); }
 * { box-sizing:border-box; }
 body { margin:0; height:100vh; display:flex; flex-direction:column; overflow:hidden; color:var(--text); background:var(--bg); user-select:none; -webkit-user-select:none; }
 button,input { font:inherit; color:inherit; }
@@ -25,7 +24,7 @@ button,input { font:inherit; color:inherit; }
 .icon { width:14px; height:14px; vertical-align:-2px; }
 
 /* 按钮和开关 */
-button { min-height:28px; padding:4px 14px; background:var(--card); border:1px solid var(--line); border-radius:9px; box-shadow:var(--shadow); font-weight:500; cursor:pointer; }
+button { min-height:28px; padding:4px 14px; background:var(--card); border:1px solid var(--line); border-radius:9px; font-weight:500; cursor:pointer; }
 button:hover:not(:disabled) { border-color:var(--wire); }
 button:disabled { cursor:default; opacity:.45; }
 .primary, .primary:hover:not(:disabled) { background:var(--accent); border-color:var(--accent); color:white; }
@@ -37,15 +36,16 @@ button:disabled { cursor:default; opacity:.45; }
 .action { display:block; width:100%; padding:12px 16px; color:var(--accent-ink); font-size:14px; text-align:left; border-radius:12px; }
 .danger, .action.danger { color:var(--bad); }
 .switch { appearance:none; -webkit-appearance:none; flex:none; position:relative; width:34px; height:20px; margin:0; border-radius:10px; background:var(--wire); cursor:pointer; transition:background .15s; }
-.switch::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:white; box-shadow:0 1px 2px #0003; transition:left .15s; }
+.switch::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:white; transition:left .15s; }
 .switch:checked { background:var(--accent); }
 .switch:checked::after { left:16px; }
 
 /* 外框 */
 nav { flex:none; display:flex; justify-content:center; gap:4px; padding:8px 12px; background:var(--sidebar); border-bottom:1px solid var(--line); }
-nav button { display:flex; align-items:center; gap:7px; padding:5px 14px; border:0; background:transparent; box-shadow:none; color:var(--text-2); font-size:13px; }
+nav button { display:flex; align-items:center; gap:7px; padding:5px 14px; border:1px solid transparent; background:transparent; box-shadow:none; color:var(--text-2); font-size:13px; }
 nav button .icon { width:15px; height:15px; }
-nav button[aria-current=page] { background:var(--accent-soft); color:var(--accent-ink); font-weight:600; }
+nav button:hover:not([aria-current]) { background:color-mix(in srgb, var(--card) 55%, transparent); }
+nav button[aria-current=page] { background:var(--card); color:var(--text); font-weight:600; border-color:var(--line); }
 .page { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
 #try { position:sticky; top:0; z-index:4; display:flex; justify-content:center; gap:6px; padding:14px 12px 0; }
 /* 有没应用的改动时才出现。 */
@@ -56,7 +56,7 @@ nav button[aria-current=page] { background:var(--accent-soft); color:var(--accen
 #sitebox:focus-within { border-color:var(--accent); }
 #sitebox.bad { border-color:var(--bad); box-shadow:0 0 0 1px var(--bad), 0 0 16px color-mix(in srgb, var(--bad) 55%, transparent); }
 #site { flex:1; min-width:0; padding:4px 0; border:0; outline:0; background:transparent; user-select:text; -webkit-user-select:text; }
-#journeyText { flex:none; max-width:55%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:12px; font-weight:600; }
+#journeyText { flex:none; max-width:55%; overflow:hidden; white-space:nowrap; font-size:12px; font-weight:600; }
 .bad #journeyText { color:var(--bad); }
 .scroll { flex:1; overflow:auto; padding:16px 20px 20px; }
 .scroll > * { max-width:680px; margin-inline:auto; }
@@ -64,11 +64,11 @@ nav button[aria-current=page] { background:var(--accent-soft); color:var(--accen
 /* 卡片列表 */
 h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); }
 .head { display:flex; justify-content:space-between; align-items:center; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); margin-bottom:20px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:20px; }
 .row { display:flex; align-items:center; gap:12px; padding:11px 16px; min-height:48px; }
 .row + .row { border-top:1px solid var(--line); }
 .row > div { flex:1; min-width:0; }
-.row b { display:block; font-size:14px; font-weight:500; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.row b { display:block; font-size:14px; font-weight:500; overflow:hidden; white-space:nowrap; }
 .row small { display:block; margin-top:2px; color:var(--text-2); font-size:12px; }
 .row small.warn { color:var(--warn); }
 .row.sub { padding-left:52px; background:var(--soft); }
@@ -82,15 +82,20 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 #restartNote { margin-bottom:16px; padding:10px 14px; border:1px solid color-mix(in srgb, var(--warn) 25%, transparent); border-radius:9px; background:var(--warn-soft); color:var(--warn); font-weight:500; }
 
 /* 网络页：左边节点列表，右边流向图 */
-.layout { flex:1; min-height:0; display:grid; grid-template-columns:196px minmax(0,1fr); gap:14px; padding:14px 20px; }
+.layout { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:clamp(188px,20vw,250px) minmax(0,1fr); gap:14px; padding:14px 20px; }
 .nodes, .rules { overflow:auto; min-height:0; }
-/* 节点和分流图是并排的两块面板，标题行和右边的输入框对齐。 */
-.nodes { display:flex; flex-direction:column; gap:12px; overflow:hidden; padding:14px 0 10px 10px; background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); }
-#nodes { flex:1; min-height:0; overflow:auto; padding-right:10px; }
-.listhead { flex:none; display:flex; align-items:center; justify-content:space-between; height:30px; margin-right:10px; padding-left:4px; font-size:14px; font-weight:600; }
-#manage { display:inline-flex; padding:3px; border-radius:6px; color:var(--text-2); }
-#manage:hover { background:var(--line); }
-#manage .icon { width:16px; height:16px; }
+/* 面板圆角 22，里面的东西离边 10：加号（半径 12）和节点卡片（圆角 12）都落在同一个圆心上。 */
+.nodes { position:relative; display:flex; flex-direction:column; gap:10px; overflow:hidden; padding:9px 0 0 9px; background:var(--card); border:1px solid var(--line); border-radius:22px; }
+/* 列表一直滚到面板底边。 */
+#nodes { flex:1; min-height:0; overflow:auto; margin-right:9px; padding-bottom:9px; }
+/* 节点列表和画布的滚动条浮在内容上，不占宽度，不动就淡出。 */
+#nodes::-webkit-scrollbar, .rules::-webkit-scrollbar { display:none; }
+.thumb { position:absolute; width:5px; border-radius:3px; background:var(--wire); opacity:0; transition:opacity .4s; }
+.thumb.show, .thumb:hover, .thumb:active { opacity:1; transition:none; }
+.listhead { flex:none; display:flex; align-items:center; justify-content:space-between; height:24px; margin-right:9px; padding-left:8px; font-size:14px; font-weight:600; }
+#manage { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:0; border-radius:50%; box-shadow:none; background:none; color:var(--text-2); }
+#manage:hover:not(:disabled) { background:var(--accent-soft); color:var(--accent-ink); }
+#manage .icon { width:15px; height:15px; }
 .node .delay .icon { display:block; width:13px; height:13px; animation:spin .8s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .node .delay .icon { animation:none; } }
@@ -99,7 +104,7 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .nodes summary::-webkit-details-marker { display:none; }
 .nodes summary .icon { flex:none; width:13px; height:13px; transition:transform .15s; }
 .nodes details[open] > summary > .icon { transform:rotate(90deg); }
-#menu { position:fixed; z-index:20; min-width:120px; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:9px; box-shadow:var(--shadow-up); }
+#menu { position:fixed; z-index:20; min-width:120px; padding:4px; background:var(--card); border:1px solid var(--wire); border-radius:9px; }
 #menu button { display:block; width:100%; border:0; background:transparent; box-shadow:none; text-align:left; color:var(--bad); }
 #menu button.plain { color:var(--text); }
 /* 鼠标移上去才出现的「⋯」，和右键打开同一个菜单。 */
@@ -110,24 +115,33 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .node .more .icon { width:13px; height:13px; }
 .node:hover .more, .node .more:focus-visible { display:inline-flex; }
 /* 藏起来时仍占着位置，标题不跳动，键盘也能走到。 */
-.nodes summary .more { opacity:0; }
+/* 菜单按钮浮在右端，平时不占地方；悬停时名字才让出位置。 */
+.nodes summary { position:relative; }
+.nodes summary .more { position:absolute; right:2px; opacity:0; }
 .nodes summary:hover .more, .nodes summary .more:focus-visible { opacity:1; }
-.nodes summary .name { min-width:0; margin-right:auto; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.nodes summary:hover .name, .nodes summary:focus-within .name { margin-right:22px; }
+.nodes summary .name { min-width:0; margin-right:auto; }
 .node:hover .more ~ .delay { display:none; }
 .node:active:not(:has(.more:active)) .more { display:none; }
 .node:active:not(:has(.more:active)) .delay { display:inline; }
 /* 左边列表里和线路上的节点是同一种卡片。 */
-.node, .chip { display:flex; align-items:center; gap:4px; min-width:0; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid var(--line); border-radius:9px; font-weight:500; cursor:grab; }
+.node, .chip { display:flex; align-items:center; gap:4px; min-width:0; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid var(--line); border-radius:12px; font-weight:500; cursor:grab; }
 .node { width:100%; margin-bottom:5px; justify-content:flex-start; text-align:left; }
 .node.dead { opacity:.45; }
-.node .delay { flex:none; margin-left:auto; color:var(--muted); font-size:11.5px; font-weight:400; font-variant-numeric:tabular-nums; }
-.chip span, .node b { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0; font-weight:500; }
+.node .delay { flex:none; margin-left:auto; color:var(--muted); font-size:10px; font-weight:400; font-variant-numeric:tabular-nums; }
+.chip span, .node b { min-width:0; font-weight:500; }
+/* 放不下的名字在右端渐隐。右边留出和渐变一样宽的内边距，放得下的字就不会被淡掉。 */
+.chip span:not(.to), .node b, .nodes summary .name, .outcome b, .row b, #journeyText { overflow:hidden; white-space:nowrap; padding-right:10px; -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 10px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 10px), transparent); }
 .node:active, .chip:active { cursor:grabbing; }
+/* 拖着走的那张卡片。系统生成的拖动图会把圆角外面填成白色，所以自己画。 */
+.ghost { position:fixed; left:0; top:0; z-index:30; pointer-events:none; container-type:inline-size; }
+.ghost > * { width:100%; margin:0; }
+.blank { position:fixed; left:-9px; top:-9px; width:1px; height:1px; }
 
 /* 流向图自上而下：子电脑在最上面，每条规则一列，节点和跳数多了就往下长。连线画在一层 SVG 上。 */
-.rules { background:var(--card) radial-gradient(var(--line) 1px, transparent 1.3px) 0 0/18px 18px local; border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); }
+.rules { background:var(--card) radial-gradient(var(--line) 1px, transparent 1.3px) 0 0/18px 18px local; border:1px solid var(--line); border-radius:22px; }
 #canvas { padding:14px 12px 28px; }
-.flow { position:relative; display:flex; flex-direction:column; align-items:center; gap:52px; }
+.flow { position:relative; display:flex; flex-direction:column; align-items:center; gap:clamp(36px,7vh,84px); }
 .wires { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
 .wires path { fill:none; stroke-width:2; stroke-linecap:round; }
 .wires path.live { stroke-dasharray:6 6; }
@@ -147,17 +161,17 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 @keyframes breathe { to { box-shadow:0 0 0 2px var(--accent), 0 0 26px var(--accent); } }
 .what.arrived, .target.arrived { box-shadow:0 0 0 2px var(--good), 0 0 20px color-mix(in srgb, var(--good) 70%, transparent); }
 .what.broke, .target.broke, .source.broke { box-shadow:0 0 0 2px var(--bad), 0 0 20px color-mix(in srgb, var(--bad) 70%, transparent); }
-.source { position:relative; display:flex; align-items:center; gap:9px; padding:10px 20px; background:var(--card); border:1px solid var(--wire); border-radius:12px; box-shadow:var(--shadow); font-size:15px; font-weight:600; }
+.source { position:relative; display:flex; align-items:center; gap:9px; padding:10px 20px; background:var(--card); border:1px solid var(--wire); border-radius:12px; font-size:15px; font-weight:600; }
 .source .icon { width:22px; height:22px; color:var(--text-2); }
-.lanes { display:flex; justify-content:center; align-items:flex-start; gap:10px; width:100%; }
-.rule { --tint:var(--r-other); --tint-soft:var(--r-other-soft); flex:1 1 0; min-width:0; max-width:180px; display:flex; flex-direction:column; align-items:stretch; gap:30px; }
+.lanes { display:flex; justify-content:center; align-items:flex-start; gap:clamp(8px,1.6vw,28px); width:100%; }
+.rule { --tint:var(--r-other); --tint-soft:var(--r-other-soft); flex:1 1 0; min-width:0; max-width:240px; display:flex; flex-direction:column; align-items:stretch; gap:clamp(30px,4.5vh,52px); container-type:inline-size; }
 .rule[data-rule=claude] { --tint:var(--r-ai); --tint-soft:var(--r-ai-soft); }
 .rule[data-rule=cn] { --tint:var(--r-cn); --tint-soft:var(--r-cn-soft); }
 .rule[data-rule=lan] { --tint:var(--r-lan); --tint-soft:var(--r-lan-soft); }
 .what { position:relative; display:flex; align-items:center; justify-content:flex-start; gap:4px; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid color-mix(in srgb, var(--tint) 40%, var(--line)); border-radius:9px; }
 .what b { font-size:14px; font-weight:600; white-space:nowrap; }
 .what .to { flex:none; font-size:12px; color:var(--muted); }
-.path { position:relative; display:flex; flex-direction:column; gap:30px; }
+.path { position:relative; display:flex; flex-direction:column; gap:clamp(30px,4.5vh,52px); }
 .stage { position:relative; display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:5px; min-height:34px; border-radius:9px; }
 .chip { padding-right:4px; border-color:color-mix(in srgb, var(--tint) 40%, var(--line)); }
 .chip button { flex:none; margin-left:auto; padding:0 5px; }
@@ -207,7 +221,7 @@ body.dragging .node .more { display:none; }
 .target.showing > :not(.outcome, .identity) { display:none; }
 .rule .target.showing { opacity:1; }
 .outcome { display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
-.outcome b { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600; }
+.outcome b { min-width:0; font-weight:600; }
 .outcome span { flex:none; font-weight:600; font-variant-numeric:tabular-nums; }
 .outcome.ok span { color:var(--muted); }
 .outcome.bad span { color:var(--bad); }
@@ -220,10 +234,21 @@ body.dragging .node .more { display:none; }
 .measurement { user-select:text; -webkit-user-select:text; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .measurement.failed { color:var(--bad); }
 
+/* 列窄的时候，“访问”“经过”单独占一行，名字留在下面不被截掉。 */
+@container (max-width:150px) {
+  .what, .chip { flex-wrap:wrap; row-gap:0; }
+  .what .to, .chip .to { flex:0 0 100%; }
+  /* 关闭按钮固定在节点名那一行的右端，名字再长也不会把它挤到下一行。 */
+  .chip { position:relative; padding-left:8px; padding-right:18px; }
+  .chip span:not(.to) { line-height:18px; }
+  .chip button { position:absolute; right:2px; bottom:5px; min-height:0; height:18px; line-height:18px; }
+  .what b { font-size:13px; }
+}
+
 /* 对话框和提示 */
-#toast { position:fixed; left:50%; bottom:58px; transform:translateX(-50%); max-width:80%; padding:8px 14px; border-radius:9px; background:var(--text); color:var(--bg); box-shadow:var(--shadow-up); font-size:12px; opacity:0; pointer-events:none; transition:opacity .2s; }
+#toast { position:fixed; left:50%; bottom:58px; transform:translateX(-50%); max-width:80%; padding:8px 14px; border-radius:9px; background:var(--text); color:var(--bg); font-size:12px; opacity:0; pointer-events:none; transition:opacity .2s; }
 #toast.show { opacity:.95; }
-dialog { width:460px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); box-shadow:var(--shadow-up); }
+dialog { width:460px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); }
 dialog::backdrop { background:#0005; }
 dialog > b, dialog .title b { font-size:15px; font-weight:600; }
 #dialog .title { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -277,7 +302,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
 @keyframes sliding { from { transform:translateX(-110%); } to { transform:translateX(350%); } }
 #progressText { min-height:18px; margin-top:10px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 @media (prefers-reduced-motion:reduce) { #art * { animation:none !important; } }
-#welcome { margin:48px auto; width:440px; padding:28px; background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); text-align:center; }
+#welcome { margin:48px auto; width:440px; padding:28px; background:var(--card); border:1px solid var(--line); border-radius:16px; text-align:center; }
 #welcome > b { font-size:17px; font-weight:600; }
 #welcome .adding { margin-top:18px; }
 #welcomeStatus { min-height:16px; margin-top:12px; color:var(--muted); font-size:12px; }
@@ -1148,6 +1173,33 @@ function addLink() {
 }
 // 测速结果会改变框的大小，连线要跟着重画。
 new ResizeObserver(drawWires).observe($('canvas'));
+{
+  // 用一张放在屏幕外的透明小画布顶掉系统的拖动图（页面的安全策略不让加载图片）。
+  const blank = make('canvas', '', 'blank');
+  blank.width = blank.height = 1;
+  document.body.append(blank);
+  let ghost, grab;
+  const move = e => { if (ghost) ghost.style.transform = 'translate(' + (e.clientX - grab.x) + 'px,' + (e.clientY - grab.y) + 'px)'; };
+  const drop = () => { ghost?.remove(); ghost = null; };
+  addEventListener('dragstart', e => {
+    const card = e.target.closest?.('.node, .chip');
+    if (!card) return;
+    drop();
+    const box = card.getBoundingClientRect(), style = getComputedStyle(card);
+    ghost = make('div', '', 'ghost');
+    ghost.style.width = box.width + 'px';
+    for (const name of ['--tint', '--tint-soft']) ghost.style.setProperty(name, style.getPropertyValue(name));
+    ghost.append(card.cloneNode(true));
+    document.body.append(ghost);
+    grab = {x:e.clientX - box.left, y:e.clientY - box.top};
+    move(e);
+    e.dataTransfer.setDragImage(blank, 0, 0);
+  });
+  // 放置区会拦下事件，所以在捕获阶段听。
+  addEventListener('dragover', move, true);
+  addEventListener('drop', drop, true);
+  addEventListener('dragend', drop, true);
+}
 // 等拖动真正开始再改样式，否则 WebKit 会取消这次拖动。
 addEventListener('dragstart', () => setTimeout(() => document.body.classList.add('dragging')));
 addEventListener('dragend', () => document.body.classList.remove('dragging'));
@@ -1280,6 +1332,38 @@ $('start').onclick = () => {
   subscribe({link});
 };
 $('firstLink').onkeydown = e => { if (e.key === 'Enter' && !busy) $('start').click(); };
+// inset 是轨道上下让开面板圆角的距离，right 是离滚动区域右边的距离。
+function overlayScrollbar(list, top, bottom, right) {
+  const thumb = make('div', '', 'thumb');
+  thumb.hidden = true;
+  thumb.setAttribute('aria-hidden', 'true');
+  list.parentElement.append(thumb);
+  let fade, grab;
+  const track = () => list.clientHeight - top - bottom;
+  const place = () => {
+    const rest = list.scrollHeight - list.clientHeight;
+    thumb.hidden = rest <= 0;
+    if (thumb.hidden) return;
+    const height = Math.max(28, track() * list.clientHeight / list.scrollHeight);
+    thumb.style.height = height + 'px';
+    thumb.style.top = list.offsetTop + top + (track() - height) * list.scrollTop / rest + 'px';
+    thumb.style.left = list.offsetLeft + list.offsetWidth - right - 5 + 'px';
+  };
+  list.addEventListener('scroll', () => {
+    place();
+    thumb.classList.add('show');
+    clearTimeout(fade);
+    fade = setTimeout(() => thumb.classList.remove('show'), 900);
+  });
+  list.addEventListener('pointerenter', place);
+  new ResizeObserver(place).observe(list);
+  thumb.onpointerdown = e => { e.preventDefault(); thumb.setPointerCapture(e.pointerId); grab = {y:e.clientY, top:list.scrollTop}; };
+  thumb.onpointermove = e => {
+    if (thumb.hasPointerCapture(e.pointerId)) list.scrollTop = grab.top + (e.clientY - grab.y) * (list.scrollHeight - list.clientHeight) / (track() - thumb.offsetHeight);
+  };
+}
+overlayScrollbar($('nodes'), 0, 20, -7);
+overlayScrollbar(document.querySelector('.rules'), 20, 20, 4);
 send('ready');
 sendSetting({op:'get'});
 setInterval(() => send('status'),5000);

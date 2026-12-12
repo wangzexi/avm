@@ -397,8 +397,10 @@ void avmDesktopPlanOpen(const char *html) {
         [configuration.userContentController addScriptMessageHandler:owner name:@"avmPlan"];
         NSRect frame = NSMakeRect(0, 0, 1060, 640);
         NSPanel *panel = [[NSPanel alloc] initWithContentRect:frame
-            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
+            backing:NSBackingStoreBuffered defer:NO];
         panel.title = @"子电脑设置";
+        panel.contentMinSize = NSMakeSize(860, 560);
         panel.delegate = owner;
         panel.releasedWhenClosed = NO;
         panel.hidesOnDeactivate = NO;
@@ -408,6 +410,8 @@ void avmDesktopPlanOpen(const char *html) {
         owner.networkPlanPanel = panel;
         owner.networkPlanView = web;
         [panel center];
+        // 用户拖过的大小和位置下次照旧。
+        panel.frameAutosaveName = @"AVMSettings";
         [panel makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
         [web loadHTMLString:content baseURL:nil];
