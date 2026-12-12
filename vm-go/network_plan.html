@@ -382,7 +382,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
           <div class="row"><div><b>密码</b></div><output id="accountPassword"></output></div>
         </div>
       </div>
-      <div class="head"><h2>性能</h2><button class="link" id="recommended">用推荐值</button></div>
+      <div class="head"><h2>性能</h2></div>
       <div class="card">
         <div class="row"><div><b>处理器</b></div><input type="number" id="cpus" step="1" aria-label="处理器（核）"><span class="unit">核</span></div>
         <div class="row"><div><b>内存</b></div><input type="number" id="memory" step="1" aria-label="内存（GB）"><span class="unit">GB</span></div>
@@ -1311,11 +1311,6 @@ $('disk').onchange = () => {
     return;
   }
   sendSetting({op:'disk', disk});
-};
-$('recommended').onclick = () => {
-  $('cpus').value = settings.recommendedCpus;
-  $('memory').value = settings.recommendedMemory;
-  resize();
 };
 for (const name of ['clipboard', 'audio', 'microphone']) $(name).onchange = () => {
   sendSetting({op:'pref', name, on:$(name).checked});

@@ -45,22 +45,20 @@ type settingsState struct {
 	HostControl  bool         `json:"hostControl"`
 	GuestControl bool         `json:"guestControl"`
 	// Permissions is only looked up while the guest may control this Mac.
-	Permissions       *permissions `json:"permissions"`
-	CPUs              int          `json:"cpus"`
-	Memory            int          `json:"memory"`
-	Disk              int          `json:"disk"`
-	DiskTarget        int          `json:"diskTarget"`
-	MinDisk           int          `json:"minDisk"`
-	MaxDisk           int          `json:"maxDisk"`
-	DiskGrowError     string       `json:"diskGrowError"`
-	MinCPUs           int          `json:"minCpus"`
-	MaxCPUs           int          `json:"maxCpus"`
-	MinMemory         int          `json:"minMemory"`
-	MaxMemory         int          `json:"maxMemory"`
-	RecommendedCPUs   int          `json:"recommendedCpus"`
-	RecommendedMemory int          `json:"recommendedMemory"`
-	Account           *account     `json:"account"`
-	Version           string       `json:"version"`
+	Permissions   *permissions `json:"permissions"`
+	CPUs          int          `json:"cpus"`
+	Memory        int          `json:"memory"`
+	Disk          int          `json:"disk"`
+	DiskTarget    int          `json:"diskTarget"`
+	MinDisk       int          `json:"minDisk"`
+	MaxDisk       int          `json:"maxDisk"`
+	DiskGrowError string       `json:"diskGrowError"`
+	MinCPUs       int          `json:"minCpus"`
+	MaxCPUs       int          `json:"maxCpus"`
+	MinMemory     int          `json:"minMemory"`
+	MaxMemory     int          `json:"maxMemory"`
+	Account       *account     `json:"account"`
+	Version       string       `json:"version"`
 	// Updatable is false for a build that was not published as a release.
 	Updatable bool `json:"updatable"`
 	// Guest is false for a profile with nothing installed.
@@ -94,7 +92,6 @@ func readSettingsState(root, home string) (settingsState, error) {
 	}
 	_, state.Updatable = update.Release()
 	state.MaxCPUs, state.MaxMemory = cores, largestGuestMemory(memory)
-	state.RecommendedCPUs, state.RecommendedMemory = recommend(cores, memory)
 	if state.Folders, err = listShares(root, home); err != nil {
 		return state, err
 	}
