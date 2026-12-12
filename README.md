@@ -2,11 +2,9 @@
 
 在你的 Mac 里再开一台 Mac(下面叫「子电脑」),它上网只走你选的线路:节点断了就断网,不会改走本机网络。
 
-**用法:把这个仓库的链接交给你的 AI,告诉它你要什么。** 比如「帮我装上 AVM,订阅链接是 …,AI 网站走美国节点」。下面是写给 AI 的操作说明。
+**用法:把这个仓库的链接交给你的 AI,告诉它你要什么。** 比如「帮我装上 AVM,订阅链接是 …,AI 网站走美国节点」。安装、创建、启动和配置全部可以用命令行完成,下面是写给 AI 的说明。
 
-自己动手也行:从 [Releases](https://github.com/wangzexi/avm/releases/latest) 下载 `AVM.zip`,把 `AVM.app` 放进「应用程序」,打开后点「开始创建」,装好后粘贴订阅链接。AVM 不提供代理节点。
-
----
+AVM 不提供代理节点,需要你自己有订阅或节点。
 
 ## 给 AI:先看这些
 
@@ -14,21 +12,26 @@
 - 订阅链接和节点配置里有密码。只在完成任务需要时读取,不要写进聊天、日志或版本库。
 - 不要为了让网络通而修改这台 Mac 的网络设置、防火墙或 VPN,也不要让子电脑直连,除非用户明确要求。断网是设计如此。
 - `avm link guestControl on` 让子电脑里的程序完全控制这台 Mac,`avm advanced delete --yes` 删掉子电脑里的全部内容。两者都只在用户明确要求时做。
-- 系统弹出的权限框、隐私与安全性里的放行,请用户自己点。
+- macOS 弹出的权限框(麦克风、文件夹访问等)请用户自己点。
 
-## 安装和创建
+## 安装、创建、启动
 
 ```sh
 curl -fL -o /tmp/AVM.zip https://github.com/wangzexi/avm/releases/latest/download/AVM.zip
 ditto -x -k /tmp/AVM.zip /Applications
-alias avm=/Applications/AVM.app/Contents/MacOS/avm
-avm create    # 从苹果下载 macOS 并安装,要很久
-avm start     # 第一次开机会自己完成设置
+avm=/Applications/AVM.app/Contents/MacOS/avm
+
+$avm create                  # 从苹果下载 macOS 并安装,要很久;打印进度,装好才返回
+open /Applications/AVM.app   # 启动子电脑;第一次开机会自己建好账户
+until $avm vm true 2>/dev/null; do sleep 10; done   # 等它能执行命令
+$avm status                  # 现状(JSON)
 ```
 
-应用没有苹果的付费签名。如果 macOS 拦下它,请用户到「系统设置 → 隐私与安全性」点「仍要打开」。
+下文把 `$avm` 写作 `avm`。`avm help` 列出全部命令,以它为准。
 
-`avm help` 列出全部命令,以它为准;`avm status` 返回 JSON,看现状。
+- 账户由 AVM 生成,用 `avm advanced login` 查看用户名和密码。
+- 关机 `avm stop`;再开 `open /Applications/AVM.app`。
+- 装新版本 `avm advanced update`;应用不会自己更新。
 
 ## 配置网络
 
@@ -75,10 +78,9 @@ echo '{"type":"hysteria2","server":"example.com","server_port":443,"password":".
 avm vm "sw_vers"                        # 用 zsh 执行一行
 avm vm open -a Safari https://example.com
 avm exec -- /usr/bin/uptime             # 不经过 shell
-avm stop
 ```
 
-用法和 ssh 一样:输出实时返回,管道输入会传进去。
+用法和 ssh 一样:输出实时返回,管道输入会传进去。装软件、改设置、传文件都走它。
 
 如果你(AI)运行在子电脑里面,反过来用 `avm host "命令"` 操作外面的 Mac、`avm screen` 看和点它的屏幕。这需要用户先打开「子电脑操作这台电脑」,`avm help` 有说明。
 
@@ -91,8 +93,6 @@ avm link folder add ~/workspace    # 共享文件夹,子电脑里是同样的路
 avm link folder list
 avm advanced clipboard off         # 剪贴板、audio、microphone
 avm advanced cpus 8                # 还有 memory(GB),下次启动生效
-avm advanced login                 # 子电脑的用户名和密码
-avm advanced update                # 装新版本;应用不会自己更新
 ```
 
 订阅每天自动更新;也可以 `avm network sub update`。
