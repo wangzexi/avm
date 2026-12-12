@@ -25,7 +25,7 @@ if [[ -n ${AVM_BUILD_STATE:-} ]]; then
 fi
 mkdir -p "$bundle/Contents/MacOS" "$resources"
 install -m 644 app/AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
-install -m 644 docs/ai-configuration.md "$bundle/Contents/Resources/AI-CONFIGURATION.md"
+install -m 644 README.md "$bundle/Contents/Resources/README.md"
 (cd app && swift build "${swift_flags[@]}" -c "$mode" --product avm-agent)
 guest_bin="$(cd app && swift build "${swift_flags[@]}" -c "$mode" --show-bin-path)/avm-agent"
 install -m 755 "$guest_bin" scripts/install-guest-agent.sh 'scripts/Install Guest Agent.command' "$resources/"

@@ -29,7 +29,7 @@ mkdir -p -m 700 "$P"
 "$A/avm-vm-go" -root "$P" -install /path/to/UniversalMac_xx_Restore.ipsw   # 可加 -disk-gib 32
 ```
 
-安装程序会检查磁盘空间,要求"磁盘大小 + 20GB"。虚拟磁盘是稀疏文件,实际只占装进去的内容。
+默认使用 50 GiB 的稀疏虚拟磁盘，推荐 4 核和 8 GiB 内存，宿主资源较少时会下调。已有安装包时需要 30 GB 空闲空间，需要下载安装包时需要 50 GB。
 
 首次开机要带上 Guest Agent 安装器:
 

@@ -30,12 +30,7 @@ import (
 	vz "github.com/Code-Hex/vz/v4"
 )
 
-const (
-	newDiskGiB  = 64
-	imageBytes  = 20_000_000_000
-	spareBytes  = 20_000_000_000
-	storagePane = "x-apple.systempreferences:com.apple.settings.Storage"
-)
+const storagePane = "x-apple.systempreferences:com.apple.settings.Storage"
 
 // setupState is what the first-run page shows.
 type setupState struct {
@@ -100,7 +95,7 @@ func shortOfSpace(root string, need int64) (setupState, bool) {
 // installer: opening Downloads makes macOS ask the user, who has not asked for
 // anything yet.
 func idle(root string) setupState {
-	if state, short := shortOfSpace(root, newDiskGiB*gib+spareBytes); short {
+	if state, short := shortOfSpace(root, installationSpaceBytes(false)); short {
 		return state
 	}
 	return setupState{Step: "welcome"}
@@ -181,7 +176,9 @@ func (w *routingWindow) create() {
 // noSpace is what build returns when the installer would not fit.
 type noSpace struct{ state setupState }
 
-func (noSpace) Error() string { return "硬盘空间不够" }
+func (e noSpace) Error() string {
+	return fmt.Sprintf("硬盘空间不够：需要 %d GB，剩 %d GB", e.state.Need/1e9, e.state.Free/1e9)
+}
 
 // stopCreating ends an attempt and waits for the installer to have exited.
 func (w *routingWindow) stopCreating() {
@@ -207,7 +204,7 @@ func (w *routingWindow) build(ctx context.Context) (string, error) {
 	}
 	downloaded := false
 	if _, err := os.Stat(image); err != nil {
-		if state, short := shortOfSpace(w.root, newDiskGiB*gib+spareBytes+imageBytes); short {
+		if state, short := shortOfSpace(w.root, installationSpaceBytes(true)); short {
 			return "downloading", noSpace{state}
 		}
 		began, had := time.Now(), int64(-1)

@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"local.avm/vm/internal/diskgrow"
 	"local.avm/vm/internal/profile"
 )
 
@@ -59,14 +60,7 @@ func hostSize() (cores, memory int, err error) {
 
 // recommend sizes a guest so that the Mac keeps enough for itself.
 func recommend(cores, memory int) (int, int) {
-	cpus, size := 6, 10
-	switch {
-	case memory < 12:
-		cpus, size = 4, 4
-	case memory < 20:
-		cpus, size = 4, 8
-	}
-	return min(cpus, cores), min(size, largestGuestMemory(memory))
+	return min(4, cores), min(8, largestGuestMemory(memory))
 }
 
 const smallestGuestCPUs, smallestGuestMemory = 2, 4
@@ -83,6 +77,42 @@ func setResources(bundle string, cpus, memory int) error {
 	if cpus < smallestGuestCPUs || cpus > cores || memory < smallestGuestMemory || memory > largestGuestMemory(total) {
 		return errors.New("超出这台电脑能分配的范围")
 	}
+	return updateGuestSettings(bundle, map[string]json.RawMessage{
+		"cpus":   json.RawMessage(fmt.Sprint(cpus)),
+		"memory": json.RawMessage(fmt.Sprint(uint64(memory) * gib)),
+	})
+}
+
+func setDiskTarget(bundle string, target int) error {
+	disk, err := os.Lstat(filepath.Join(bundle, "disk.img"))
+	if err != nil {
+		return fmt.Errorf("读取子电脑硬盘: %w", err)
+	}
+	if !disk.Mode().IsRegular() {
+		return errors.New("硬盘镜像必须是普通文件")
+	}
+	// Nothing has happened to the image yet, so asking for its present size
+	// withdraws a growth that was waiting for the next start.
+	if int64(target)*gib == disk.Size() {
+		target = 0
+		_ = os.Remove(filepath.Join(bundle, diskGrowErrorFile))
+	} else if err := diskgrow.ValidateTarget(disk.Size(), target); err != nil {
+		return err
+	}
+	return updateGuestSettings(bundle, map[string]json.RawMessage{
+		"diskTargetGiB": json.RawMessage(fmt.Sprint(target)),
+	})
+}
+
+func updateGuestSettings(bundle string, updates map[string]json.RawMessage) error {
+	lock, err := os.OpenFile(filepath.Join(bundle, "settings.lock"), os.O_CREATE|os.O_RDWR|unix.O_NOFOLLOW, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		return err
+	}
 	path := filepath.Join(bundle, "settings.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -92,8 +122,12 @@ func setResources(bundle string, cpus, memory int) error {
 	if err := json.Unmarshal(data, &all); err != nil {
 		return err
 	}
-	all["cpus"] = json.RawMessage(fmt.Sprint(cpus))
-	all["memory"] = json.RawMessage(fmt.Sprint(uint64(memory) * gib))
+	if all == nil {
+		return errors.New("子电脑设置无效")
+	}
+	for key, value := range updates {
+		all[key] = value
+	}
 	if data, err = json.Marshal(all); err != nil {
 		return err
 	}

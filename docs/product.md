@@ -120,7 +120,7 @@ AVM 是一台"傻瓜式"的、专用于特定网络环境的 macOS 虚拟机客�
 
 - 宿主机:Apple Silicon Mac,最低 macOS 版本待确认(取决于所用 Virtualization.framework 接口)。
 - **Apple 限制同一台 Mac 最多同时运行 2 台 macOS VM,该限制由整机共享。** 如果用户已在运行两台(例如自己的 Tart 或 UTM),AVM 无法启动,需要在启动前检查并给出明确提示。
-- 磁盘:macOS VM 需要数十 GB 空间,创建前检查剩余空间。
+- 新建子电脑推荐 4 核和 8 GiB 内存，宿主资源较少时会下调。虚拟磁盘默认为 50 GiB。下载安装包需要 50 GB 空闲空间，已有安装包时需要 30 GB。
 - 启动时接入虚拟网卡，允许离线进入桌面。网关可应答本地 DHCP 和 ARP，外网请求需要可用的代理链。
 - 原型使用权限为 0600 的本地代理配置文件。Keychain 凭据存储尚未实现。
 - 发行:需要 `com.apple.security.virtualization` entitlement、代码签名和公证;网络核心作为不需要 root 的普通进程运行。

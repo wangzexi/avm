@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -55,7 +56,8 @@ func TestSettingsPagesChangeTheProfile(t *testing.T) {
 
 func TestRecommendationLeavesRoomForTheMac(t *testing.T) {
 	for _, c := range []struct{ cores, memory, cpus, size int }{
-		{8, 8, 4, 4}, {8, 16, 4, 8}, {10, 24, 6, 10}, {12, 64, 6, 10},
+		{2, 6, 2, 4}, {3, 10, 3, 6}, {8, 8, 4, 4}, {8, 11, 4, 7},
+		{8, 12, 4, 8}, {8, 16, 4, 8}, {10, 24, 4, 8}, {12, 64, 4, 8},
 	} {
 		if cpus, size := recommend(c.cores, c.memory); cpus != c.cpus || size != c.size {
 			t.Errorf("%d cores %d GiB: got %d and %d", c.cores, c.memory, cpus, size)
@@ -110,5 +112,74 @@ func TestSettingsShowAndOpenOnlyTheirOwnFolders(t *testing.T) {
 	}
 	if got := tilde(w.home, w.root); got != "~/.avm" {
 		t.Errorf("shown as %q", got)
+	}
+}
+
+func TestDiskTargetSavesForNextBoot(t *testing.T) {
+	root := fakeGuest(t)
+	bundle := filepath.Join(root, "Guest.vm")
+	image := filepath.Join(bundle, "disk.img")
+	if err := os.WriteFile(image, []byte("synthetic image"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := &routingWindow{root: root, home: root}
+	if err := w.changeSettings(`{"op":"disk","disk":8}`); err == nil {
+		t.Fatal("accepted less than 8 GiB of growth")
+	}
+	if err := w.changeSettings(`{"op":"disk","disk":9}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := setResources(bundle, 2, 4); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := runCLI(options{root: root}, []string{"advanced", "disk", "10"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(bundle, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved settings
+	if err := json.Unmarshal(data, &saved); err != nil || saved.DiskTargetGiB != 10 || saved.CPUs != 2 || saved.Memory != 4*gib {
+		t.Fatalf("settings = %s, %v", data, err)
+	}
+	if data, err := os.ReadFile(image); err != nil || string(data) != "synthetic image" {
+		t.Fatalf("settings changed disk image: %q, %v", data, err)
+	}
+
+	// Until the next start the growth can be withdrawn.
+	if err := os.Truncate(image, 2*gib); err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []string{`{"op":"disk","disk":20}`, `{"op":"disk","disk":2}`} {
+		if err := w.changeSettings(request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved = settings{}
+	if data, err = os.ReadFile(filepath.Join(bundle, "settings.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &saved); err != nil || saved.DiskTargetGiB != 0 {
+		t.Fatalf("withdrawn growth: %s, %v", data, err)
+	}
+}
+
+func TestDiskGrowthFailureLeavesOriginalAndReportsReason(t *testing.T) {
+	bundle := filepath.Join(fakeGuest(t), "Guest.vm")
+	image := filepath.Join(bundle, "disk.img")
+	const contents = "invalid GPT"
+	if err := os.WriteFile(image, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	applyDiskTarget(bundle, 9)
+	data, err := os.ReadFile(image)
+	if err != nil || string(data) != contents {
+		t.Fatalf("original disk: %q, %v", data, err)
+	}
+	message, err := os.ReadFile(filepath.Join(bundle, diskGrowErrorFile))
+	if err != nil || !strings.Contains(string(message), "GPT") {
+		t.Fatalf("disk growth failure: %q, %v", message, err)
 	}
 }

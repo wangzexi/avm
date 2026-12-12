@@ -62,6 +62,7 @@ const cliUsage = `命令按设置窗口的三页分组。
 高级设置：avm advanced ...
   avm advanced clipboard|audio|microphone on|off
   avm advanced cpus|memory <数字>               内存单位 GB，下次启动子电脑生效
+  avm advanced disk <GB>                       硬盘下次启动子电脑扩大；生效前可改回，之后缩不回去
   avm advanced login                           子电脑的用户名和密码
   avm advanced update                          安装新版本
   avm advanced delete --yes                    删除子电脑（不删网络和共享设置）
@@ -151,7 +152,7 @@ func (c cli) link(args []string) error {
 }
 
 func (c cli) advanced(args []string) error {
-	usage := errors.New("用法：avm advanced clipboard|audio|microphone on|off | cpus|memory <数字> | login | update | delete --yes")
+	usage := errors.New("用法：avm advanced clipboard|audio|microphone on|off | cpus|memory <数字> | disk <GB> | login | update | delete --yes")
 	if len(args) == 0 {
 		return usage
 	}
@@ -159,6 +160,8 @@ func (c cli) advanced(args []string) error {
 	case (name == "clipboard" || name == "audio" || name == "microphone") && len(args) == 2:
 		return c.toggle(name, args[1])
 	case (name == "cpus" || name == "memory") && len(args) == 2:
+		return c.resize(name, args[1])
+	case name == "disk" && len(args) == 2:
 		return c.resize(name, args[1])
 	case name == "login" && len(args) == 1:
 		saved := loadAccount(filepath.Join(c.w.root, "Guest.vm"))
@@ -603,12 +606,16 @@ func (c cli) resize(name, typed string) error {
 	if !state.Guest {
 		return errors.New("还没有子电脑")
 	}
-	if name == "cpus" {
-		state.CPUs = value
-	} else {
-		state.Memory = value
+	bundle := filepath.Join(c.w.root, "Guest.vm")
+	switch name {
+	case "disk":
+		err = setDiskTarget(bundle, value)
+	case "cpus":
+		err = setResources(bundle, value, state.Memory)
+	case "memory":
+		err = setResources(bundle, state.CPUs, value)
 	}
-	if err := setResources(filepath.Join(c.w.root, "Guest.vm"), state.CPUs, state.Memory); err != nil {
+	if err != nil {
 		return err
 	}
 	fmt.Fprintln(c.out, "下次启动子电脑生效")
@@ -642,7 +649,7 @@ func (c cli) status() error {
 		"vm":       map[string]any{"exists": state.Guest, "running": running},
 		"network":  network,
 		"link":     map[string]any{"folders": shared, "hostControl": p.HostControl, "guestControl": p.GuestControl},
-		"advanced": map[string]any{"clipboard": p.Clipboard, "audio": p.Audio, "microphone": p.Microphone, "cpus": state.CPUs, "memory_gb": state.Memory, "disk_gb": state.Disk},
+		"advanced": map[string]any{"clipboard": p.Clipboard, "audio": p.Audio, "microphone": p.Microphone, "cpus": state.CPUs, "memory_gb": state.Memory, "disk_gb": state.Disk, "disk_target_gb": state.DiskTarget, "disk_grow_error": state.DiskGrowError},
 	})
 }
 
@@ -743,7 +750,7 @@ func (c cli) create(args []string) error {
 		fmt.Fprintln(c.out, "创建好了。运行 avm start 打开，第一次开机会自己完成设置。")
 		return nil
 	case "space":
-		return fmt.Errorf("硬盘空间不够：需要 %d GB，剩 %d GB", final.Need/1e9, final.Free/1e9)
+		return noSpace{final}
 	}
 	return fmt.Errorf("没有创建成功：%s", c.w.creation.problem)
 }

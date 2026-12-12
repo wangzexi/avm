@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 
+	"local.avm/vm/internal/diskgrow"
 	"local.avm/vm/internal/share"
 	"local.avm/vm/internal/update"
 )
@@ -24,7 +25,19 @@ import (
 const deleteMarker = "delete-pending"
 
 // settingsState is what the pages outside networking show. Sizes are in GiB.
+// bootedWith is what the running guest was started with, so that the pages can
+// mark the settings that are still waiting for a restart.
+type bootedWith struct {
+	CPUs       int  `json:"cpus"`
+	Memory     int  `json:"memory"`
+	Audio      bool `json:"audio"`
+	Microphone bool `json:"microphone"`
+}
+
+const bootedFile = "booted.json"
+
 type settingsState struct {
+	Booted       *bootedWith  `json:"booted,omitempty"`
 	Folders      []menuFolder `json:"folders"`
 	Clipboard    bool         `json:"clipboard"`
 	Audio        bool         `json:"audio"`
@@ -36,6 +49,10 @@ type settingsState struct {
 	CPUs              int          `json:"cpus"`
 	Memory            int          `json:"memory"`
 	Disk              int          `json:"disk"`
+	DiskTarget        int          `json:"diskTarget"`
+	MinDisk           int          `json:"minDisk"`
+	MaxDisk           int          `json:"maxDisk"`
+	DiskGrowError     string       `json:"diskGrowError"`
 	MinCPUs           int          `json:"minCpus"`
 	MaxCPUs           int          `json:"maxCpus"`
 	MinMemory         int          `json:"minMemory"`
@@ -94,8 +111,20 @@ func readSettingsState(root, home string) (settingsState, error) {
 		return state, err
 	}
 	state.Guest, state.CPUs, state.Memory = true, int(s.CPUs), int(s.Memory/gib)
+	var booted bootedWith
+	if data, err := os.ReadFile(filepath.Join(bundle, bootedFile)); err == nil && json.Unmarshal(data, &booted) == nil {
+		state.Booted = &booted
+	}
 	if disk, err := os.Stat(filepath.Join(bundle, "disk.img")); err == nil {
 		state.Disk = int(disk.Size() / gib)
+		state.MinDisk, state.MaxDisk = diskgrow.MinimumTarget(disk.Size()), diskgrow.MaxGiB
+		state.DiskTarget = state.Disk
+		if s.DiskTargetGiB > state.Disk {
+			state.DiskTarget = s.DiskTargetGiB
+			if message, err := os.ReadFile(filepath.Join(bundle, diskGrowErrorFile)); err == nil {
+				state.DiskGrowError = string(message)
+			}
+		}
 	}
 	return state, nil
 }
@@ -109,6 +138,7 @@ func (w *routingWindow) changeSettings(input string) error {
 		On     bool   `json:"on"`
 		CPUs   int    `json:"cpus"`
 		Memory int    `json:"memory"`
+		Disk   int    `json:"disk"`
 	}
 	if len(input) > 8<<10 || json.Unmarshal([]byte(input), &request) != nil {
 		return errors.New("设置请求无效")
@@ -153,6 +183,8 @@ func (w *routingWindow) changeSettings(input string) error {
 		return copyText(text)
 	case "resources":
 		return setResources(filepath.Join(w.root, "Guest.vm"), request.CPUs, request.Memory)
+	case "disk":
+		return setDiskTarget(filepath.Join(w.root, "Guest.vm"), request.Disk)
 	case "delete":
 		return w.deleteGuest()
 	case "update":

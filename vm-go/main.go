@@ -27,6 +27,7 @@ func init() {
 }
 
 type settings struct {
+	DiskTargetGiB      int    `json:"diskTargetGiB,omitempty"`
 	RestoredMacOSMajor int64  `json:"restoredMacOSMajor,omitempty"`
 	Hardware           []byte `json:"hardware"`
 	Machine            []byte `json:"machine"`
@@ -60,7 +61,7 @@ func main() {
 	flag.StringVar(&opts.proxy, "proxy", "", "gateway configuration (default <root>/singbox.json)")
 	flag.StringVar(&opts.ipsw, "install", "", "install a guest from a local IPSW, then exit")
 	flag.StringVar(&opts.cloneFrom, "clone-from", "", "clone the guest of a prepared template profile into -root, then exit")
-	flag.Uint64Var(&opts.diskGiB, "disk-gib", 64, "virtual disk size for installation")
+	flag.Uint64Var(&opts.diskGiB, "disk-gib", newDiskGiB, "virtual disk size for installation")
 	flag.BoolVar(&opts.bootstrap, "bootstrap-agent", false, "expose the bundled Guest Agent installer read-only")
 	flag.Parse()
 	if showPermissions {
@@ -138,7 +139,6 @@ func run(opts options) error {
 	if err := finishSetup(bundle); err != nil {
 		return err
 	}
-	restartOnce := applyPendingGrant(bundle, grantShareAccess)
 	data, err := os.ReadFile(filepath.Join(bundle, "settings.json"))
 	if err != nil {
 		return err
@@ -147,10 +147,17 @@ func run(opts options) error {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return err
 	}
+	applyDiskTarget(bundle, s.DiskTargetGiB)
+	restartOnce := applyPendingGrant(bundle, grantShareAccess)
 	var startOptions []vz.VirtualMachineStartOption
 	prefs := loadPreferences(opts.root)
 	opts.microphone = prefs.Microphone
 	opts.mute = !prefs.Audio
+	if data, err := json.Marshal(bootedWith{CPUs: int(s.CPUs), Memory: int(s.Memory / gib), Audio: prefs.Audio, Microphone: prefs.Microphone}); err == nil {
+		if err := replaceFile(filepath.Join(bundle, bootedFile), data); err != nil {
+			fmt.Fprintln(os.Stderr, "记录启动配置:", err)
+		}
+	}
 	// Only a deletion asked for during this run counts.
 	_ = os.Remove(filepath.Join(opts.root, deleteMarker))
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_DGRAM, 0)

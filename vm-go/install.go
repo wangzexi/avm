@@ -16,6 +16,20 @@ import (
 	vz "github.com/Code-Hex/vz/v4"
 )
 
+const (
+	newDiskGiB           = 50
+	installedSystemBytes = 30_000_000_000
+	restoreImageBytes    = 20_000_000_000
+)
+
+// The virtual disk is sparse, so the space check budgets for the files written.
+func installationSpaceBytes(needsDownload bool) int64 {
+	if needsDownload {
+		return installedSystemBytes + restoreImageBytes
+	}
+	return installedSystemBytes
+}
+
 func installGuest(opts options, bundle string) error {
 	if _, err := os.Lstat(bundle); err == nil {
 		return errors.New("a guest already exists")
@@ -30,8 +44,9 @@ func installGuest(opts options, bundle string) error {
 	if err := syscall.Statfs(opts.root, &volume); err != nil {
 		return err
 	}
-	if volume.Bavail*uint64(volume.Bsize) < diskBytes+20_000_000_000 {
-		return fmt.Errorf("installation requires %d GiB plus 20 GB free", opts.diskGiB)
+	need := installationSpaceBytes(false)
+	if int64(volume.Bavail)*int64(volume.Bsize) < need {
+		return fmt.Errorf("installation requires %d GB of free disk space", need/1e9)
 	}
 	ipsw, err := filepath.Abs(opts.ipsw)
 	if err != nil {

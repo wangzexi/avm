@@ -15,6 +15,23 @@ import (
 	"time"
 )
 
+func TestInstallationSpaceBudget(t *testing.T) {
+	if newDiskGiB != 50 {
+		t.Errorf("default virtual disk = %d GiB, want 50 GiB", newDiskGiB)
+	}
+	for _, tc := range []struct {
+		needsDownload bool
+		wantBytes     int64
+	}{
+		{false, 30_000_000_000},
+		{true, 50_000_000_000},
+	} {
+		if got := installationSpaceBytes(tc.needsDownload); got != tc.wantBytes {
+			t.Errorf("needsDownload=%v: space budget = %d bytes, want %d", tc.needsDownload, got, tc.wantBytes)
+		}
+	}
+}
+
 func TestDownloadCarriesOn(t *testing.T) {
 	content := bytes.Repeat([]byte("macos"), 100_000)
 	var asked []string

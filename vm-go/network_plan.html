@@ -79,7 +79,6 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .granted { color:var(--good); font-size:13px; font-weight:500; }
 .where { color:var(--muted); font:12px ui-monospace,Menlo,monospace; user-select:text; -webkit-user-select:text; }
 #folders:not(:empty) + .action { border-top:1px solid var(--line); border-radius:0 0 12px 12px; }
-#restartNote { margin-bottom:16px; padding:10px 14px; border:1px solid color-mix(in srgb, var(--warn) 25%, transparent); border-radius:9px; background:var(--warn-soft); color:var(--warn); font-weight:500; }
 
 /* 网络页：左边节点列表，右边流向图 */
 .layout { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:clamp(188px,20vw,250px) minmax(0,1fr); gap:14px; padding:14px 20px; }
@@ -369,7 +368,6 @@ body.setup > nav, body.setup > .page { display:none !important; }
 </section>
 <section class="page" id="page-adv" hidden>
   <div class="scroll">
-    <div id="restartNote" role="status" hidden>重启子电脑后生效</div>
     <h2>共享</h2>
     <div class="card">
       <div class="row"><div><b>剪贴板</b></div><input type="checkbox" class="switch" id="clipboard" aria-label="剪贴板"></div>
@@ -388,7 +386,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
       <div class="card">
         <div class="row"><div><b>处理器</b></div><input type="number" id="cpus" step="1" aria-label="处理器（核）"><span class="unit">核</span></div>
         <div class="row"><div><b>内存</b></div><input type="number" id="memory" step="1" aria-label="内存（GB）"><span class="unit">GB</span></div>
-        <div class="row"><div><b>硬盘</b></div><output id="diskText"></output><span class="unit">GB</span></div>
+        <div class="row"><div><b>硬盘</b><small>每次至少增加 8 GB，扩大后缩不回去</small><small id="diskCurrent" hidden></small><small id="diskGrowError" role="status" hidden></small></div><input type="number" id="disk" step="1" aria-label="硬盘（GB）"><span class="unit">GB</span></div>
       </div>
     </div>
     <h2>存储</h2>
@@ -1277,14 +1275,27 @@ function showSettings(value) {
     Object.assign($(id), {min, max});
     $(id).value = now;
   }
-  $('diskText').textContent = value.disk;
+  Object.assign($('disk'), {min: value.disk, max: value.maxDisk, value: value.diskTarget,
+    disabled: !value.maxDisk || value.minDisk > value.maxDisk});
+  $('diskCurrent').hidden = value.disk === value.diskTarget;
+  $('diskCurrent').textContent = `当前 ${value.disk} GB`;
+  $('diskGrowError').hidden = !value.diskGrowError;
+  $('diskGrowError').textContent = value.diskGrowError;
+  for (const id of ['cpus', 'memory', 'audio', 'microphone']) markRestart(id, !!value.booted && value[id] !== value.booted[id]);
+  markRestart('disk', value.diskTarget !== value.disk);
   $('dataDir').textContent = value.dataDir;
   $('imageDir').textContent = value.imageDir;
 }
 $('revealData').onclick = () => sendSetting({op:'reveal', name:'data'});
 $('revealImages').onclick = () => sendSetting({op:'reveal', name:'images'});
-const needsRestart = () => { $('restartNote').hidden = false; };
-const resize = () => { needsRestart(); sendSetting({op:'resources', cpus:+$('cpus').value, memory:+$('memory').value}); };
+// 和这次开机用的值不一样的项，单独标出来；改回去标记就消失。
+function markRestart(id, pending) {
+  const row = $(id).closest('.row').querySelector('div');
+  let tag = row.querySelector('.restart');
+  if (!tag) row.append(tag = make('small', '重启子电脑后生效', 'warn restart'));
+  tag.hidden = !pending;
+}
+const resize = () => { sendSetting({op:'resources', cpus:+$('cpus').value, memory:+$('memory').value}); };
 for (const id of ['cpus', 'memory']) {
   $(id).onchange = () => {
     // 空着就还原，超出范围就取最近的可用值。
@@ -1293,13 +1304,20 @@ for (const id of ['cpus', 'memory']) {
     resize();
   };
 }
+$('disk').onchange = () => {
+  const disk = $('disk').valueAsNumber;
+  if (!Number.isInteger(disk) || disk === settings.diskTarget) {
+    $('disk').value = settings.diskTarget;
+    return;
+  }
+  sendSetting({op:'disk', disk});
+};
 $('recommended').onclick = () => {
   $('cpus').value = settings.recommendedCpus;
   $('memory').value = settings.recommendedMemory;
   resize();
 };
 for (const name of ['clipboard', 'audio', 'microphone']) $(name).onchange = () => {
-  if (name !== 'clipboard') needsRestart();
   sendSetting({op:'pref', name, on:$(name).checked});
 };
 $('addFolder').onclick = () => send('pickFolder');
