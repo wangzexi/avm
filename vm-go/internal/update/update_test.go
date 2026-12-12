@@ -10,8 +10,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,12 +35,20 @@ func TestNewer(t *testing.T) {
 	}
 }
 
-// release serves a signed release whose AVM.app holds one file saying "new".
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// release serves a signed release whose app holds one file saying "new".
 func release(t *testing.T, change func(files map[string][]byte)) (Source, string) {
+	return releaseNamed(t, "avm.app", change)
+}
+
+func releaseNamed(t *testing.T, name string, change func(files map[string][]byte)) (Source, string) {
 	t.Helper()
 	var archive bytes.Buffer
 	w := zip.NewWriter(&archive)
-	f, err := w.Create("AVM.app/Contents/version")
+	f, err := w.Create(name + "/Contents/version")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,28 +65,27 @@ func release(t *testing.T, change func(files map[string][]byte)) (Source, string
 	files := map[string][]byte{
 		"/latest/download/update.json":     manifest,
 		"/latest/download/update.json.sig": []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(private, manifest))),
-		"/download/v1.2.0/AVM.zip":         archive.Bytes(),
+		"/download/v1.2.0/avm.zip":         archive.Bytes(),
 	}
 	if change != nil {
 		change(files)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		data, ok := files[r.URL.Path]
+		status := http.StatusOK
 		if !ok {
-			http.NotFound(w, r)
-			return
+			status = http.StatusNotFound
 		}
-		w.Write(data)
-	}))
-	t.Cleanup(server.Close)
-	bundle := filepath.Join(t.TempDir(), "AVM.app")
+		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(bytes.NewReader(data)), Header: make(http.Header)}, nil
+	})}
+	bundle := filepath.Join(t.TempDir(), "avm.app")
 	if err := os.MkdirAll(filepath.Join(bundle, "Contents"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bundle, "Contents", "version"), []byte("old"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return Source{Releases: server.URL, Key: public, Client: server.Client(), Verify: func(string) error { return nil }}, bundle
+	return Source{Releases: "http://release.test", Key: public, Client: client, Verify: func(string) error { return nil }}, bundle
 }
 
 func installed(t *testing.T, bundle string) string {
@@ -135,7 +142,7 @@ func TestRefusesForgedManifest(t *testing.T) {
 
 func TestKeepsOldApplicationWhenReleaseIsBad(t *testing.T) {
 	for name, damage := range map[string]func(*Source, map[string][]byte){
-		"replaced archive": func(_ *Source, files map[string][]byte) { files["/download/v1.2.0/AVM.zip"] = []byte("other") },
+		"replaced archive": func(_ *Source, files map[string][]byte) { files["/download/v1.2.0/avm.zip"] = []byte("other") },
 		"bad code signature": func(s *Source, _ map[string][]byte) {
 			s.Verify = func(string) error { return errors.New("unsigned") }
 		},

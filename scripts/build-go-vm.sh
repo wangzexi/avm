@@ -35,9 +35,10 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>avm</string>
 <key>CFBundleIdentifier</key><string>local.avm.go.dev</string>
 <key>CFBundleName</key><string>avm</string>
+<key>CFBundleDisplayName</key><string>avm</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.0.0</string>
-<key>NSMicrophoneUsageDescription</key><string>Allow AVM to send your Mac microphone input to this virtual machine when enabled.</string>
+<key>NSMicrophoneUsageDescription</key><string>Allow avm to send your Mac microphone input to this virtual machine when enabled.</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <!-- The launcher only supervises; the programs with windows show themselves in the Dock. -->

@@ -10,7 +10,7 @@ package main
 static int avmScreenAllowed(void) { return CGPreflightScreenCaptureAccess(); }
 static int avmInputAllowed(void) { return AXIsProcessTrusted(); }
 
-// Asking also puts AVM in the list in System Settings, ready to be switched on.
+// Asking also puts avm in the list in System Settings, ready to be switched on.
 static void avmAskScreen(void) { CGRequestScreenCaptureAccess(); }
 static void avmAskInput(void) {
 	const void *keys[] = {kAXTrustedCheckOptionPrompt};
@@ -247,8 +247,8 @@ func parseKey(name string) (keyPress, error) {
 }
 
 const (
-	noScreenPermission = "avm: 这台电脑还没允许 AVM 录制屏幕。请让用户在「子电脑设置 → 电脑互通」里开启「屏幕录制」。"
-	noInputPermission  = "avm: 这台电脑还没允许 AVM 控制鼠标和键盘。请让用户在「子电脑设置 → 电脑互通」里开启「辅助功能」。"
+	noScreenPermission = "avm: 这台电脑还没允许 avm 录制屏幕。请让用户在「子电脑设置 → 电脑互通」里开启「屏幕录制」。"
+	noInputPermission  = "avm: 这台电脑还没允许 avm 控制鼠标和键盘。请让用户在「子电脑设置 → 电脑互通」里开启「辅助功能」。"
 )
 
 // screen is one display, in the coordinates that clicking takes. The main one

@@ -1,18 +1,18 @@
-# AVM
+# avm
 
-AVM 是运行在 macOS 上的一台 Mac「子电脑」，默认只通过你配置的代理上网，代理不可用时会阻断流量。
+avm 是运行在 macOS 上的一台 Mac「子电脑」，默认只通过你配置的代理上网，代理不可用时会阻断流量。
 
 ## 安装、创建和启动
 
 需要 Apple 芯片的 Mac、约 50 GB 空闲磁盘，以及自己的代理订阅或节点。
 
 ```sh
-curl -fL -o /tmp/AVM.zip https://github.com/wangzexi/avm/releases/latest/download/AVM.zip
-ditto -x -k /tmp/AVM.zip /Applications
-export PATH="/Applications/AVM.app/Contents/MacOS:$PATH"
+curl -fL -o /tmp/avm.zip https://github.com/wangzexi/avm/releases/latest/download/avm.zip
+ditto -x -k /tmp/avm.zip /Applications
+export PATH="/Applications/avm.app/Contents/MacOS:$PATH"
 
 avm create                  # 从 Apple 下载并安装 macOS，完成后返回
-open /Applications/AVM.app
+open /Applications/avm.app
 until avm vm true 2>/dev/null; do sleep 10; done
 ```
 

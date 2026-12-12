@@ -1,6 +1,6 @@
-# AVM 使用说明(开发版)
+# avm 使用说明(开发版)
 
-AVM 运行一台 macOS 虚拟机。来宾的网络只经你配置的代理链出去;链路断了就断网,不会回退到宿主机网络。
+avm 运行一台 macOS 虚拟机。来宾的网络只经你配置的代理链出去;链路断了就断网,不会回退到宿主机网络。
 
 下文用两个变量:
 
@@ -40,14 +40,14 @@ mkdir -p -m 700 "$P"
 在来宾里完成设置向导,然后打开终端运行:
 
 ```sh
-bash "/Volumes/My Shared Files/AVM Guest Agent/install-guest-agent.sh"
+bash "/Volumes/My Shared Files/avm Guest Agent/install-guest-agent.sh"
 ```
 
 装好后,宿主机执行 `"$A/avm" -root "$P" exec -- /usr/bin/sw_vers` 能返回版本号,就说明 Agent 可用。
 
 ### 免登录、不锁屏
 
-AVM 虚拟机靠宿主机的登录保护,自己应当开机直接进桌面、永不锁屏。装好 Agent 后在宿主机执行一次(会询问来宾管理员密码):
+avm 虚拟机靠宿主机的登录保护,自己应当开机直接进桌面、永不锁屏。装好 Agent 后在宿主机执行一次(会询问来宾管理员密码):
 
 ```sh
 scripts/prepare-template.sh "$A/avm" "$P"
@@ -102,7 +102,7 @@ VM 窗口标题栏右侧的齿轮打开设置（网络设置、电脑互通、�
 }
 ```
 
-- AVM 提供名为 `avm-guest` 的入口。配置可省略 `inbounds`，或者填空数组。虚拟网卡仍由 AVM 网关接管。
+- avm 提供名为 `avm-guest` 的入口。配置可省略 `inbounds`，或者填空数组。虚拟网卡仍由 avm 网关接管。
 - 可用 `route.rules` 分流 TCP 连接，用 `dns.rules` 分流 DNS。使用域名流量规则时，默认开启 DNS 反向映射，也可在路由规则中显式加 `sniff`。来宾的普通非 DNS UDP 仍会丢弃。
 - 可配置代理协议、`detour` 串联、`selector` 和 `urltest`。在 `route.final` 指定默认代理才会放行未命中的连接。省略时默认使用 `avm-block`，代理故障也不会回退直连。
 - DNS 上游必须为远端 IP，并设置 `detour`。省略 DNS 上游时，经默认出口访问 `1.1.1.1:53`。默认出口为阻断时，该路径也会阻断。

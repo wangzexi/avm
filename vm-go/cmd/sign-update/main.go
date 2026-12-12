@@ -1,7 +1,7 @@
 // Command sign-update makes the files that let installed copies accept a release.
 //
 //	sign-update keygen                 print a new key pair
-//	sign-update <version> <AVM.zip>    write update.json and its signature next to the archive
+//	sign-update <version> <avm.zip>    write update.json and its signature next to the archive
 //
 // Signing reads the private key from AVM_UPDATE_PRIVATE_KEY.
 package main
@@ -41,7 +41,7 @@ func run(args []string) error {
 	case len(args) == 2:
 		return sign(args[0], args[1], os.Getenv("AVM_UPDATE_PRIVATE_KEY"))
 	}
-	return errors.New("usage: sign-update keygen | sign-update <version> <AVM.zip>")
+	return errors.New("usage: sign-update keygen | sign-update <version> <avm.zip>")
 }
 
 func sign(version, archive, encoded string) error {

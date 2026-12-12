@@ -1,6 +1,6 @@
 // Package update replaces the installed application with a newer release.
 //
-// A release is two assets: AVM.zip and update.json, which names the version and
+// A release is two assets: avm.zip and update.json, which names the version and
 // the archive's hash, signed with a key whose public half is built into the
 // application. Nothing is installed unless both check out, so neither the
 // download host nor anyone between can hand the user other code.
@@ -34,7 +34,7 @@ var (
 )
 
 const (
-	Archive      = "AVM.zip"
+	Archive      = "avm.zip"
 	ManifestName = "update.json"
 	SignatureExt = ".sig"
 	maxArchive   = 1 << 30
@@ -207,9 +207,9 @@ func (s Source) Install(ctx context.Context, m Manifest, bundle string) error {
 	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", "-k", archive, unpacked).CombinedOutput(); err != nil {
 		return fmt.Errorf("unpacking: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	app := filepath.Join(unpacked, "AVM.app")
+	app := filepath.Join(unpacked, "avm.app")
 	if info, err := os.Lstat(app); err != nil || !info.IsDir() {
-		return errors.New("the release does not contain AVM.app")
+		return errors.New("the release does not contain avm.app")
 	}
 	if err := s.Verify(app); err != nil {
 		return err

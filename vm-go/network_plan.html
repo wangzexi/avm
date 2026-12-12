@@ -998,7 +998,7 @@ function setupView(s) {
     case 'installing': return {title:'正在安装', text:'别关这个窗口。', progress: s.percent ? s.percent / 100 : -1, detail: remaining(s.seconds)};
     case 'done': return {title:'子电脑准备好了', text:'打开后它会自己完成设置，大约两分钟。', go:['打开子电脑', () => send('close')], other:['先设置网络', leaveSetup]};
     case 'failed': return s.failed === 'downloading'
-      ? {title:'下载中断了', text:'检查网络，以及是否允许 AVM 访问「下载」文件夹。已下载的部分会保留。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]}
+      ? {title:'下载中断了', text:'检查网络，以及是否允许 avm 访问「下载」文件夹。已下载的部分会保留。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]}
       : {title:'安装没成功', text:'已下载的安装文件在「下载」里，重试会接着用。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]};
     default: return {title:'先建一台子电脑', text:'一台独立的 Mac，上网只走你选的线路。\n全程自动，大约 30 分钟。', go:['开始创建', () => setupOp('create')]};
   }

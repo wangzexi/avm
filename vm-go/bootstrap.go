@@ -26,7 +26,7 @@ func bootstrapShare() (*vz.VirtioFileSystemDeviceConfiguration, error) {
 	if err != nil {
 		return nil, err
 	}
-	share, err := vz.NewMultipleDirectoryShare(map[string]*vz.SharedDirectory{"AVM Guest Agent": directory})
+	share, err := vz.NewMultipleDirectoryShare(map[string]*vz.SharedDirectory{"avm Guest Agent": directory})
 	if err != nil {
 		return nil, err
 	}

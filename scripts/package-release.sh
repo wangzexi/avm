@@ -14,7 +14,7 @@ if ! security find-identity -v -p codesigning | grep -Fq "\"$identity\""; then
 fi
 
 mkdir -p dist
-[[ ! -e dist/AVM.dmg ]] || { print -u2 'dist/AVM.dmg already exists'; exit 1; }
+[[ ! -e dist/avm.dmg ]] || { print -u2 'dist/avm.dmg already exists'; exit 1; }
 stage=$(mktemp -d "$PWD/dist/stage.XXXXXX")
 mounted=0
 cleanup() {
@@ -30,7 +30,7 @@ verify_app() {
   codesign --verify --deep --strict "$app"
   local team
   team=$(codesign --display --verbose=4 "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
-  [[ -n "$team" && "$team" != 'not set' ]] || { print -u2 'Missing Developer ID team on AVM.app.'; return 1; }
+  [[ -n "$team" && "$team" != 'not set' ]] || { print -u2 'Missing Developer ID team on avm.app.'; return 1; }
   local component component_team
   for component in "$app"/Contents/MacOS/{avm-vm-go,avm-network,avm-gateway} "$app/Contents/Resources/bootstrap/avm-agent"; do
     codesign --verify --strict "$component"
@@ -39,7 +39,7 @@ verify_app() {
   done
   test -s "$app/Contents/Resources/ThirdParty/INDEX.txt"
 }
-bundle="$stage/AVM.app"
+bundle="$stage/avm.app"
 scripts/build-go-vm.sh "$bundle" release distribution
 python3 scripts/collect-notices.py "$bundle/Contents/Resources/ThirdParty"
 for component in "$bundle"/Contents/MacOS/{avm-vm-go,avm-network,avm-gateway} "$bundle/Contents/Resources/bootstrap/avm-agent"; do
@@ -53,9 +53,9 @@ codesign --force --options runtime --timestamp --sign "$identity" "$bundle"
 verify_app "$bundle"
 mkdir "$stage/image"
 mv "$bundle" "$stage/image/"
-hdiutil create -volname AVM -srcfolder "$stage/image" -format UDZO "$stage/AVM.dmg"
-codesign --timestamp --sign "$identity" "$stage/AVM.dmg"
-xcrun notarytool submit "$stage/AVM.dmg" --keychain-profile "$profile" --wait \
+hdiutil create -volname avm -srcfolder "$stage/image" -format UDZO "$stage/avm.dmg"
+codesign --timestamp --sign "$identity" "$stage/avm.dmg"
+xcrun notarytool submit "$stage/avm.dmg" --keychain-profile "$profile" --wait \
   --output-format json > "$stage/notary-result.json"
 python3 - "$stage/notary-result.json" <<'PY'
 import json
@@ -67,14 +67,14 @@ print(f"Notarization {result.get('id', 'unknown')}: {result.get('status', 'unkno
 if result.get("status") != "Accepted":
     raise SystemExit("Apple did not accept the release image for notarization.")
 PY
-xcrun stapler staple "$stage/AVM.dmg"
-xcrun stapler validate "$stage/AVM.dmg"
-codesign --verify --strict "$stage/AVM.dmg"
-hdiutil verify "$stage/AVM.dmg"
+xcrun stapler staple "$stage/avm.dmg"
+xcrun stapler validate "$stage/avm.dmg"
+codesign --verify --strict "$stage/avm.dmg"
+hdiutil verify "$stage/avm.dmg"
 mkdir "$stage/verify"
-hdiutil attach -readonly -nobrowse -mountpoint "$stage/verify" "$stage/AVM.dmg"
+hdiutil attach -readonly -nobrowse -mountpoint "$stage/verify" "$stage/avm.dmg"
 mounted=1
-verify_app "$stage/verify/AVM.app"
+verify_app "$stage/verify/avm.app"
 hdiutil detach "$stage/verify"
 mounted=0
-mv "$stage/AVM.dmg" dist/AVM.dmg
+mv "$stage/avm.dmg" dist/avm.dmg

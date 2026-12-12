@@ -45,7 +45,7 @@ func useFields(obj boxObject, keys ...string) error {
 			allowed = allowed || key == name
 		}
 		if !allowed {
-			return fmt.Errorf("%s is controlled by AVM or unsupported", key)
+			return fmt.Errorf("%s is controlled by avm or unsupported", key)
 		}
 	}
 	return nil
@@ -72,10 +72,10 @@ func standardConfig(doc boxObject) ([]byte, error) {
 	delete(doc, "avm_lan_route")
 	inbounds, err := readField[[]boxObject](doc, "inbounds")
 	if err != nil || len(inbounds) != 0 {
-		return nil, fmt.Errorf("inbounds must be empty: AVM provides %q", guestInbound)
+		return nil, fmt.Errorf("inbounds must be empty: avm provides %q", guestInbound)
 	}
 	delete(doc, "inbounds")
-	// Keep logging under AVM control, including output paths.
+	// Keep logging under avm control, including output paths.
 	setField(doc, "log", map[string]string{"level": "warn"})
 
 	outbounds, err := readField[[]boxObject](doc, "outbounds")
@@ -91,7 +91,7 @@ func standardConfig(doc boxObject) ([]byte, error) {
 	}
 	if _, exists := graph[hostDirect]; exists {
 		if !directAllowed {
-			return nil, fmt.Errorf("host direct requires an explicit AVM opt-in")
+			return nil, fmt.Errorf("host direct requires an explicit avm opt-in")
 		}
 		for _, dependencies := range graph {
 			for _, dependency := range dependencies {

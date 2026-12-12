@@ -24,7 +24,7 @@
 Many further modules are pulled in transitively by sing-box.
 `scripts/collect-notices.py` copies the license and notice files of every Go
 module linked into the release and fails when one has none; the licenses
-themselves have not been audited. AVM as a whole is released under GPL-3.0
+themselves have not been audited. avm as a whole is released under GPL-3.0
 because sing-box is linked in; Tart stays an external program.
 
 Apple frameworks are supplied by macOS;

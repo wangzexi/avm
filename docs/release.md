@@ -7,7 +7,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub Actions 会跑检查、构建、签名，然后建一个预发布版。确认能用以后把它标成最新版：
+GitHub Actions 会跑检查、构建、签名，发布包含 `avm.app` 的 `avm.zip`，然后建一个预发布版。确认能用以后把它标成最新版：
 
 ```sh
 gh release edit v1.0.0 --prerelease=false --latest

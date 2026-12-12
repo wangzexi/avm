@@ -37,7 +37,7 @@ func main() {
 	if variant == "distribution" {
 		defaultRoot = filepath.Join(home, ".avm")
 	} else {
-		root = flag.String("root", defaultRoot, "private AVM development profile")
+		root = flag.String("root", defaultRoot, "private avm development profile")
 	}
 	flag.Parse()
 	if !filepath.IsAbs(*root) {
@@ -98,7 +98,7 @@ func main() {
 		// there would be a second icon that does nothing.
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		s.window = mygo.NewWindow(mygo.WindowOptions{
-			Title: "AVM", Width: 360, Height: 180, Content: ui.View(s.view),
+			Title: "avm", Width: 360, Height: 180, Content: ui.View(s.view),
 		})
 		s.open()
 	})
