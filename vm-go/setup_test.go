@@ -5,10 +5,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,3 +70,53 @@ func TestInstallersGoToDownloads(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadRejectsInvalidResumeRanges(t *testing.T) {
+	for _, header := range []string{"", "bytes 2-4/5", "bytes 3-5/7", "bytes 3-6/7", "bytes 3-5/*"} {
+		t.Run(header, func(t *testing.T) {
+			client := &http.Client{Transport: testRoundTrip(func(_ *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusPartialContent, ContentLength: 3,
+					Header: http.Header{"Content-Range": {header}},
+					Body:   io.NopCloser(strings.NewReader("def")),
+				}, nil
+			})}
+			path := filepath.Join(t.TempDir(), "image.partial")
+			if err := os.WriteFile(path, []byte("abc"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := download(context.Background(), client, "http://127.0.0.1", path, func(int64, int64) {}); err == nil {
+				t.Fatal("accepted invalid Content-Range")
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "abc" {
+				t.Fatalf("partial changed: %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestCancelledDownloadRemovesOnlyItsNewPartial(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "existing.partial")
+	newPath := filepath.Join(dir, "new.partial")
+	if err := os.WriteFile(existing, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{existing, newPath} {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := download(ctx, http.DefaultClient, "http://127.0.0.1:1", path, func(int64, int64) {}); err == nil {
+			t.Fatal("cancelled download succeeded")
+		}
+	}
+	if _, err := os.Stat(newPath); !os.IsNotExist(err) {
+		t.Fatalf("owned partial still exists: %v", err)
+	}
+	if got, err := os.ReadFile(existing); err != nil || string(got) != "keep" {
+		t.Fatalf("existing partial changed: %q, %v", got, err)
+	}
+}
+
+type testRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f testRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -2,6 +2,9 @@ package guest
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -207,4 +210,89 @@ func TestExecSocketEndsACommandNobodyWaitsFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntilGone(t, pid)
+}
+
+type failedInput struct{ err error }
+
+func (f failedInput) Read([]byte) (int, error) { return 0, f.err }
+
+func TestSessionAbortsOnInputReadError(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+	aborted := make(chan error, 1)
+	go func() {
+		var request Request
+		if err := json.NewDecoder(server).Decode(&request); err != nil {
+			aborted <- err
+			return
+		}
+		_, err := server.Read(make([]byte, 1))
+		aborted <- err
+	}()
+	inputErr := errors.New("file read failed")
+	if _, err := Run(client, sh("cat"), failedInput{inputErr}, io.Discard, io.Discard); !errors.Is(err, inputErr) {
+		t.Fatalf("got %v, want %v", err, inputErr)
+	}
+	if err := <-aborted; err != io.EOF {
+		t.Fatalf("session sent data instead of disconnecting: %v", err)
+	}
+}
+
+func TestSessionKeepsExitStatusWhenGuestStopsReading(t *testing.T) {
+	status, _, _ := session(t, sh("exec 0<&-; exit 19"), strings.NewReader(strings.Repeat("x", 8<<20)))
+	if status != 19 {
+		t.Fatalf("got exit %d", status)
+	}
+}
+
+func TestDisconnectWhileInputIsBackpressured(t *testing.T) {
+	conn, err := agent(t)()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	read, write := io.Pipe()
+	defer read.Close()
+	defer write.Close()
+	go func() {
+		_, err := Run(conn, sh("echo $$; exec sleep 30"),
+			strings.NewReader(strings.Repeat("x", 8<<20)), write, io.Discard)
+		_ = write.CloseWithError(err)
+	}()
+	pid := readSessionPID(t, read)
+	// Once the input deadline expires, the agent has stopped draining the socket.
+	<-time.After(5 * time.Second)
+	_ = conn.Close()
+	waitUntilGone(t, pid)
+}
+
+func TestDisconnectKillsDescendantsThatIgnoreHangup(t *testing.T) {
+	conn, err := agent(t)()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	read, write := io.Pipe()
+	defer read.Close()
+	defer write.Close()
+	go func() {
+		_, err := Run(conn, sh("trap '' HUP; sleep 30 & echo $!; trap - HUP; wait"), nil, write, io.Discard)
+		_ = write.CloseWithError(err)
+	}()
+	pid := readSessionPID(t, read)
+	_ = conn.Close()
+	waitUntilGone(t, pid)
+}
+
+func readSessionPID(t *testing.T, read io.Reader) int {
+	t.Helper()
+	var pid int
+	if _, err := fmt.Fscan(read, &pid); err != nil || pid <= 0 {
+		t.Fatalf("session PID %d: %v", pid, err)
+	}
+	return pid
 }

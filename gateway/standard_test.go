@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -149,27 +147,6 @@ func TestEmptyStandardConfigStartsBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	exit.Close()
-}
-
-func TestDefaultConfigPrefersSingboxAndFallsBackToLegacy(t *testing.T) {
-	dir := t.TempDir()
-	newPath := filepath.Join(dir, "singbox.json")
-	oldPath := filepath.Join(dir, "gateway.json")
-	if err := os.WriteFile(oldPath, []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := configPath(newPath); got != oldPath {
-		t.Fatalf("missing new config resolved to %q", got)
-	}
-	if err := os.WriteFile(newPath, []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := configPath(newPath); got != newPath {
-		t.Fatalf("present new config resolved to %q", got)
-	}
-	if fingerprint(newPath) == fingerprint(oldPath) {
-		t.Fatal("reload cannot distinguish the two files")
-	}
 }
 
 func TestHostDirectRequiresOptInAndRejectsPrivateTargets(t *testing.T) {

@@ -64,7 +64,7 @@ func TestParseAddress(t *testing.T) {
 
 func TestParseSamplesMarksMissingAndRefusedSites(t *testing.T) {
 	// Parallel transfers finish out of order; 000 means no answer at all.
-	got := parseSamples("2 403 0.250\n0 200 0.0004\n1 000 8.001\n7 200 1\nnoise\n", 4)
+	got := parseSamples("2 1 0 403 0.250\n0 0 0 200 0.010\n1 0 0 200 0.040\n0 1 0 200 0.0004\n1 1 28 200 8.001\n3 0 0 200 0.030\n7 1 0 200 1\nnoise\n", 4)
 	if fmt.Sprint(got) != "[1 -1 250 -1]" {
 		t.Fatal(got)
 	}
@@ -72,7 +72,7 @@ func TestParseSamplesMarksMissingAndRefusedSites(t *testing.T) {
 
 func TestSampleDelayIsTheSecondVisit(t *testing.T) {
 	// Both visits of each sample report; the later one is kept.
-	if times := parseSamples("0 200 0.500\n0 200 0.030\n", 1); times[0] != 30 {
+	if times := parseSamples("0 0 0 200 0.500\n0 1 0 200 0.030\n", 1); times[0] != 30 {
 		t.Error(times)
 	}
 }

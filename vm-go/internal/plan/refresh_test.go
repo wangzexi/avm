@@ -38,10 +38,10 @@ func TestMergeKeepsRoutesWorkingAcrossRefresh(t *testing.T) {
 	}
 }
 
-func TestMergeAdoptsFileImportsAndLeavesOtherSubscriptions(t *testing.T) {
+func TestMergeKeepsFileImportsAndOtherSubscriptionsIndependent(t *testing.T) {
 	p := Plan{Nodes: []Node{{ID: "file", Name: "HK", Kind: "trojan"}, {ID: "theirs", Name: "US", Kind: "trojan", Source: "other"}}}
 	p.Merge("https://sub.example/a", []Node{{Name: "HK", Kind: "trojan"}})
-	if len(p.Nodes) != 2 || p.Nodes[0].ID != "file" || p.Nodes[0].Source == "" || p.Nodes[1].ID != "theirs" {
+	if len(p.Nodes) != 3 || p.Nodes[0].ID != "file" || p.Nodes[0].Source != "" || p.Nodes[1].ID != "theirs" || p.Nodes[2].Source != SourceID("https://sub.example/a") {
 		t.Fatalf("%+v", p.Nodes)
 	}
 	before := len(p.Nodes)
@@ -79,7 +79,7 @@ func TestUnsubscribeTakesEveryNodeAndNeverShortensARoute(t *testing.T) {
 	p.Merge("https://a.example/s?token=secret", []Node{node("HK"), node("US")})
 	p.Merge("https://b.example/s", []Node{node("JP")})
 	list := p.Listed()
-	if len(list) != 2 || list[0].Name != "a.example" || list[0].Count != 2 || list[1].Count != 1 {
+	if len(list) != 2 || list[0].Name != "a.example" {
 		t.Fatalf("%+v", list)
 	}
 	hk, jp := p.Nodes[0].ID, p.Nodes[2].ID
@@ -103,6 +103,10 @@ func TestUnsubscribeTakesEveryNodeAndNeverShortensARoute(t *testing.T) {
 	data, err := p.Compile()
 	if err != nil || strings.Contains(string(data), hk) {
 		t.Fatalf("deleted node still configured: %v", err)
+	}
+	p.Merge("https://a.example/s?token=secret", []Node{node("HK"), node("US")})
+	if len(p.Nodes) != 3 || p.Nodes[0].ID != jp {
+		t.Fatalf("re-added subscription: %+v", p.Nodes)
 	}
 }
 

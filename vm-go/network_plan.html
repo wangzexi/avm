@@ -197,7 +197,6 @@ body.dragging .node .more { display:none; }
 .stage.add { align-items:center; border:1px solid transparent; background:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--text-2); font-size:12px; text-align:center; }
 .drop, body.dragging .stage.drop { outline:2px solid var(--tint); outline-offset:2px; }
 .target { position:relative; display:flex; flex-direction:column; gap:3px; padding:9px 10px; background:color-mix(in srgb, var(--tint) 7%, var(--soft)); border-radius:9px; color:var(--text-2); font-size:12px; overflow-wrap:anywhere; }
-.rulestate { display:flex; flex-direction:column; gap:2px; }
 .state { font-size:12px; color:var(--muted); }
 .state:empty, .measurement:empty { display:none; }
 .state .icon { margin-right:4px; }
@@ -375,7 +374,6 @@ body.setup > nav, body.setup > .page { display:none !important; }
     <h2>软件更新</h2>
     <div class="card">
       <div class="row"><div><b>当前版本</b></div><output id="version"></output><button id="update">检查更新</button></div>
-      <div class="row" id="autoUpdateRow"><div><b>自动更新</b></div><input type="checkbox" class="switch" id="autoUpdate" aria-label="自动更新"></div>
     </div>
     <div id="danger">
       <div class="card"><button id="delete" class="action danger">删除子电脑…</button></div>
@@ -477,9 +475,7 @@ function change() {
 }
 function ruleFor(id) {
   // 局域网从未设置过时默认走宿主机。
-  const rule = rules[id] ||= id === lan ? {stages:[[direct]]} : {};
-  rule.stages ||= [];
-  return rule;
+  return rules[id] || {stages: id === lan ? [[direct]] : []};
 }
 function nodeFor(id) {
   return nodes.find(n => n.id === id);
@@ -522,7 +518,7 @@ function put(preset, id, at, from, insert) {
   } else if (paths(stages) > 16) {
     toast('节点组合超过 16 条，请减少某一跳的节点。');
   } else {
-    rule.stages = stages;
+    rules[preset] = {stages};
     renderNodes();
     change();
   }
@@ -801,8 +797,8 @@ function renderRules() {
         const name = labelled(id);
         const label = make('span', name, 'name'); label.title = name;
         chip.append(make('span', i ? '再经过' : '经过', 'to'), label, button('×',() => {
-          rule.stages[i] = stage.filter(x => x !== id);
-          rule.stages = rule.stages.filter(s => s.length);
+          const stages = rule.stages.map((s, at) => at === i ? s.filter(x => x !== id) : s);
+          rules[preset.id] = {stages: stages.filter(s => s.length)};
           change();
         },'tiny','移除 '+name));
         box.append(chip);
@@ -1219,8 +1215,7 @@ function showSettings(value) {
   }
   $('machine').hidden = $('danger').hidden = !value.guest;
   $('version').textContent = value.updatable ? value.version : '开发版';
-  $('update').hidden = $('autoUpdateRow').hidden = !value.updatable;
-  $('autoUpdate').checked = value.autoUpdate;
+  $('update').hidden = !value.updatable;
   $('account').hidden = !value.account;
   if (value.account) {
     $('accountUser').textContent = value.account.user;
@@ -1256,7 +1251,6 @@ for (const name of ['clipboard', 'audio', 'microphone']) $(name).onchange = () =
   sendSetting({op:'pref', name, on:$(name).checked});
 };
 $('addFolder').onclick = () => send('pickFolder');
-$('autoUpdate').onchange = () => sendSetting({op:'pref', name:'autoUpdate', on:$('autoUpdate').checked});
 $('update').onclick = () => { $('update').disabled = true; toast('正在检查更新…'); sendSetting({op:'update'}); };
 const setSwitch = (name, on) => sendSetting({op:'pref', name, on});
 $('hostControl').onchange = () => setSwitch('hostControl', $('hostControl').checked);

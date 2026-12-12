@@ -87,22 +87,15 @@ func parseExitTrace(data []byte) (string, string, error) {
 
 func awaitRollback(root string, original []byte, existed bool) error {
 	if !existed {
-		var err error
-		original, err = os.ReadFile(filepath.Join(root, "gateway.json"))
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if os.IsNotExist(err) {
-			deadline := time.Now().Add(20 * time.Second)
-			for time.Now().Before(deadline) {
-				s, e := profile.ReadStatus(root)
-				if e == nil && s.State == "blocked" {
-					return nil
-				}
-				time.Sleep(250 * time.Millisecond)
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			s, e := profile.ReadStatus(root)
+			if e == nil && s.State == "blocked" {
+				return nil
 			}
-			return errors.New("网关没有确认阻断状态")
+			time.Sleep(250 * time.Millisecond)
 		}
+		return errors.New("网关没有确认阻断状态")
 	}
 	return awaitApplied(root, profile.Hash(original), 20*time.Second)
 }

@@ -38,7 +38,7 @@ func TestReloadSwitchesResetsAndKeepsOldOnFailure(t *testing.T) {
 	dns := startBackend(t, dnsBackend)
 	target := startBackend(t, echo)
 	first, second := startSocks(t), startSocks(t)
-	path := filepath.Join(t.TempDir(), "gateway.json")
+	path := filepath.Join(t.TempDir(), "singbox.json")
 	writeConfig(t, path, &Config{DNS: dns, Active: "one", Chains: chain("one", first)})
 
 	r := &reloader{path: path, ctx: context.Background()}

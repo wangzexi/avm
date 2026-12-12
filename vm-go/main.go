@@ -203,7 +203,6 @@ func run(opts options) error {
 	}
 	go syncClipboard(opts.root, done)
 	go askPermissions(opts.root)
-	go keepUpdated(opts.root, done)
 	config := opts.proxy
 	if config == "" {
 		config = filepath.Join(opts.root, "singbox.json")

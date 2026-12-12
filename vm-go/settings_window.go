@@ -43,7 +43,6 @@ type settingsState struct {
 	RecommendedCPUs   int          `json:"recommendedCpus"`
 	RecommendedMemory int          `json:"recommendedMemory"`
 	Account           *account     `json:"account"`
-	AutoUpdate        bool         `json:"autoUpdate"`
 	Version           string       `json:"version"`
 	// Updatable is false for a build that was not published as a release.
 	Updatable bool `json:"updatable"`
@@ -67,7 +66,7 @@ func tilde(home, path string) string {
 
 func readSettingsState(root, home string) (settingsState, error) {
 	p := loadPreferences(root)
-	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: p.HostControl, GuestControl: p.GuestControl, AutoUpdate: p.AutoUpdate, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
+	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: p.HostControl, GuestControl: p.GuestControl, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
 	if p.GuestControl {
 		granted := hostPermissions()
 		state.Permissions = &granted
@@ -132,8 +131,6 @@ func (w *routingWindow) changeSettings(input string) error {
 			p.HostControl = request.On
 		case "guestControl":
 			p.GuestControl = request.On
-		case "autoUpdate":
-			p.AutoUpdate = request.On
 		default:
 			return errors.New("设置请求无效")
 		}

@@ -48,6 +48,9 @@ func TestReloadStatusRetainsActiveIdentityAndBlocksOnRemoval(t *testing.T) {
 	if err := os.WriteFile(p, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "gateway.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := &reloader{path: p, ctx: ctx}

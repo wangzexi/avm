@@ -7,7 +7,13 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub Actions 会跑检查、构建、签名，然后建一个 Release。装着旧版的电脑在子电脑运行时每 6 小时查一次，发现新版就装上。
+GitHub Actions 会跑检查、构建、签名，然后建一个预发布版。确认能用以后把它标成最新版：
+
+```sh
+gh release edit v1.0.0 --prerelease=false --latest
+```
+
+之后用户在设置里点「检查更新」就装上它。应用不会自己更新。
 
 ## 只需配一次
 

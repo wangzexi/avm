@@ -127,10 +127,6 @@ func (w *routingWindow) setupAction(input string) error {
 		w.create()
 	case "cancel":
 		w.stopCreating()
-		unfinished, _ := filepath.Glob(filepath.Join(w.home, "Downloads", installers+".partial"))
-		for _, name := range unfinished {
-			_ = os.Remove(name)
-		}
 		w.show(idle(w.root))
 	case "copy":
 		return copyText(problem)
@@ -286,12 +282,29 @@ func (w *routingWindow) install(ctx context.Context, image string) error {
 }
 
 // download fetches url into path, carrying on from what is already there.
-func download(ctx context.Context, client *http.Client, url, path string, progress func(received, total int64)) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
+func download(ctx context.Context, client *http.Client, url, path string, progress func(received, total int64)) (result error) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	owned := err == nil
+	if errors.Is(err, os.ErrExist) {
+		file, err = os.OpenFile(path, os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+	}
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() {
+		var original os.FileInfo
+		if owned && ctx.Err() != nil {
+			original, _ = file.Stat()
+		}
+		if err := file.Close(); result == nil {
+			result = err
+		}
+		if original != nil {
+			if current, err := os.Lstat(path); err == nil && os.SameFile(original, current) {
+				_ = os.Remove(path)
+			}
+		}
+	}()
 	have, err := file.Seek(0, io.SeekEnd)
 	if err != nil {
 		return err
@@ -310,6 +323,13 @@ func download(ctx context.Context, client *http.Client, url, path string, progre
 	defer response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusPartialContent:
+		var start, end, size int64
+		value := response.Header.Get("Content-Range")
+		if _, err := fmt.Sscanf(value, "bytes %d-%d/%d", &start, &end, &size); err != nil ||
+			value != fmt.Sprintf("bytes %d-%d/%d", start, end, size) ||
+			start != have || size <= start || end != size-1 || response.ContentLength != size-start {
+			return fmt.Errorf("download: invalid Content-Range %q", value)
+		}
 	case http.StatusOK:
 		// The server sends everything again.
 		have = 0
@@ -349,7 +369,7 @@ func download(ctx context.Context, client *http.Client, url, path string, progre
 		return fmt.Errorf("download ended at %d of %d bytes", have, total)
 	}
 	progress(have, total)
-	return file.Close()
+	return ctx.Err()
 }
 
 func seekStart(file *os.File) error {

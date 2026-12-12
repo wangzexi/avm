@@ -64,7 +64,6 @@ const cliUsage = `命令按设置窗口的三页分组。
   avm advanced cpus|memory <数字>               内存单位 GB，下次启动子电脑生效
   avm advanced login                           子电脑的用户名和密码
   avm advanced update                          安装新版本
-  avm advanced autoUpdate on|off
   avm advanced delete --yes                    删除子电脑（不删网络和共享设置）
 
 子电脑
@@ -152,12 +151,12 @@ func (c cli) link(args []string) error {
 }
 
 func (c cli) advanced(args []string) error {
-	usage := errors.New("用法：avm advanced clipboard|audio|microphone|autoUpdate on|off | cpus|memory <数字> | login | update | delete --yes")
+	usage := errors.New("用法：avm advanced clipboard|audio|microphone on|off | cpus|memory <数字> | login | update | delete --yes")
 	if len(args) == 0 {
 		return usage
 	}
 	switch name := args[0]; {
-	case (name == "clipboard" || name == "audio" || name == "microphone" || name == "autoUpdate") && len(args) == 2:
+	case (name == "clipboard" || name == "audio" || name == "microphone") && len(args) == 2:
 		return c.toggle(name, args[1])
 	case (name == "cpus" || name == "memory") && len(args) == 2:
 		return c.resize(name, args[1])
@@ -568,7 +567,7 @@ func (c cli) share(args []string) error {
 
 // switches names the preferences the command line can turn on and off.
 func switches(p *preferences) map[string]*bool {
-	return map[string]*bool{"clipboard": &p.Clipboard, "audio": &p.Audio, "microphone": &p.Microphone, "hostControl": &p.HostControl, "guestControl": &p.GuestControl, "autoUpdate": &p.AutoUpdate}
+	return map[string]*bool{"clipboard": &p.Clipboard, "audio": &p.Audio, "microphone": &p.Microphone, "hostControl": &p.HostControl, "guestControl": &p.GuestControl}
 }
 
 func (c cli) toggle(name, value string) error {
@@ -643,7 +642,7 @@ func (c cli) status() error {
 		"vm":       map[string]any{"exists": state.Guest, "running": running},
 		"network":  network,
 		"link":     map[string]any{"folders": shared, "hostControl": p.HostControl, "guestControl": p.GuestControl},
-		"advanced": map[string]any{"clipboard": p.Clipboard, "audio": p.Audio, "microphone": p.Microphone, "autoUpdate": p.AutoUpdate, "cpus": state.CPUs, "memory_gb": state.Memory, "disk_gb": state.Disk},
+		"advanced": map[string]any{"clipboard": p.Clipboard, "audio": p.Audio, "microphone": p.Microphone, "cpus": state.CPUs, "memory_gb": state.Memory, "disk_gb": state.Disk},
 	})
 }
 

@@ -84,17 +84,24 @@ func (s *clipboardSync) step(moves *files) error {
 	}
 	hostKey, guestKey := h.key(), g.key()
 	if s.ready {
+		var written bool
 		switch decideClipboard(s.previousHost, s.previousGuest, hostKey, guestKey) {
 		case clipboardToGuest:
 			if len(hostKey) > 0 {
-				if err = moves.copy(moves.guest, h); err == nil {
+				if written, err = moves.copy(moves.guest, h); written {
 					guestKey = hostKey
+				} else if err == nil {
+					s.ready = false
+					return nil
 				}
 			}
 		case clipboardToHost:
 			if len(guestKey) > 0 {
-				if err = moves.copy(moves.host, g); err == nil {
+				if written, err = moves.copy(moves.host, g); written {
 					hostKey = guestKey
+				} else if err == nil {
+					s.ready = false
+					return nil
 				}
 			}
 		}

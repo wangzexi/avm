@@ -1,5 +1,5 @@
-# Pushing a tag such as v1.2.0 builds that version and publishes it. Installed
-# copies pick it up by themselves.
+# Pushing a tag such as v1.2.0 builds that version and publishes it as a
+# pre-release. 检查更新 offers it only once it is marked as the latest release.
 name: release
 
 on:
@@ -44,6 +44,6 @@ jobs:
         env:
           AVM_UPDATE_PRIVATE_KEY: ${{ secrets.AVM_UPDATE_PRIVATE_KEY }}
       - name: Publish
-        run: gh release create "$GITHUB_REF_NAME" dist/AVM.zip dist/update.json dist/update.json.sig --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/AVM.zip dist/update.json dist/update.json.sig --title "$GITHUB_REF_NAME" --generate-notes --prerelease
         env:
           GH_TOKEN: ${{ github.token }}

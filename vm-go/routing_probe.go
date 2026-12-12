@@ -117,7 +117,7 @@ func (w *routingWindow) probeApplied(id string) reading {
 func sampleCommand(samples []plan.Sample) []string {
 	script := ""
 	for i, sample := range samples {
-		script += fmt.Sprintf("/usr/bin/curl -q --noproxy '*' -4 -s -I --max-time 6 --write-out '%d %%{http_code} %%{time_total}\\n' "+
+		script += fmt.Sprintf("/usr/bin/curl -q --noproxy '*' -4 -s -I --max-time 6 --write-out '%d %%{urlnum} %%{exitcode} %%{http_code} %%{time_total}\\n' "+
 			"-o /dev/null -o /dev/null '%s' '%s' & ", i, sample.URL, sample.URL)
 	}
 	return []string{"/bin/sh", "-c", script + "wait"}
@@ -129,9 +129,9 @@ func parseSamples(output string, count int) []int {
 		times[i] = -1
 	}
 	for _, line := range strings.Split(output, "\n") {
-		var index, code int
+		var index, visit, status, code int
 		var seconds float64
-		if _, err := fmt.Sscan(line, &index, &code, &seconds); err == nil && index >= 0 && index < count && code > 0 {
+		if _, err := fmt.Sscan(line, &index, &visit, &status, &code, &seconds); err == nil && index >= 0 && index < count && visit == 1 && status == 0 && code > 0 {
 			times[index] = millis(seconds)
 		}
 	}

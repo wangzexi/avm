@@ -282,16 +282,15 @@ func (w *routingWindow) subscribe(input string) {
 	defer cancel()
 	var total plan.Changes
 	downloads, problems := downloadSubscriptions(ctx, links)
-	loaded := len(downloads) > 0
-	if loaded {
+	if len(downloads) > 0 {
 		w.mu.Lock()
 		err := w.change(func() {
-			total = w.merge(downloads, request.Rules)
+			total = w.merge(downloads, request.Rules, strings.TrimSpace(request.Link) != "")
 		})
 		w.mu.Unlock()
 		if err != nil {
 			problems = append(problems, "没有保存："+err.Error())
-			total, loaded = plan.Changes{}, false
+			total = plan.Changes{}
 		}
 	}
 	message := strings.Join(problems, "；")
@@ -301,6 +300,9 @@ func (w *routingWindow) subscribe(input string) {
 		if total.Kept > 0 {
 			message += fmt.Sprintf("%d 个在用节点已不在订阅里，暂时保留。", total.Kept)
 		}
+		if total.Dropped > 0 {
+			message += fmt.Sprintf("已达节点上限，省略 %d 个节点。", total.Dropped)
+		}
 		if len(problems) > 0 {
 			message += strings.Join(problems, "；")
 		}
@@ -308,7 +310,7 @@ func (w *routingWindow) subscribe(input string) {
 	w.mu.Lock()
 	w.publish(C.avmActionSubscribe, message)
 	w.mu.Unlock()
-	if loaded {
+	if changed {
 		w.measureNodes(true)
 		w.mu.Lock()
 		defer w.mu.Unlock()

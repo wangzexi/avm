@@ -224,7 +224,7 @@ func distrust(dir, item string) error {
 }
 
 // copy puts value, just read from the other side, on this one.
-func (f *files) copy(to *board, value clipValue) error {
+func (f *files) copy(to *board, value clipValue) (bool, error) {
 	switch value.kind {
 	case 't':
 		return to.write("write-text", value.data, value)
@@ -233,11 +233,11 @@ func (f *files) copy(to *board, value clipValue) error {
 	}
 	paths, err := f.send(value.files, to == f.host)
 	if err != nil {
-		return err
+		return false, err
 	}
 	list, err := json.Marshal(paths)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return to.write("write-files", list, value)
 }

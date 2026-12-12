@@ -12,7 +12,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"reflect"
 	"syscall"
 	"time"
@@ -84,8 +83,8 @@ func traceCommand(path, url string) error {
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
-// check validates a configuration and sends one DNS query through its active
-// chain, the same probe a live switch must pass.
+// check validates startup. Chain configurations also require a DNS probe;
+// standard sing-box policies need only start successfully.
 func check(path string) error {
 	cfg, err := LoadConfig(path)
 	if err != nil {
@@ -164,15 +163,6 @@ func (r *reloader) log(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "avm-gateway: "+format+"\n", args...)
 }
 
-func configPath(path string) string {
-	if filepath.Base(path) == "singbox.json" {
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			return filepath.Join(filepath.Dir(path), "gateway.json")
-		}
-	}
-	return path
-}
-
 func fingerprint(path string) string {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -185,7 +175,7 @@ func fingerprint(path string) string {
 // leaves the guest with a link and no way out.
 func (r *reloader) initial() (Exit, string) {
 	r.revision++
-	path := configPath(r.path)
+	path := r.path
 	r.last = fingerprint(path)
 	cfg, hash, err := configSnapshot(path)
 	if err != nil {
@@ -223,19 +213,18 @@ func (r *reloader) watch() {
 			continue
 		case <-tick.C:
 		}
-		if now := fingerprint(configPath(r.path)); now != r.last {
+		if now := fingerprint(r.path); now != r.last {
 			r.last = now
 			r.apply()
 		}
 	}
 }
 
-// apply validates and probes the candidate chain first. Only a chain that
-// answers a DNS query end to end replaces the running one; otherwise the old
-// chain keeps serving and the reason is logged.
+// apply requires startup and, for chain configurations, a successful DNS probe
+// before switching. Standard sing-box policies may intentionally block traffic.
 func (r *reloader) apply() {
 	r.revision++
-	cfg, hash, err := configSnapshot(configPath(r.path))
+	cfg, hash, err := configSnapshot(r.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			r.gateway.SwitchExit(deadExit{})

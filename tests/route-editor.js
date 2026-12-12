@@ -9,18 +9,19 @@ const to = page.indexOf('function addTarget(');
 assert.ok(from >= 0 && to > from, '页面里找不到线路编辑代码');
 
 const direct = 'avm-host-direct';
-let rule, refused;
-const put = new Function('ruleFor', 'nodeFor', 'direct', 'toast', 'renderNodes', 'change', `
+const rules = {};
+let refused;
+const put = new Function('rules', 'ruleFor', 'nodeFor', 'direct', 'toast', 'renderNodes', 'change', `
   let chosen = '';
   ${page.slice(from, to)}
   return put;
-`)(() => rule, id => id !== 'gone', direct, message => { refused = message; }, () => {}, () => {});
+`)(rules, id => rules[id], id => id !== 'gone', direct, message => { refused = message; }, () => {}, () => {});
 
 function edit(stages, ...args) {
-  rule = {stages: structuredClone(stages)};
+  rules.other = {stages: structuredClone(stages)};
   refused = '';
   put('other', ...args);
-  return rule.stages;
+  return rules.other.stages;
 }
 
 const cases = {

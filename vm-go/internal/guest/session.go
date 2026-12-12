@@ -3,6 +3,7 @@ package guest
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -36,7 +37,7 @@ func writeFrame(w io.Writer, kind byte, payload []byte) error {
 
 // Run carries one session over conn until the process exits, and returns its
 // status. Closing conn ends the process.
-func Run(conn io.ReadWriter, request Request, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+func Run(conn io.ReadWriteCloser, request Request, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	line, err := json.Marshal(request)
 	if err != nil {
 		return 0, err
@@ -44,23 +45,48 @@ func Run(conn io.ReadWriter, request Request, stdin io.Reader, stdout, stderr io
 	if _, err := conn.Write(append(line, '\n')); err != nil {
 		return 0, err
 	}
+	type inputFailure struct {
+		err  error
+		read bool
+	}
+	failed := make(chan inputFailure, 1)
+	inputError := func(exit bool, err error) error {
+		select {
+		case failure := <-failed:
+			if failure.read || !exit {
+				return failure.err
+			}
+		default:
+		}
+		return err
+	}
 	var header [5]byte
 	go func() {
 		piece := make([]byte, 32<<10)
 		for stdin != nil {
 			n, err := stdin.Read(piece)
-			if n > 0 && writeFrame(conn, 'i', piece[:n]) != nil {
+			if err != nil && !errors.Is(err, io.EOF) {
+				failed <- inputFailure{fmt.Errorf("读取标准输入: %w", err), true}
+				_ = conn.Close()
 				return
+			}
+			if n > 0 {
+				if err := writeFrame(conn, 'i', piece[:n]); err != nil {
+					failed <- inputFailure{err, false}
+					return
+				}
 			}
 			if err != nil {
 				break
 			}
 		}
-		_ = writeFrame(conn, 'e', nil)
+		if err := writeFrame(conn, 'e', nil); err != nil {
+			failed <- inputFailure{err, false}
+		}
 	}()
 	for {
 		if _, err := io.ReadFull(conn, header[:]); err != nil {
-			return 0, fmt.Errorf("和来宾的连接断了: %w", err)
+			return 0, inputError(false, fmt.Errorf("和来宾的连接断了: %w", err))
 		}
 		size := int64(binary.BigEndian.Uint32(header[1:]))
 		to := io.Discard
@@ -72,10 +98,10 @@ func Run(conn io.ReadWriter, request Request, stdin io.Reader, stdout, stderr io
 		case 'x':
 			var status uint32
 			err := binary.Read(conn, binary.BigEndian, &status)
-			return int(status), err
+			return int(status), inputError(err == nil, err)
 		}
 		if _, err := io.CopyN(to, conn, size); err != nil {
-			return 0, err
+			return 0, inputError(false, err)
 		}
 	}
 }

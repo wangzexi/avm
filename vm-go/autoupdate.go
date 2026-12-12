@@ -18,8 +18,6 @@ import (
 	"local.avm/vm/internal/update"
 )
 
-const updateEvery = 6 * time.Hour
-
 // installUpdate replaces the application this process was started from and
 // returns the new version, or "" when there is nothing newer.
 func installUpdate() (string, error) {
@@ -36,31 +34,6 @@ func installUpdate() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	return source.Update(ctx, bundle)
-}
-
-// keepUpdated installs new releases while the guest runs. This process goes on
-// running the old code until the guest is next started.
-func keepUpdated(root string, done <-chan struct{}) {
-	if _, ok := update.Release(); !ok {
-		return
-	}
-	wait := time.NewTimer(time.Minute)
-	defer wait.Stop()
-	for {
-		select {
-		case <-done:
-			return
-		case <-wait.C:
-		}
-		if loadPreferences(root).AutoUpdate {
-			if version, err := installUpdate(); err != nil {
-				fmt.Fprintln(os.Stderr, "avm-vm-go: update:", err)
-			} else if version != "" {
-				fmt.Println("avm-vm-go: updated to", version)
-			}
-		}
-		wait.Reset(updateEvery)
-	}
 }
 
 // updateNow is the 检查更新 button.

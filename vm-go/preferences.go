@@ -25,13 +25,12 @@ type preferences struct {
 	// GuestControl lets the guest run commands on this Mac.
 	HostControl  bool `json:"hostControl"`
 	GuestControl bool `json:"guestControl"`
-	AutoUpdate   bool `json:"autoUpdate"`
 }
 
 // loadPreferences starts with everything on except GuestControl, which only
 // the user may turn on. An unreadable file means the same.
 func loadPreferences(root string) preferences {
-	all := preferences{Clipboard: true, Audio: true, Microphone: true, HostControl: true, AutoUpdate: true}
+	all := preferences{Clipboard: true, Audio: true, Microphone: true, HostControl: true}
 	p := all
 	if profile.LoadSettings(root, &p) != nil {
 		return all

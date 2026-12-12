@@ -78,8 +78,7 @@ func (p *Plan) Merge(link string, fresh []Node, inUse ...map[string]Rule) Change
 	}
 	nodes := make([]Node, 0, len(p.Nodes)+len(fresh))
 	for _, old := range p.Nodes {
-		// Nodes imported from a file have no source and are adopted by name.
-		if old.Source != source && old.Source != "" {
+		if old.Source != source {
 			nodes = append(nodes, old)
 			continue
 		}
@@ -90,8 +89,6 @@ func (p *Plan) Merge(link string, fresh []Node, inUse ...map[string]Rule) Change
 			continue
 		}
 		switch {
-		case old.Source == "":
-			nodes = append(nodes, old)
 		case used[old.ID]:
 			old.Missing = true
 			nodes = append(nodes, old)
@@ -141,9 +138,8 @@ func usedNodes(inUse []map[string]Rule) map[string]bool {
 
 // Subscription is what the page may know about a saved link: never the link.
 type Subscription struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Count int    `json:"count"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func (p Plan) Listed() []Subscription {
@@ -155,11 +151,6 @@ func (p Plan) Listed() []Subscription {
 		}
 		if name := p.Names[entry.ID]; name != "" {
 			entry.Name = name
-		}
-		for _, n := range p.Nodes {
-			if n.Source == entry.ID && !n.Missing {
-				entry.Count++
-			}
 		}
 		list = append(list, entry)
 	}
@@ -209,6 +200,5 @@ func (p Plan) Own(n Node) bool { return p.Link(n.Source) == "" }
 func (p *Plan) Unsubscribe(id string, drafts map[string]Rule) (removed int, blocked []string) {
 	p.Subscriptions = slices.DeleteFunc(p.Subscriptions, func(link string) bool { return sourceID(link) == id })
 	delete(p.Names, id)
-	// A node already gone from its subscription and owned by none goes too.
-	return p.Delete(func(n Node) bool { return n.Source == id || n.Source == "" && n.Missing }, drafts)
+	return p.Delete(func(n Node) bool { return n.Source == id }, drafts)
 }

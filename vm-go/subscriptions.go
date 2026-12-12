@@ -47,13 +47,17 @@ func downloadSubscriptions(ctx context.Context, links []string) (downloads []fet
 }
 
 // merge is called with w.mu held, inside change.
-func (w *routingWindow) merge(downloads []fetchedNodes, drafts map[string]plan.Rule) (total plan.Changes) {
+func (w *routingWindow) merge(downloads []fetchedNodes, drafts map[string]plan.Rule, adding bool) (total plan.Changes) {
 	for _, d := range downloads {
+		if !adding && w.body.Link(plan.SourceID(d.link)) == "" {
+			continue
+		}
 		changes := w.body.Merge(d.link, d.nodes, w.body.Rules, drafts)
 		total.Added += changes.Added
 		total.Updated += changes.Updated
 		total.Removed += changes.Removed
 		total.Kept += changes.Kept
+		total.Dropped += changes.Dropped
 	}
 	return total
 }
@@ -78,16 +82,12 @@ func (w *routingWindow) refreshSubscriptions(ctx context.Context) error {
 	// change reads the file, as it is now that the downloads are over.
 	w.hash = ""
 	if err := w.change(func() {
-		// A subscription deleted while downloading stays deleted.
-		kept := downloads[:0]
-		for _, d := range downloads {
-			if w.body.Link(plan.SourceID(d.link)) != "" {
-				kept = append(kept, d)
-			}
-		}
-		w.merge(kept, nil)
+		w.merge(downloads, nil, false)
 	}); err != nil {
 		return err
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "；"))
 	}
 	return replaceFile(stamp, nil)
 }

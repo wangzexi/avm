@@ -66,7 +66,8 @@ func testSides(t *testing.T) *files {
 
 // copied puts content on a side as another program would.
 func copied(t *testing.T, b *board, mode string, content []byte) {
-	if err := b.write(mode, content, clipValue{}); err != nil {
+	b.count = ""
+	if _, err := b.write(mode, content, clipValue{}); err != nil {
 		t.Fatal(err)
 	}
 	b.count = ""
@@ -175,5 +176,20 @@ func TestSharedPaths(t *testing.T) {
 	pairs = []sharedPair{{shared, "/g"}}
 	if !inside(shared, pairs) || inside(filepath.Join(shared, "out"), pairs) {
 		t.Fatal("a link out of a shared folder was accepted")
+	}
+}
+
+func TestClipboardWriteSkipsChangedDestination(t *testing.T) {
+	moves := testSides(t)
+	copied(t, moves.host, "write-text", []byte("observed"))
+	fresh(t, moves.host)
+	other := &board{machine: moves.host.machine, name: moves.host.name}
+	copied(t, other, "write-text", []byte("new copy"))
+	written, err := moves.host.write("write-text", []byte("stale transfer"), clipValue{})
+	if err != nil || written {
+		t.Fatalf("write = %v, %v", written, err)
+	}
+	if got := fresh(t, moves.host); string(got.data) != "new copy" {
+		t.Fatalf("destination holds %q", got.data)
 	}
 }

@@ -198,14 +198,25 @@ func serve(_ connection: Int32) {
     }
 
     while connected && !reaped {
-        var wanted = [pollfd(fd: pending.count < pendingLimit ? connection : -1, events: Int16(POLLIN), revents: 0),
+        var wanted = [pollfd(fd: connection, events: pending.count < pendingLimit ? Int16(POLLIN) : 0, revents: 0),
                       pollfd(fd: child.output, events: Int16(POLLIN), revents: 0),
                       pollfd(fd: child.error, events: Int16(POLLIN), revents: 0),
                       pollfd(fd: pending.isEmpty ? -1 : child.input, events: Int16(POLLOUT), revents: 0)]
         // Short, because a process can exit while something it started still
         // holds its streams open.
         _ = poll(&wanted, nfds_t(wanted.count), child.output < 0 && child.error < 0 ? 10 : 50)
-        if wanted[0].revents != 0 {
+        // With reading held back, asking to read reports nothing, not even a
+        // hangup; asking to write does.
+        var peer = wanted[0]
+        if pending.count >= pendingLimit {
+            peer.events = Int16(POLLOUT)
+            _ = poll(&peer, 1, 0)
+        }
+        if peer.revents & Int16(POLLHUP | POLLERR | POLLNVAL) != 0 {
+            connected = false
+            break
+        }
+        if wanted[0].revents & Int16(POLLIN) != 0 {
             let n = read(connection, &buffer, buffer.count)
             if n > 0 {
                 received += buffer[0..<n]
@@ -256,7 +267,7 @@ func serve(_ connection: Int32) {
             if !forward(&child.error, errorFrame) { break }
         }
         let code = status & 0x7f == 0 ? status >> 8 & 0xff : 128 + (status & 0x7f)
-        if connected { _ = emit(connection, exitFrame, [0, 0, 0, UInt8(truncatingIfNeeded: code)]) }
+        if connected { connected = emit(connection, exitFrame, [0, 0, 0, UInt8(truncatingIfNeeded: code)]) }
     }
     closeInput()
     if child.terminal {
@@ -265,14 +276,15 @@ func serve(_ connection: Int32) {
         if child.output >= 0 { close(child.output) }
         if child.error >= 0 { close(child.error) }
     }
-    if !reaped {
+    if !connected {
         // The host went away: end everything the command started.
         _ = kill(-child.pid, SIGHUP)
         for _ in 0..<100 {
-            if waitpid(child.pid, &status, WNOHANG) == child.pid { return }
+            if !reaped { reaped = waitpid(child.pid, &status, WNOHANG) == child.pid }
+            if kill(-child.pid, 0) < 0 && errno == ESRCH && reaped { return }
             usleep(10_000)
         }
         _ = kill(-child.pid, SIGKILL)
-        _ = waitpid(child.pid, &status, 0)
+        if !reaped { _ = waitpid(child.pid, &status, 0) }
     }
 }

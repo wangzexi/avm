@@ -11,15 +11,8 @@ import (
 	"time"
 )
 
-// ReadConfig reads the gateway configuration at path, falling back to the
-// earlier gateway.json name when singbox.json does not exist.
-func ReadConfig(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) && filepath.Base(path) == "singbox.json" {
-		return os.ReadFile(filepath.Join(filepath.Dir(path), "gateway.json"))
-	}
-	return data, err
-}
+// ReadConfig reads the active gateway configuration.
+func ReadConfig(path string) ([]byte, error) { return os.ReadFile(path) }
 
 // Hash identifies configuration contents the way the gateway status does.
 func Hash(data []byte) string {

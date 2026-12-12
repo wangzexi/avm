@@ -21,11 +21,12 @@ import (
 const pasteboardScript = `
 function run(argv) {
 	ObjC.import("AppKit");
-	const [mode, name] = argv;
+	const [mode, name, expected] = argv;
 	const board = name ? $.NSPasteboard.pasteboardWithName(name) : $.NSPasteboard.generalPasteboard;
 	const input = () => $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
 	const output = data => { $.NSFileHandle.fileHandleWithStandardOutput.writeData(data); };
 	const replace = write => {
+		if (expected && String(board.changeCount) !== expected) return "changed";
 		board.clearContents;
 		if (!write()) throw new Error("cannot set the pasteboard");
 		return String(board.changeCount);
@@ -55,10 +56,12 @@ function run(argv) {
 		output(data);
 		return;
 	}
-	if (mode === "write-text") return replace(() => board.setDataForType(input(), "public.utf8-plain-text"));
-	if (mode === "write-image") return replace(() => board.setDataForType(input(), "public.png"));
-	const text = $.NSString.alloc.initWithDataEncoding(input(), $.NSUTF8StringEncoding).js;
-	return replace(() => board.writeObjects($(JSON.parse(text).map(path => $.NSURL.fileURLWithPath(path)))));
+	const data = input();
+	if (mode === "write-text") return replace(() => board.setDataForType(data, "public.utf8-plain-text"));
+	if (mode === "write-image") return replace(() => board.setDataForType(data, "public.png"));
+	const text = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js;
+	const files = $(JSON.parse(text).map(path => $.NSURL.fileURLWithPath(path)));
+	return replace(() => board.writeObjects(files));
 }`
 
 const (
@@ -136,7 +139,7 @@ type board struct {
 func (b *board) script(mode string, stdin io.Reader, limit int64) ([]byte, error) {
 	var out bytes.Buffer
 	err := b.pipe(20*time.Second, stdin, &limited{&out, limit},
-		"/usr/bin/osascript", "-l", "JavaScript", "-e", pasteboardScript, mode, b.name)
+		"/usr/bin/osascript", "-l", "JavaScript", "-e", pasteboardScript, mode, b.name, b.count)
 	return out.Bytes(), err
 }
 
@@ -193,11 +196,15 @@ func (b *board) look(count string) (clipValue, error) {
 
 // write puts content on the pasteboard and remembers value, which is what the
 // other side holds, so that it is not copied back.
-func (b *board) write(mode string, content []byte, value clipValue) error {
+func (b *board) write(mode string, content []byte, value clipValue) (bool, error) {
 	out, err := b.script(mode, bytes.NewReader(content), 64)
 	if err != nil {
-		return err
+		return false, err
 	}
-	b.count, b.value = strings.TrimSpace(string(out)), value
-	return nil
+	count := strings.TrimSpace(string(out))
+	if count == "changed" {
+		return false, nil
+	}
+	b.count, b.value = count, value
+	return true, nil
 }

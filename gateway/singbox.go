@@ -159,12 +159,9 @@ func (e *SingExit) serveDNS(ctx context.Context, conn net.Conn) {
 	}
 }
 
-// Probe sends one DNS query through the whole chain and checks that the answer
-// matches. It is what makes a switch safe: a chain that cannot do this is
-// never made active.
+// Probe checks DNS through chain configurations. Standard policies are
+// validated at startup and may deliberately block every query.
 func (e *SingExit) Probe(ctx context.Context) error {
-	// A valid policy may deliberately reject every query. Startup validates
-	// standard policies without assuming example.com must be reachable.
 	if e.router != nil {
 		return nil
 	}

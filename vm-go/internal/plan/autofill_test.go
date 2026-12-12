@@ -88,3 +88,29 @@ func TestAutoFillLeavesChosenRoutesAlone(t *testing.T) {
 		t.Errorf("domestic rule %v", noDirect.Rules["cn"])
 	}
 }
+
+func TestAutoFillPreservesSavedBlocksOnAddAndRefresh(t *testing.T) {
+	const link = "https://sub.example/a"
+	for _, refresh := range []bool{false, true} {
+		p := Plan{Rules: map[string]Rule{"cn": {}, LAN: {}}}
+		node := Node{Name: "JP", Kind: "trojan"}
+		if refresh {
+			p.Merge(link, []Node{node})
+			p.Merge(link, []Node{node})
+		} else {
+			p.Add([]Node{node})
+		}
+		if !p.AutoFill(nil, map[string]string{p.Nodes[0].ID: "JP"}) {
+			t.Fatal("absent routes were not seeded")
+		}
+		for _, id := range []string{"cn", LAN} {
+			if rule, ok := p.Rules[id]; !ok || len(rule.Stages) != 0 {
+				t.Fatalf("refresh=%v: %s rule %+v", refresh, id, rule)
+			}
+		}
+	}
+	p := Plan{Nodes: []Node{{ID: "jp"}}, Rules: map[string]Rule{"other": {}}}
+	if p.AutoFill(nil, map[string]string{"jp": "JP"}) {
+		t.Fatal("replaced a deliberate block")
+	}
+}

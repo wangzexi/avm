@@ -26,15 +26,10 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	rules := map[string]Rule{}
 	maps.Copy(rules, p.Rules)
 	maps.Copy(rules, drafts)
-	known := map[string]Node{}
-	for _, n := range p.Nodes {
-		known[n.ID] = n
+	if _, ai := rules["claude"]; ai {
+		return false
 	}
-	set := func(id string) bool {
-		r := rules[id]
-		return r.Disabled || len(r.Hops(known)) > 0
-	}
-	if set("claude") || set("other") {
+	if _, other := rules["other"]; other {
 		return false
 	}
 	var reachable []Node
@@ -77,7 +72,7 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	}
 	rules["other"] = Rule{Stages: [][]string{best(forOthers, nil)}}
 	for _, id := range []string{"cn", LAN} {
-		if !set(id) {
+		if _, saved := rules[id]; !saved {
 			rules[id] = Rule{Stages: [][]string{{Direct}}}
 		}
 	}
