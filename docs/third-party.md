@@ -37,8 +37,8 @@ notarytool keychain profile. The audit machine currently has an Apple
 Development identity. Developer ID signing and notarization are pending.
 
 The distribution bundle uses `local.avm` and stores its guest under
-`~/Library/Application Support/avm`. Development builds use
-`local.avm.dev` and `~/Library/Application Support/avm-dev`. The distribution
+`~/.avm`. Development builds use
+`local.avm.go.dev` and `~/.avm-dev`. The distribution
 bundle ignores the development profile environment variable and rejects
 the development profile CLI flag. Share selection protects both data
 directories.

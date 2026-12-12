@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,11 +22,9 @@ var variant = "development"
 // while things go well: it opens the first-run window or the guest, and quits
 // when they close.
 type launcher struct {
-	window              *mygo.Window
-	root, binaries      string
-	authorizing         bool
-	cancelAuthorization func()
-	problem             string
+	window         *mygo.Window
+	root, binaries string
+	problem        string
 }
 
 func main() {
@@ -35,10 +32,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defaultRoot := filepath.Join(home, "Library", "Application Support", "avm-dev", "dev")
+	defaultRoot := filepath.Join(home, ".avm-dev")
 	root := &defaultRoot
 	if variant == "distribution" {
-		defaultRoot = filepath.Join(home, "Library", "Application Support", "avm")
+		defaultRoot = filepath.Join(home, ".avm")
 	} else {
 		root = flag.String("root", defaultRoot, "private AVM development profile")
 	}
@@ -97,6 +94,9 @@ func main() {
 	}
 	s := &launcher{root: *root, binaries: filepath.Dir(executable)}
 	mygo.App.WhenReady(func() {
+		// The programs it starts have the windows and the Dock icon. Without this
+		// there would be a second icon that does nothing.
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		s.window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "AVM", Width: 360, Height: 180, Content: ui.View(s.view),
 		})
@@ -110,11 +110,6 @@ func main() {
 func (s *launcher) view(c *ui.Context) {
 	ui.Column(c).Fill().Padding(24).Gap(12).Children(func() {
 		switch {
-		case s.authorizing:
-			ui.Text(c, "等待 macOS 麦克风授权")
-			if ui.Button(c.Key("skip-microphone"), "暂不接入麦克风，先启动").Clicked() && s.cancelAuthorization != nil {
-				go s.cancelAuthorization()
-			}
 		case s.problem != "":
 			ui.Text(c, "子电脑没能打开").FontSize(18).Bold()
 			ui.Text(c, s.problem)
@@ -132,25 +127,8 @@ func (s *launcher) open() {
 		s.setUp()
 		return
 	}
-	if !microphoneWanted(s.root) {
-		s.window.Hide()
-		s.start()
-		return
-	}
-	s.authorizing = true
-	s.window.Show()
-	s.cancelAuthorization = requestMicrophone(func(granted bool) {
-		s.window.Update(func() {
-			s.authorizing = false
-			s.cancelAuthorization = nil
-			s.window.Hide()
-			if granted {
-				s.start()
-			} else {
-				s.start("-no-host-microphone")
-			}
-		})
-	})
+	s.window.Hide()
+	s.start()
 }
 
 // setUp runs the first-run window until the user closes it.
@@ -219,16 +197,6 @@ func (s *launcher) run(command func() *exec.Cmd, then func()) {
 			}
 		})
 	}()
-}
-
-// microphoneWanted is false once the user switches the microphone off in the
-// settings window, so that macOS is not asked for it.
-func microphoneWanted(root string) bool {
-	data, err := os.ReadFile(filepath.Join(root, "preferences.json"))
-	var saved struct {
-		Microphone *bool `json:"microphone"`
-	}
-	return err != nil || json.Unmarshal(data, &saved) != nil || saved.Microphone == nil || *saved.Microphone
 }
 
 // desktopArgs are the VM process arguments for a normal start. Without

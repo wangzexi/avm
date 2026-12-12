@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"local.avm/vm/internal/profile"
 )
 
 // Runs the real guest command against the real handler.
@@ -63,7 +65,7 @@ func TestOnlyTheHostMayControlTheGuestByDefault(t *testing.T) {
 	root := t.TempDir()
 	for _, saved := range []string{"", "not json", `{"clipboard":false}`} {
 		if saved != "" {
-			if err := os.WriteFile(filepath.Join(root, preferencesName), []byte(saved), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(root, profile.SettingsName), []byte(saved), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -32,7 +32,7 @@ verify_app() {
   team=$(codesign --display --verbose=4 "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
   [[ -n "$team" && "$team" != 'not set' ]] || { print -u2 'Missing Developer ID team on AVM.app.'; return 1; }
   local component component_team
-  for component in "$app"/Contents/MacOS/{avm-vm-go,avm-network,avm-gateway} "$app/Contents/Resources/bootstrap/avm-guest"; do
+  for component in "$app"/Contents/MacOS/{avm-vm-go,avm-network,avm-gateway} "$app/Contents/Resources/bootstrap/avm-agent"; do
     codesign --verify --strict "$component"
     component_team=$(codesign --display --verbose=4 "$component" 2>&1 | sed -n 's/^TeamIdentifier=//p')
     [[ "$component_team" == "$team" ]] || { print -u2 "Mismatched signing team for ${component:t}."; return 1; }
@@ -42,7 +42,7 @@ verify_app() {
 bundle="$stage/AVM.app"
 scripts/build-go-vm.sh "$bundle" release distribution
 python3 scripts/collect-notices.py "$bundle/Contents/Resources/ThirdParty"
-for component in "$bundle"/Contents/MacOS/{avm-vm-go,avm-network,avm-gateway} "$bundle/Contents/Resources/bootstrap/avm-guest"; do
+for component in "$bundle"/Contents/MacOS/{avm-vm-go,avm-network,avm-gateway} "$bundle/Contents/Resources/bootstrap/avm-agent"; do
   entitlements=()
   if [[ "${component:t}" == (avm-vm-go|avm-network) ]]; then
     entitlements=(--entitlements app/Virtualization.entitlements)

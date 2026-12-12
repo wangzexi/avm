@@ -111,6 +111,8 @@ func hostControl(root, token string) http.Handler {
 		var status int
 		if r.URL.Path == "/screen" {
 			output, status = useScreen(r.Context(), r.PostForm["arg"])
+			// Lets the guest's command say that a picture is not all there is.
+			w.Header().Set("X-Avm-Screens", strconv.Itoa(len(screens())))
 		} else {
 			output, status = runOnHost(r.Context(), r.PostForm["arg"])
 		}
@@ -126,9 +128,12 @@ func useScreen(ctx context.Context, args []string) ([]byte, int) {
 	action, err := parseScreenAction(args)
 	var output []byte
 	if err == nil {
-		if action.verb == "shot" {
-			output, err = screenshot(ctx)
-		} else {
+		switch action.verb {
+		case "list":
+			output = listScreens()
+		case "shot":
+			output, err = screenshot(ctx, action.display)
+		default:
 			err = operate(action)
 		}
 	}

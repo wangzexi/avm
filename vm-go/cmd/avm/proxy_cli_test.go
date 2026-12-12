@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"local.avm/vm/internal/guest"
@@ -109,8 +110,9 @@ func TestApplyVerifiesGuestAndRollsBackOnFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer sock.Close()
-			done := make(chan struct{})
-			defer close(done)
+			done, stopped := make(chan struct{}), make(chan struct{})
+			// 等写状态的协程退出，否则它会在清理目录时又写进文件。
+			defer func() { close(done); <-stopped }()
 			update := func() {
 				b, e := os.ReadFile(active)
 				if e != nil {
@@ -118,10 +120,15 @@ func TestApplyVerifiesGuestAndRollsBackOnFailure(t *testing.T) {
 				}
 				s := profile.Status{State: "loaded", AppliedHash: profile.Hash(b), Updated: time.Now().Unix(), Instance: "test", Revision: 1}
 				data, _ := json.Marshal(s)
-				_ = os.WriteFile(filepath.Join(root, "gateway-status.json"), data, 0600)
+				// 原地重写会让被测代码偶尔读到半个文件。
+				next := filepath.Join(root, "gateway-status.next")
+				if os.WriteFile(next, data, 0600) == nil {
+					_ = os.Rename(next, filepath.Join(root, "gateway-status.json"))
+				}
 			}
 			update()
 			go func() {
+				defer close(stopped)
 				tick := time.NewTicker(10 * time.Millisecond)
 				defer tick.Stop()
 				for {
@@ -145,19 +152,21 @@ func TestApplyVerifiesGuestAndRollsBackOnFailure(t *testing.T) {
 						if e != nil {
 							return
 						}
-						var args []string
-						if json.Unmarshal(bytes.TrimSpace(line), &args) != nil || len(args) == 0 {
+						var request guest.Request
+						if json.Unmarshal(bytes.TrimSpace(line), &request) != nil || len(request.Argv) == 0 {
 							return
 						}
-						reply := guest.Reply{Status: 0}
-						if args[0] == "/usr/bin/curl" {
+						status, output := 0, ""
+						if request.Argv[0] == "/usr/bin/curl" {
 							if succeed {
-								reply.Output = []byte("ip=192.0.2.1\nloc=BE\n")
+								output = "ip=192.0.2.1\nloc=BE\n"
 							} else {
-								reply.Status = 28
+								status = 28
 							}
 						}
-						_ = json.NewEncoder(c).Encode(reply)
+						frame := binary.BigEndian.AppendUint32([]byte{'o'}, uint32(len(output)))
+						frame = append(append(frame, output...), 'x', 0, 0, 0, 4, 0, 0, 0, byte(status))
+						_, _ = c.Write(frame)
 					}()
 				}
 			}()

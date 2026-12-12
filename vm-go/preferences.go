@@ -11,6 +11,8 @@ import (
 	"runtime"
 
 	"golang.org/x/sys/unix"
+
+	"local.avm/vm/internal/profile"
 )
 
 // preferences are the switches of the settings window. The VM process reads
@@ -26,26 +28,19 @@ type preferences struct {
 	AutoUpdate   bool `json:"autoUpdate"`
 }
 
-const preferencesName = "preferences.json"
-
 // loadPreferences starts with everything on except GuestControl, which only
 // the user may turn on. An unreadable file means the same.
 func loadPreferences(root string) preferences {
 	all := preferences{Clipboard: true, Audio: true, Microphone: true, HostControl: true, AutoUpdate: true}
 	p := all
-	data, err := os.ReadFile(filepath.Join(root, preferencesName))
-	if err != nil || json.Unmarshal(data, &p) != nil {
+	if profile.LoadSettings(root, &p) != nil {
 		return all
 	}
 	return p
 }
 
 func savePreferences(root string, p preferences) error {
-	data, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	return replaceFile(filepath.Join(root, preferencesName), data)
+	return profile.SaveSettings(root, p)
 }
 
 func replaceFile(path string, data []byte) error {
@@ -65,14 +60,12 @@ func hostSize() (cores, memory int, err error) {
 
 // recommend sizes a guest so that the Mac keeps enough for itself.
 func recommend(cores, memory int) (int, int) {
-	cpus, size := 8, 16
+	cpus, size := 6, 10
 	switch {
 	case memory < 12:
 		cpus, size = 4, 4
 	case memory < 20:
 		cpus, size = 4, 8
-	case memory < 32:
-		cpus, size = 6, 10
 	}
 	return min(cpus, cores), min(size, largestGuestMemory(memory))
 }

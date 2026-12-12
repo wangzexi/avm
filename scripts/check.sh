@@ -14,8 +14,7 @@ else
   echo "skip tests/route-editor.js: no node"
 fi
 (cd app && swift build "${swift_flags[@]}")
-swiftc -parse-as-library app/Sources/avm-guest/DesktopShares.swift tests/guest-desktop-shares.swift -o app/.build/guest-desktop-shares-test
-app/.build/guest-desktop-shares-test "$PWD/app/.build"
-(cd vm-go && go test ./... && go vet ./...)
+# The host side of the command channel is tested against the agent itself.
+(cd vm-go && AVM_AGENT="$PWD/../app/.build/debug/avm-agent" go test ./... && go vet ./...)
 (cd gateway && test -z "$(gofmt -l .)" && go vet -tags with_quic,with_utls ./... && go test -tags with_quic,with_utls -race ./...)
 echo "check ok"

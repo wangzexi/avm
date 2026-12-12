@@ -3,14 +3,14 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	vz "github.com/Code-Hex/vz/v4"
+
+	"local.avm/vm/internal/guest"
 )
 
 // personalizeCommand is installed into the template by
@@ -18,33 +18,15 @@ import (
 // this one command without a password.
 const personalizeCommand = "/Library/Application Support/avm/personalize"
 
-// guestRun sends one argv to the Guest Agent over vsock and returns its reply.
+// guestRun runs one command in the guest.
 func guestRun(vm *vz.VirtualMachine, argv []string, timeout time.Duration) (int, []byte, error) {
-	devices := vm.SocketDevices()
-	if len(devices) != 1 {
-		return 0, nil, errors.New("guest command socket unavailable")
-	}
-	conn, err := devices[0].Connect(4050)
+	conn, err := dialGuest(vm)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(timeout))
-	request, err := json.Marshal(argv)
-	if err != nil {
-		return 0, nil, err
-	}
-	if _, err := conn.Write(append(request, '\n')); err != nil {
-		return 0, nil, err
-	}
-	var reply struct {
-		Status int
-		Output []byte
-	}
-	if err := json.NewDecoder(conn).Decode(&reply); err != nil {
-		return 0, nil, err
-	}
-	return reply.Status, reply.Output, nil
+	reply, err := guest.Collect(conn, timeout, argv...)
+	return reply.Status, reply.Output, err
 }
 
 // personalizeOnFirstBoot runs the guest's personalize script once the Guest

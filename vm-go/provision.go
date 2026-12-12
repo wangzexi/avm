@@ -39,7 +39,7 @@ func prepareGuestDisk(disk string, who account) error {
 	if err != nil {
 		return err
 	}
-	agent, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "bootstrap", "avm-guest"))
+	agent, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "bootstrap", "avm-agent"))
 	if err != nil {
 		return fmt.Errorf("the bundled Guest Agent is missing: %w", err)
 	}
@@ -54,7 +54,7 @@ func writeFirstBoot(volume string, agent []byte, who account) error {
 	if err := os.MkdirAll(at(supportDirectory), 0755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(at(supportDirectory+"/avm-guest"), agent, 0755); err != nil {
+	if err := os.WriteFile(at(supportDirectory+"/avm-agent"), agent, 0755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(at(supportDirectory+"/firstboot.sh"), firstbootScript, 0755); err != nil {

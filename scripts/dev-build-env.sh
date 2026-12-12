@@ -1,11 +1,11 @@
 # Build and test state stays under the AVM development data directory.
-AVM_BUILD_STATE="${AVM_BUILD_STATE:-$HOME/Library/Application Support/avm-dev/build-sandbox}"
+AVM_BUILD_STATE="${AVM_BUILD_STATE:-$HOME/.avm-dev/build-sandbox}"
 avm_build_path="${AVM_BUILD_STATE:A}"
-avm_dev_root="${HOME:A}/Library/Application Support/avm-dev"
+avm_dev_root="${HOME:A}/.avm-dev"
 avm_repo_root="${PWD:A}"
 if [[ "$avm_build_path" != "$avm_dev_root" && "$avm_build_path" != "$avm_dev_root/"* && \
       "$avm_build_path" != "$avm_repo_root" && "$avm_build_path" != "$avm_repo_root/"* ]]; then
-  print -u2 'AVM_BUILD_STATE must be within the repository or avm-dev.'
+  print -u2 'AVM_BUILD_STATE must be within the repository or ~/.avm-dev.'
   exit 1
 fi
 mkdir -p "$AVM_BUILD_STATE"/{tmp,go-cache,go-mod,clang-cache,xdg-cache,swift-cache,swift-config,swift-security}

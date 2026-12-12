@@ -15,7 +15,6 @@ enum avmAction {
     avmActionAddShare = 31,
     avmActionExits = 32,
     avmActionSetup = 33,
-    avmActionImage = 34,
     avmActionTrace = 35,
 };
 

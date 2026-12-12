@@ -13,13 +13,13 @@
   --accent:light-dark(#2563eb,#5b8ff9); --accent-soft:light-dark(#e2eafd,#25345a); --accent-ink:light-dark(#1d4fc4,#a9c4ff);
   --good:light-dark(#1f9d57,#4fd08a); --warn:light-dark(#b86e00,#f2b04f); --warn-soft:light-dark(#fdf3e1,#3b2f17);
   --bad:light-dark(#d93b3b,#ff7b72);
-  --r-ai:light-dark(#7357e0,#a68ff6); --r-ai-soft:light-dark(#f0ecfd,#2d2749);
-  --r-cn:light-dark(#d96c1c,#f3a160); --r-cn-soft:light-dark(#fdf0e3,#3c2c1d);
-  --r-lan:light-dark(#0f927d,#4ccab1); --r-lan-soft:light-dark(#e1f5f1,#193632);
+  --r-ai:light-dark(#d96c1c,#f3a160); --r-ai-soft:light-dark(#fdf0e3,#3c2c1d);
+  --r-cn:light-dark(#d23f4e,#f28b94); --r-cn-soft:light-dark(#fceaec,#3d2226);
+  --r-lan:light-dark(#6b7280,#a3a9b5); --r-lan-soft:light-dark(#eef0f3,#303238);
   --r-other:light-dark(#3b72d1,#87a9ec); --r-other-soft:light-dark(#e8effb,#212d43);
   --shadow:0 1px 2px #10182810,0 0 0 .5px #1018280a; --shadow-up:0 8px 24px #1018281f,0 1px 3px #10182814; }
 * { box-sizing:border-box; }
-body { margin:0; height:100vh; display:flex; overflow:hidden; color:var(--text); background:var(--bg); user-select:none; -webkit-user-select:none; }
+body { margin:0; height:100vh; display:flex; flex-direction:column; overflow:hidden; color:var(--text); background:var(--bg); user-select:none; -webkit-user-select:none; }
 button,input { font:inherit; color:inherit; }
 [hidden] { display:none !important; }
 .icon { width:14px; height:14px; vertical-align:-2px; }
@@ -42,18 +42,24 @@ button:disabled { cursor:default; opacity:.45; }
 .switch:checked::after { left:16px; }
 
 /* 外框 */
-nav { flex:none; width:164px; padding:14px 10px; background:var(--sidebar); }
-nav button { display:flex; align-items:center; gap:10px; width:100%; margin-bottom:3px; padding:8px 10px; border:0; background:transparent; box-shadow:none; color:var(--text-2); font-size:14px; text-align:left; }
-nav button .icon { width:17px; height:17px; }
+nav { flex:none; display:flex; justify-content:center; gap:4px; padding:8px 12px; background:var(--sidebar); border-bottom:1px solid var(--line); }
+nav button { display:flex; align-items:center; gap:7px; padding:5px 14px; border:0; background:transparent; box-shadow:none; color:var(--text-2); font-size:13px; }
+nav button .icon { width:15px; height:15px; }
 nav button[aria-current=page] { background:var(--accent-soft); color:var(--accent-ink); font-weight:600; }
-.page { flex:1; min-width:0; display:flex; flex-direction:column; }
-.page h1 { margin:0; padding:18px 20px 14px; font-size:22px; font-weight:600; letter-spacing:-.2px; }
-.pagehead { display:flex; justify-content:space-between; align-items:center; gap:12px; padding-right:20px; }
-#try { display:flex; gap:6px; margin-left:auto; }
-#site { width:230px; border:1px solid var(--line); border-radius:9px; padding:4px 10px; background:var(--card); user-select:text; -webkit-user-select:text; }
-.scroll { flex:1; overflow:auto; padding:0 20px 20px; }
-.scroll > * { max-width:680px; }
-footer { margin-top:auto; display:flex; justify-content:flex-end; align-items:center; gap:10px; padding:12px 20px; }
+.page { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
+#try { position:sticky; top:0; z-index:4; display:flex; justify-content:center; gap:6px; padding:14px 12px 0; }
+/* 有没应用的改动时才出现。 */
+#save { position:absolute; top:14px; right:12px; }
+#save:disabled { display:none; }
+/* 试访问的结果显示在线路末端的框里；走不到任何线路时才写在输入框上。 */
+#sitebox { display:flex; align-items:center; gap:4px; width:300px; padding:0 4px 0 10px; border:1px solid var(--line); border-radius:9px; background:var(--card); }
+#sitebox:focus-within { border-color:var(--accent); }
+#sitebox.bad { border-color:var(--bad); box-shadow:0 0 0 1px var(--bad), 0 0 16px color-mix(in srgb, var(--bad) 55%, transparent); }
+#site { flex:1; min-width:0; padding:4px 0; border:0; outline:0; background:transparent; user-select:text; -webkit-user-select:text; }
+#journeyText { flex:none; max-width:55%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:12px; font-weight:600; }
+.bad #journeyText { color:var(--bad); }
+.scroll { flex:1; overflow:auto; padding:16px 20px 20px; }
+.scroll > * { max-width:680px; margin-inline:auto; }
 
 /* 卡片列表 */
 h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); }
@@ -76,32 +82,59 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 #restartNote { margin-bottom:16px; padding:10px 14px; border:1px solid color-mix(in srgb, var(--warn) 25%, transparent); border-radius:9px; background:var(--warn-soft); color:var(--warn); font-weight:500; }
 
 /* 网络页：左边节点列表，右边流向图 */
-.layout { flex:1; min-height:0; display:grid; grid-template-columns:184px minmax(0,1fr); gap:14px; padding:0 20px; }
+.layout { flex:1; min-height:0; display:grid; grid-template-columns:196px minmax(0,1fr); gap:14px; padding:14px 20px; }
 .nodes, .rules { overflow:auto; min-height:0; }
+/* 节点和分流图是并排的两块面板，标题行和右边的输入框对齐。 */
+.nodes { display:flex; flex-direction:column; gap:12px; overflow:hidden; padding:14px 0 10px 10px; background:var(--card); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); }
+#nodes { flex:1; min-height:0; overflow:auto; padding-right:10px; }
+.listhead { flex:none; display:flex; align-items:center; justify-content:space-between; height:30px; margin-right:10px; padding-left:4px; font-size:14px; font-weight:600; }
+#manage { display:inline-flex; padding:3px; border-radius:6px; color:var(--text-2); }
+#manage:hover { background:var(--line); }
+#manage .icon { width:16px; height:16px; }
+.node .delay .icon { display:block; width:13px; height:13px; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .node .delay .icon { animation:none; } }
 .nodes details { margin-bottom:8px; }
-.nodes summary { cursor:pointer; padding:4px 2px 7px; color:var(--muted); font-size:11.5px; font-weight:600; }
-.nodes summary span { margin-left:6px; font-weight:400; }
+.nodes summary { display:flex; align-items:center; gap:4px; cursor:pointer; list-style:none; padding:4px 2px 7px; color:var(--muted); font-size:11.5px; font-weight:600; }
+.nodes summary::-webkit-details-marker { display:none; }
+.nodes summary .icon { flex:none; width:13px; height:13px; transition:transform .15s; }
+.nodes details[open] > summary > .icon { transform:rotate(90deg); }
+#menu { position:fixed; z-index:20; min-width:120px; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:9px; box-shadow:var(--shadow-up); }
+#menu button { display:block; width:100%; border:0; background:transparent; box-shadow:none; text-align:left; color:var(--bad); }
+#menu button.plain { color:var(--text); }
+/* 鼠标移上去才出现的「⋯」，和右键打开同一个菜单。 */
+.more { display:inline-flex; flex:none; padding:2px 3px; border-radius:5px; cursor:pointer; }
+.more:hover { background:var(--line); }
+.nodes summary .more .icon { width:13px; height:13px; }
+.node .more { display:none; margin-left:auto; }
+.node .more .icon { width:13px; height:13px; }
+.node:hover .more, .node .more:focus-visible { display:inline-flex; }
+/* 藏起来时仍占着位置，标题不跳动，键盘也能走到。 */
+.nodes summary .more { opacity:0; }
+.nodes summary:hover .more, .nodes summary .more:focus-visible { opacity:1; }
+.nodes summary .name { min-width:0; margin-right:auto; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.node:hover .more ~ .delay { display:none; }
+.node:active:not(:has(.more:active)) .more { display:none; }
+.node:active:not(:has(.more:active)) .delay { display:inline; }
 /* 左边列表里和线路上的节点是同一种卡片。 */
-.node, .chip { display:flex; align-items:center; gap:4px; min-width:0; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid var(--line); border-radius:9px; box-shadow:var(--shadow); font-weight:500; cursor:grab; }
+.node, .chip { display:flex; align-items:center; gap:4px; min-width:0; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid var(--line); border-radius:9px; font-weight:500; cursor:grab; }
 .node { width:100%; margin-bottom:5px; justify-content:flex-start; text-align:left; }
-.node[aria-pressed=true], .node[aria-pressed=true]:hover:not(:disabled) { background:var(--accent); border-color:var(--accent); color:white; }
+.node.dead { opacity:.45; }
+.node .delay { flex:none; margin-left:auto; color:var(--muted); font-size:11.5px; font-weight:400; font-variant-numeric:tabular-nums; }
 .chip span, .node b { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0; font-weight:500; }
 .node:active, .chip:active { cursor:grabbing; }
 
 /* 流向图自上而下：子电脑在最上面，每条规则一列，节点和跳数多了就往下长。连线画在一层 SVG 上。 */
 .rules { background:var(--card) radial-gradient(var(--line) 1px, transparent 1.3px) 0 0/18px 18px local; border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); }
-#canvas { padding:20px 12px 28px; }
+#canvas { padding:14px 12px 28px; }
 .flow { position:relative; display:flex; flex-direction:column; align-items:center; gap:52px; }
 .wires { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
 .wires path { fill:none; stroke-width:2; stroke-linecap:round; }
-.wires path.live { stroke-dasharray:7 5; animation:flowing 1s linear infinite; }
+.wires path.live { stroke-dasharray:6 6; }
 .wires path.closed { stroke:var(--wire); stroke-width:1.5; stroke-dasharray:2 5; }
 @keyframes flowing { to { stroke-dashoffset:-12; } }
 
 /* 试一个网址：别的线路暗下去，光点沿着实际走过的路往下走，走到哪亮到哪。 */
-#journey { position:sticky; top:8px; z-index:3; display:flex; align-items:center; gap:6px; width:max-content; max-width:calc(100% - 24px); margin:8px auto -10px; padding:5px 6px 5px 14px; background:var(--card); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow-up); font-weight:500; }
-#journey.ok { border-color:var(--good); }
-#journey.bad { border-color:var(--bad); }
 .rule, .wires path { transition:opacity .25s; }
 .tracing .rule:not(.hit) { opacity:.3; }
 .tracing .wires path:not(.hit):not(.trail) { opacity:.15; }
@@ -114,7 +147,6 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 @keyframes breathe { to { box-shadow:0 0 0 2px var(--accent), 0 0 26px var(--accent); } }
 .what.arrived, .target.arrived { box-shadow:0 0 0 2px var(--good), 0 0 20px color-mix(in srgb, var(--good) 70%, transparent); }
 .what.broke, .target.broke, .source.broke { box-shadow:0 0 0 2px var(--bad), 0 0 20px color-mix(in srgb, var(--bad) 70%, transparent); }
-@media (prefers-reduced-motion:reduce) { .wires path.live { animation:none; } }
 .source { position:relative; display:flex; align-items:center; gap:9px; padding:10px 20px; background:var(--card); border:1px solid var(--wire); border-radius:12px; box-shadow:var(--shadow); font-size:15px; font-weight:600; }
 .source .icon { width:22px; height:22px; color:var(--text-2); }
 .lanes { display:flex; justify-content:center; align-items:flex-start; gap:10px; width:100%; }
@@ -122,15 +154,19 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .rule[data-rule=claude] { --tint:var(--r-ai); --tint-soft:var(--r-ai-soft); }
 .rule[data-rule=cn] { --tint:var(--r-cn); --tint-soft:var(--r-cn-soft); }
 .rule[data-rule=lan] { --tint:var(--r-lan); --tint-soft:var(--r-lan-soft); }
-.what { position:relative; display:flex; align-items:center; justify-content:space-between; gap:6px; padding:9px 10px; background:var(--card); border:1px solid color-mix(in srgb, var(--tint) 40%, var(--line)); border-radius:12px; box-shadow:var(--shadow); }
+.what { position:relative; display:flex; align-items:center; justify-content:flex-start; gap:4px; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid color-mix(in srgb, var(--tint) 40%, var(--line)); border-radius:9px; }
 .what b { font-size:14px; font-weight:600; white-space:nowrap; }
-.rules .switch:checked { background:var(--tint); }
-.path { position:relative; display:flex; flex-direction:column; gap:28px; }
+.what .to { flex:none; font-size:12px; color:var(--muted); }
+.path { position:relative; display:flex; flex-direction:column; gap:30px; }
 .stage { position:relative; display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:5px; min-height:34px; border-radius:9px; }
-.chip { justify-content:space-between; padding-right:4px; border-color:color-mix(in srgb, var(--tint) 40%, var(--line)); }
-.chip button { flex:none; padding:0 5px; }
+.chip { padding-right:4px; border-color:color-mix(in srgb, var(--tint) 40%, var(--line)); }
+.chip button { flex:none; margin-left:auto; padding:0 5px; }
+.chip .to, .identity::before { flex:none; color:var(--muted); font-size:12px; font-weight:400; }
+/* 展开的几选一里，在用的之外写“或”。 */
+.stage.group.open .chip:not(.front) .to { font-size:0; }
+.stage.group.open .chip:not(.front) .to::after { content:'或'; font-size:12px; }
 .chip.active { background:var(--tint-soft); border-color:var(--tint); }
-/* 几选一和串联要一眼分得开：几选一是一个带标题的框，节点间写“或”；串联在两框之间写“再经过”。 */
+/* 几选一和串联要一眼分得开：几选一叠成一摞，节点间写“或”；串联的下一框写“再经过”。 */
 /* 几选一的节点叠成一摞，在用的那个在最上面；点开才铺开。 */
 .stage.group { gap:4px; padding:4px; background:var(--tint-soft); border:1px dashed color-mix(in srgb, var(--tint) 55%, transparent); border-radius:12px; }
 .stage.group .chip { cursor:pointer; }
@@ -145,33 +181,42 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .stage.group.many:not(.open)::after { left:12px; right:12px; bottom:1px; z-index:-1; }
 .stage.group { isolation:isolate; }
 .rules .count { position:absolute; top:-8px; right:-6px; z-index:2; min-width:18px; min-height:18px; height:18px; padding:0 5px; background:var(--tint); border:0; border-radius:9px; color:var(--card); font-size:11px; font-weight:600; line-height:18px; }
-.stage.group .chip { box-shadow:none; padding-left:7px; padding-right:1px; }
-.stage.group .chip button { padding:0 3px; }
 .stage.group .chip.active { background:var(--card); }
-.then { position:absolute; bottom:calc(100% + 5px); left:50%; transform:translateX(-50%); padding:0 9px; background:var(--card); border:1px solid color-mix(in srgb, var(--tint) 45%, transparent); border-radius:9px; color:var(--tint); font-size:11px; font-weight:600; line-height:16px; white-space:nowrap; }
-body.dragging .then { visibility:hidden; }
 /* 拖动时才出现：放在这里就是在这一组前面或后面多经过一跳。 */
-.insert { position:absolute; left:8px; right:8px; z-index:1; display:flex; align-items:center; justify-content:center; height:22px; border:1px dashed var(--tint); border-radius:7px; background:var(--card); color:var(--tint); font-size:15px; opacity:0; pointer-events:none; }
-.insert.before { bottom:calc(100% + 4px); }
-.insert.after { top:calc(100% + 4px); }
-body.dragging .insert { opacity:.7; pointer-events:auto; }
-body.dragging .insert.drop { opacity:1; background:var(--tint-soft); }
-body.dragging .stage:not(.add) { outline:1px dashed var(--wire); outline-offset:2px; }
-.stage.add { align-items:center; border:1px dashed color-mix(in srgb, var(--tint) 55%, transparent); background:var(--card); color:var(--text-2); font-size:12px; text-align:center; }
-.drop, body.dragging .stage.drop { outline:2px dashed var(--tint); outline-offset:2px; }
+/* 上下各留 5px 正好放进 30px 的间隔；左右让开分组的数字角标。 */
+.insert { position:absolute; left:13px; right:13px; z-index:1; display:flex; align-items:center; justify-content:center; height:20px; border:1px solid transparent; border-radius:7px; background:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--tint); font-size:15px; opacity:0; pointer-events:none; }
+.insert.before { bottom:calc(100% + 5px); }
+.insert.after { top:calc(100% + 5px); }
+body.dragging .insert { opacity:1; pointer-events:auto; }
+body.dragging .insert.drop { outline:none; border-color:var(--tint); background:color-mix(in srgb, var(--tint) 24%, var(--card)); }
+/* 拖动时放不进去的地方都淡下去，留下能放的：节点框、插入位置和空线路。 */
+#try, .source, .what, .target, .nodes { transition:opacity .25s; }
+body.dragging :is(#try, .source, .what, .target, .nodes) { opacity:.25; }
+body.dragging .wires path { opacity:.2; }
+body.dragging .node .more { display:none; }
+.stage.add { align-items:center; border:1px solid transparent; background:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--text-2); font-size:12px; text-align:center; }
+.drop, body.dragging .stage.drop { outline:2px solid var(--tint); outline-offset:2px; }
 .target { position:relative; display:flex; flex-direction:column; gap:3px; padding:9px 10px; background:color-mix(in srgb, var(--tint) 7%, var(--soft)); border-radius:9px; color:var(--text-2); font-size:12px; overflow-wrap:anywhere; }
-.rule.off .what { border-color:var(--line); }
-.rule.off .path, .rule.off .target { opacity:.4; }
 .rulestate { display:flex; flex-direction:column; gap:2px; }
 .state { font-size:12px; color:var(--muted); }
 .state:empty, .measurement:empty { display:none; }
 .state .icon { margin-right:4px; }
 .target.testable { cursor:pointer; }
+.identity { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:4px; font-weight:600; font-variant-numeric:tabular-nums; user-select:text; -webkit-user-select:text; }
+.identity::before { content:'亮相为'; }
+.identity:empty { display:none; }
+.target.showing > :not(.outcome, .identity) { display:none; }
+.rule .target.showing { opacity:1; }
+.outcome { display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
+.outcome b { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:600; }
+.outcome span { flex:none; font-weight:600; font-variant-numeric:tabular-nums; }
+.outcome.ok span { color:var(--muted); }
+.outcome.bad span { color:var(--bad); }
 .target.testing { animation:testing .6s ease-in-out infinite alternate; }
 @keyframes testing { to { opacity:.45; } }
 .samples { display:flex; flex-direction:column; gap:2px; font-size:12px; font-variant-numeric:tabular-nums; }
 .sample { display:flex; justify-content:space-between; gap:6px; white-space:nowrap; }
-.sample.ok span:last-child { color:var(--good); font-weight:500; }
+.sample.ok span:last-child { color:var(--muted); }
 .sample.failed span:last-child { color:var(--bad); }
 .measurement { user-select:text; -webkit-user-select:text; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .measurement.failed { color:var(--bad); }
@@ -181,13 +226,15 @@ body.dragging .stage:not(.add) { outline:1px dashed var(--wire); outline-offset:
 #toast.show { opacity:.95; }
 dialog { width:460px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); box-shadow:var(--shadow-up); }
 dialog::backdrop { background:#0005; }
-dialog > b { font-size:15px; font-weight:600; }
-#subscriptions { max-height:220px; overflow:auto; margin:10px 0; }
-.subscription { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
-.subscription b { font-weight:500; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.subscription span { flex:1; color:var(--muted); font-size:12px; white-space:nowrap; }
-.empty { color:var(--muted); font-size:12px; padding:6px 0; }
-.adding { display:flex; gap:8px; }
+dialog > b, dialog .title b { font-size:15px; font-weight:600; }
+#dialog .title { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#done { width:24px; height:24px; padding:0; font-size:18px; line-height:1; color:var(--muted); }
+#dialog .adding { flex-direction:column; }
+#dialog .adding input[hidden] { display:none; }
+#subscribe { align-self:flex-end; }
+#dialog #status:empty { display:none; }
+#dialog #status { margin:8px 0 0; }
+.adding { display:flex; gap:8px; margin-top:14px; }
 .adding input { flex:1; border:1px solid var(--line); border-radius:9px; padding:6px 10px; background:var(--soft); }
 #status { min-height:16px; margin:8px 0; color:var(--muted); font-size:12px; }
 .choices { display:flex; justify-content:flex-end; align-items:center; gap:8px; }
@@ -195,9 +242,10 @@ dialog > b { font-size:15px; font-weight:600; }
 #confirm p, #stopSetup p { color:var(--text-2); line-height:1.6; }
 
 /* 还没有子电脑时的引导页：整个窗口只做这一件事。 */
+body.setup { background:var(--card); }
 body.setup > nav, body.setup > .page { display:none !important; }
 #setup { flex:1; display:grid; place-items:center; }
-.hero { display:flex; flex-direction:column; align-items:center; width:480px; padding:34px 40px 28px; background:var(--card); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow-up); text-align:center; }
+.hero { display:flex; flex-direction:column; align-items:center; width:480px; text-align:center; }
 .hero h1 { margin:18px 0 8px; font-size:23px; font-weight:600; letter-spacing:-.2px; }
 .hero p { margin:0; max-width:360px; white-space:pre-line; color:var(--text-2); font-size:14px; line-height:1.6; }
 .hero p:empty { display:none; }
@@ -205,8 +253,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
 #setupOther { margin-top:12px; padding:2px 6px; }
 #art { width:220px; height:132px; fill:none; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
 #art circle { stroke:none; }
-#art .screen { fill:var(--card); stroke:var(--wire); }
-#art .inner { fill:var(--accent-soft); }
+#art .screen { fill:var(--accent-soft); stroke:var(--wire); }
 #art .glyph { stroke:var(--accent); display:none; }
 #art .glyph.good { stroke:var(--good); }
 #art .glyph.bad { stroke:var(--bad); }
@@ -241,8 +288,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
   <div class="hero">
     <svg id="art" viewBox="0 0 200 120" aria-hidden="true">
       <rect class="screen" x="50" y="4" width="100" height="66" rx="9"/>
-      <rect class="inner" x="62" y="15" width="76" height="44" rx="6"/>
-      <g class="glyph" data-for="welcome space"><path d="M91 29h18v13H91zM96 47h8M100 42v5"/></g>
+      <g class="glyph" data-for="welcome space"><path d="M100 28v18M91 37h18"/></g>
       <g class="glyph falling" data-for="downloading"><path d="M100 26v18M92 37l8 8 8-8M90 51h20"/></g>
       <g class="glyph bars" data-for="installing"><path d="M85 30h30M85 37h30M85 44h30"/></g>
       <g class="glyph good" data-for="done"><path d="M89 37l8 8 15-16"/></g>
@@ -261,34 +307,26 @@ body.setup > nav, body.setup > .page { display:none !important; }
 </main>
 <nav id="nav" aria-label="设置分类"></nav>
 <section class="page" id="page-net">
-<div class="pagehead"><h1>网络设置</h1>
-  <div id="try"><input id="site" type="text" spellcheck="false" placeholder="试一个网址，比如 youtube.com" aria-label="试一个网址" autocomplete="off"><button id="go">试一下</button></div>
-  <button id="manage">订阅管理</button>
-</div>
 <div id="welcome" hidden>
   <b>粘贴订阅链接就能上网</b>
   <div class="adding">
-    <input id="firstLink" type="text" spellcheck="false" placeholder="粘贴订阅链接" aria-label="订阅链接" autocomplete="off">
+    <input id="firstLink" type="text" spellcheck="false" placeholder="订阅链接或节点链接" aria-label="订阅链接或节点链接" autocomplete="off">
     <button id="start" class="primary">开始</button>
   </div>
   <div id="welcomeStatus" aria-live="polite"></div>
 </div>
 <div class="layout" id="editor">
   <aside class="nodes">
+    <div class="listhead"><span>节点</span><button class="tiny" id="manage" aria-label="添加订阅或节点" title="添加订阅或节点"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
     <div id="nodes"></div>
   </aside>
   <main class="rules" id="rules" aria-label="分流规则">
-    <div id="journey" hidden><span id="journeyText" aria-live="polite"></span><button class="tiny" id="journeyClose" aria-label="结束演示">×</button></div>
+    <div id="try"><div id="sitebox"><input id="site" type="text" spellcheck="false" placeholder="试一个网址，比如 youtube.com" aria-label="试一个网址" autocomplete="off"><span id="journeyText" aria-live="polite"></span><button class="tiny" id="journeyClose" aria-label="结束演示" hidden>×</button></div><button id="go">试一下</button><button id="save" class="primary" disabled>应用</button></div>
     <div id="canvas"></div>
   </main>
 </div>
-<footer>
-  <button id="close">完成</button>
-  <button id="save" class="primary" disabled>应用</button>
-</footer>
 </section>
 <section class="page" id="page-link" hidden>
-  <h1>电脑互通</h1>
   <div class="scroll">
     <h2>共享文件夹</h2>
     <div class="card">
@@ -306,7 +344,6 @@ body.setup > nav, body.setup > .page { display:none !important; }
   </div>
 </section>
 <section class="page" id="page-adv" hidden>
-  <h1>高级设置</h1>
   <div class="scroll">
     <div id="restartNote" role="status" hidden>重启子电脑后生效</div>
     <h2>共享</h2>
@@ -330,6 +367,11 @@ body.setup > nav, body.setup > .page { display:none !important; }
         <div class="row"><div><b>硬盘</b></div><output id="diskText"></output><span class="unit">GB</span></div>
       </div>
     </div>
+    <h2>存储</h2>
+    <div class="card">
+      <div class="row"><div><b>数据目录</b><small id="dataDir"></small><small>子电脑和所有设置都在这里</small></div><button id="revealData">在访达中打开</button></div>
+      <div class="row"><div><b>系统镜像</b><small id="imageDir"></small><small>文件名以 UniversalMac 开头，装好后可以删掉</small></div><button id="revealImages">在访达中打开</button></div>
+    </div>
     <h2>软件更新</h2>
     <div class="card">
       <div class="row"><div><b>当前版本</b></div><output id="version"></output><button id="update">检查更新</button></div>
@@ -345,17 +387,14 @@ body.setup > nav, body.setup > .page { display:none !important; }
   <p>已下载的部分会删掉。</p>
   <div class="choices"><button id="keepGoing">继续下载</button><button id="reallyStop" class="danger">取消下载</button></div>
 </dialog>
-<dialog id="dialog" aria-label="订阅管理">
-  <b>订阅管理</b>
-  <div id="subscriptions"></div>
+<dialog id="dialog" aria-label="添加订阅或节点">
+  <div class="title"><b id="dialogTitle">添加订阅或节点</b><button class="tiny" id="done" aria-label="关闭">×</button></div>
   <div class="adding">
-    <input id="link" type="text" spellcheck="false" placeholder="粘贴订阅链接" aria-label="订阅链接" autocomplete="off">
+    <input id="link" type="text" spellcheck="false" placeholder="订阅链接或节点链接" aria-label="订阅链接或节点链接" autocomplete="off">
+    <input id="alias" type="text" spellcheck="false" maxlength="40" placeholder="备注名称" aria-label="备注名称" autocomplete="off">
     <button id="subscribe" class="primary">添加</button>
   </div>
   <div id="status" aria-live="polite"></div>
-  <div class="choices">
-    <button id="done">完成</button>
-  </div>
 </dialog>
 <dialog id="confirmControl" aria-label="允许子电脑操作这台电脑">
   <b>让子电脑操作这台电脑？</b>
@@ -389,8 +428,12 @@ const button = (label, fn, cls, description) => {
   el.onclick = fn;
   return el;
 };
-let nodes = [], presets = [], rules = {}, selected = {}, applied = false, latency = {}, exits = {}, sites = {}, tested = {}, chosen = '', gatewayState = '', dirty = false, discardPending = false;
-let toastTimer, queue = [], measuring = '', measuringRoute = '';
+let nodes = [], presets = [], rules = {}, selected = {}, applied = false, latency = {}, exits = {}, sites = {}, tested = {}, gatewayState = '', dirty = false;
+let toastTimer;
+// running 是正在量的线路和量它时的样子；again 是量到一半又改了、回来要重量的；
+// asked 是用户亲手点的，只有这些和没有结果的才显示成在忙。
+const running = new Map(), again = new Set(), asked = new Set();
+const askedNodes = new Set(), failedNodes = new Set();
 function toast(message) {
   const box = $('toast');
   box.textContent = message;
@@ -398,15 +441,15 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove('show'), 4000);
 }
-// 逐条测量，避免同时向虚拟机发多个探测。
-function measureNext() {
-  measuring = queue.shift() || '';
-  if (measuring) {
-    measuringRoute = routeOf(measuring);
-    // 有未应用的改动时带上页面上的线路，由宿主机试测。
-    send('probe', {rule:JSON.stringify({id:measuring, rules:dirty ? rules : undefined})});
+// 几条线路同时量；同一条不重复发。
+function start(id) {
+  if (running.has(id)) {
+    if (running.get(id) !== routeOf(id)) again.add(id);
+    return;
   }
-  updateBadges();
+  running.set(id, routeOf(id));
+  // 有未应用的改动时带上页面上的线路，由宿主机试测。
+  send('probe', {rule:JSON.stringify({id, rules:dirty ? rules : undefined})});
 }
 // 图标取自 Lucide（ISC 许可），内联是因为页面不能联网加载。
 const icon = body => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
@@ -415,27 +458,20 @@ const banIcon = icon('<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.
 function routeOf(id) {
   return JSON.stringify(ruleFor(id).stages);
 }
-// 点闪电：插到队首。
+// 点末端框。
 function test(id) {
-  if (measuring === id) return;
-  queue = [id, ...queue.filter(x => x !== id)];
-  if (measuring) updateBadges();
-  else measureNext();
+  asked.add(id);
+  start(id);
+  updateBadges();
 }
 function measure() {
-  if (dirty || measuring) return;
-  // 局域网没有可测的固定目标。
-  queue = presets.map(p => p.id).filter(id => id !== lan && !ruleFor(id).disabled && ruleFor(id).stages.length);
-  measureNext();
+  if (dirty) return;
+  presets.map(p => p.id).filter(id => ruleFor(id).stages.length && (id !== lan || lanDirect())).forEach(start);
+  updateBadges();
 }
 function change() {
   dirty = true;
-  discardPending = false;
-  $('close').textContent = '完成';
   $('save').disabled = false;
-  latency = {};
-  exits = {};
-  queue = [];
   endJourney();
   renderRules();
 }
@@ -450,10 +486,12 @@ function nodeFor(id) {
 }
 const direct = 'avm-host-direct';
 const lan = 'lan';
+// 局域网直连时量到路由器的延迟；经节点时没有固定目标可量。
+const lanDirect = () => ruleFor(lan).stages[0]?.[0] === direct;
 // 台湾用中国国旗。
 const flag = c => String.fromCodePoint(...[...(c === 'TW' ? 'CN' : c)].map(x => 0x1F1A5 + x.charCodeAt(0)));
 // places 是实测的出口地区，checking 是还在测的节点。
-let places = {}, checking = {};
+let places = {}, checking = {}, delays = {};
 const regionNames = new Intl.DisplayNames(['zh-Hans'], {type:'region'});
 const shortNames = {HK:'香港', MO:'澳门', TW:'台湾'};
 const countryName = c => shortNames[c] || regionNames.of(c);
@@ -485,7 +523,6 @@ function put(preset, id, at, from, insert) {
     toast('节点组合超过 16 条，请减少某一跳的节点。');
   } else {
     rule.stages = stages;
-    chosen = '';
     renderNodes();
     change();
   }
@@ -506,7 +543,6 @@ function addTarget(box, preset, at, insert) {
     try { move = JSON.parse(e.dataTransfer.getData(moveDrag)); } catch { return; }
     if (move[0] === preset && (insert || move[1] !== at)) put(preset, move[2], at, [move[1]], insert);
   };
-  box.onclick = e => { if (chosen && !e.target.closest('.chip')) put(preset, chosen, at, null, insert); };
 }
 // 网关报告自动组选中的成员 "plan-<规则>-<第几条链>-<第几跳>"；链按各框组合展开，
 // 最后一框变化最快，据此还原出每一框里实际使用的节点。
@@ -533,12 +569,11 @@ function updateBadges() {
     for (const chip of document.querySelectorAll('[data-rule="' + preset.id + '"] .chip')) {
       chip.classList.toggle('active', used[chip.dataset.stage] === chip.dataset.id);
     }
-    const blocked = ruleFor(preset.id).disabled ? '已阻断' : ruleFor(preset.id).stages.length ? '' : '阻断';
+    const blocked = ruleFor(preset.id).stages.length ? '' : '阻断';
     badge.innerHTML = blocked && banIcon + blocked;
-    const off = ruleFor(preset.id).disabled;
-    const testing = !off && (measuring === preset.id || queue.includes(preset.id));
-    // 线路改过之后，旧结果不再显示。
-    const current = !off && !testing && tested[preset.id] === routeOf(preset.id);
+    // 线路改过之后，旧结果不再显示；重量同一条线路时旧结果留着。
+    const current = tested[preset.id] === routeOf(preset.id);
+    const testing = running.has(preset.id) && (!current || asked.has(preset.id));
     const ms = current ? latency[preset.id] || 0 : 0;
     const target = document.querySelector('[data-rule="' + preset.id + '"] .target.testable');
     if (target) target.classList.toggle('testing', testing);
@@ -547,7 +582,7 @@ function updateBadges() {
     const times = (current && ruleFor(preset.id).stages.length && sites[preset.id]) || [];
     reading.textContent = ms > 0 && !samples ? ms + ' ms' : ms < 0 && !times.length ? '- ms' : '';
     const exit = $('exit-' + preset.id);
-    if (exit) exit.textContent = ms > 0 ? exits[preset.id] || '' : '';
+    if (exit) exit.textContent = current ? exits[preset.id] || '' : '';
     reading.classList.toggle('failed', ms < 0);
     if (!samples) continue;
     [...samples.children].forEach((item, i) => {
@@ -559,7 +594,7 @@ function updateBadges() {
 }
 const computerIcon = icon('<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>');
 // 没有测速网站的规则，用一句话说明去哪。
-const destinations = {lan: '家里和公司的设备'};
+const destinations = {lan: '路由器'};
 function drawWires() {
   const flow = document.querySelector('.flow');
   if (!flow || !flow.offsetWidth) return;
@@ -572,20 +607,18 @@ function drawWires() {
   const wire = (from, to, tint, kind, rule) => {
     const a = place(from), b = place(to), bend = (b.top - a.bottom) * .55;
     const d = 'M' + a.center + ' ' + a.bottom + 'C' + a.center + ' ' + (a.bottom + bend) + ' ' + b.center + ' ' + (b.top - bend) + ' ' + b.center + ' ' + b.top;
-    for (const style of kind === 'closed' ? [kind] : ['rail', kind]) {
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      line.setAttribute('d', d);
-      line.setAttribute('class', style);
-      line.dataset.rule = rule;
-      if (style !== 'closed') line.style.stroke = tint;
-      svg.append(line);
-    }
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    line.setAttribute('d', d);
+    line.setAttribute('class', kind);
+    line.dataset.rule = rule;
+    if (kind !== 'closed') line.style.stroke = tint;
+    svg.append(line);
     return d;
   };
   const source = flow.querySelector('.source');
   for (const lane of flow.querySelectorAll('.rule')) {
     const rule = ruleFor(lane.dataset.rule), tint = getComputedStyle(lane).getPropertyValue('--tint');
-    const open = !rule.disabled && rule.stages.length, kind = open ? 'live' : 'closed';
+    const open = rule.stages.length, kind = open ? 'live' : 'closed';
     const stops = [source, lane.querySelector('.what'), ...lane.querySelectorAll('.stage')];
     if (rule.stages.length) stops.push(lane.querySelector('.target'));
     lane.segments = [];
@@ -617,8 +650,8 @@ function paintJourney() {
 function paintRoute() {
   const {flow, lane, stops, legs, tint} = route(), result = journey?.result;
   if (!flow) return;
-  for (const old of flow.querySelectorAll('.trail, .packet')) old.remove();
-  for (const name of ['hit', 'lit', 'taken', 'arrived', 'broke', 'waiting']) {
+  for (const old of flow.querySelectorAll('.trail, .packet, .outcome')) old.remove();
+  for (const name of ['hit', 'lit', 'taken', 'arrived', 'broke', 'waiting', 'showing']) {
     for (const element of flow.querySelectorAll('.' + name)) element.classList.remove(name);
   }
   $('rules').classList.toggle('tracing', !!lane);
@@ -640,8 +673,16 @@ function paintRoute() {
       chip.classList.toggle('taken', chip.dataset.id === result.path?.[k - 1]);
     }
   }
-  if (journey.step >= legs) stops[legs].classList.add(result.ok ? 'arrived' : 'broke');
+  if (journey.step < legs) return;
+  stops[legs].classList.add(result.ok ? 'arrived' : 'broke');
+  // 走完后，线路末端的框改成显示访问了谁、用了多久。
+  const end = lane.querySelector('.target'), outcome = make('div', '', 'outcome ' + (result.ok ? 'ok' : 'bad'));
+  outcome.append(make('b', result.site), make('span', outcomeText(result)));
+  outcome.title = result.site;
+  end.classList.add('showing');
+  end.append(outcome);
 }
+const outcomeText = result => result.blocked ? (result.rule ? '被阻断' : '不允许访问') : result.ok ? result.ms + ' ms' : '没有连上';
 function travel(mine) {
   if (journey !== mine) return;
   paintJourney();
@@ -677,13 +718,18 @@ function travel(mine) {
 // 走了哪条路图上已经亮出来了，这里只说结果。
 function describeJourney() {
   const result = journey.result;
-  const outcome = result.blocked ? (result.rule ? '被阻断' : '不允许访问') : result.ok ? result.ms + ' ms ✓' : '没有连上';
-  $('journeyText').textContent = result.site + ' · ' + outcome;
-  $('journey').className = result.ok ? 'ok' : 'bad';
+  // 走到了某条线路的话结果已经在末端的框里，输入框只留清除的叉。
+  if (route().lane) showOutcome('done', '');
+  else showOutcome('bad', outcomeText(result));
+}
+function showOutcome(state, text) {
+  $('sitebox').className = state;
+  $('journeyText').textContent = $('journeyText').title = text;
+  $('journeyClose').hidden = !state || state === 'busy';
 }
 function endJourney() {
   journey = null;
-  $('journey').hidden = true;
+  showOutcome('', '');
   $('go').disabled = false;
   paintJourney();
 }
@@ -692,9 +738,7 @@ function trySite() {
   if (!site || $('go').disabled) return;
   journey = {asked: site, result: null, step: 0};
   $('go').disabled = true;
-  $('journey').hidden = false;
-  $('journey').className = '';
-  $('journeyText').textContent = '正在访问 ' + site + ' …';
+  showOutcome('busy', '');
   $('rules').scrollTop = 0;
   paintJourney();
   send('trace', {request: JSON.stringify({site, rules})});
@@ -702,7 +746,7 @@ function trySite() {
 function showJourney(data) {
   if (!journey || data.asked !== journey.asked) return;
   $('go').disabled = false;
-  if (data.message) { toast(data.message); return endJourney(); }
+  if (data.message) { endJourney(); return showOutcome('bad', data.message); }
   journey.result = data.trace;
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) journey.step = Infinity;
   travel(journey);
@@ -729,15 +773,9 @@ function renderRules() {
     const rule = ruleFor(preset.id);
     const lane = make('section', '', 'rule');
     lane.dataset.rule = preset.id;
-    lane.classList.toggle('off', !!rule.disabled);
     if (preset.suffix || preset.exact) lane.title = [...(preset.exact || []), ...(preset.suffix || [])].join('、');
     const what = make('div', '', 'what');
-    const power = make('input', '', 'switch');
-    power.type = 'checkbox';
-    power.checked = !rule.disabled;
-    power.setAttribute('aria-label', '启用 ' + preset.name);
-    power.onchange = () => { rule.disabled = !power.checked; change(); };
-    what.append(make('b', preset.name), power);
+    what.append(make('span', '访问', 'to'), make('b', preset.name));
     const path = make('div', '', 'path');
     rule.stages.forEach((stage, i) => {
       const box = make('div', '', stage.length > 1 ? 'stage group' : 'stage');
@@ -747,11 +785,10 @@ function renderRules() {
         box.classList.toggle('open', open);
         box.classList.toggle('many', stage.length > 2);
         box.title = stage.length + ' 个节点里自动用最快的';
-        const count = button(open ? '▴' : String(stage.length), unfold, 'count', (open ? '收起' : '展开') + ' ' + stage.length + ' 个节点');
+        const count = button(String(stage.length), unfold, 'count', (open ? '收起' : '展开') + ' ' + stage.length + ' 个节点');
         count.setAttribute('aria-expanded', String(open));
         box.append(count);
       }
-      if (i) box.append(make('span', '↓ 再经过', 'then'));
       for (const id of stage) {
         const chip = make('span','','chip');
         chip.draggable = true;
@@ -762,8 +799,8 @@ function renderRules() {
           e.dataTransfer.effectAllowed = 'move';
         };
         const name = labelled(id);
-        const label = make('span',name); label.title = name;
-        chip.append(label, button('×',() => {
+        const label = make('span', name, 'name'); label.title = name;
+        chip.append(make('span', i ? '再经过' : '经过', 'to'), label, button('×',() => {
           rule.stages[i] = stage.filter(x => x !== id);
           rule.stages = rule.stages.filter(s => s.length);
           change();
@@ -772,11 +809,7 @@ function renderRules() {
       }
       addTarget(box, preset.id, i);
       if (stage.length > 1) {
-        box.onclick = e => {
-          if (e.target.closest('button, .insert')) return;
-          if (chosen) put(preset.id, chosen, i);
-          else unfold();
-        };
+        box.onclick = e => { if (!e.target.closest('button, .insert')) unfold(); };
       }
       // 最多四跳；直连只能单独使用。
       if (rule.stages.length < 4 && !stage.includes(direct)) {
@@ -807,11 +840,17 @@ function renderRules() {
       }
       target.append(samples);
     } else {
-      target.append(make('span', destinations[preset.id] || preset.name));
+      // 没有测速网站的，延迟和去处写在一行。
+      const row = make('span', '', 'sample');
+      row.append(make('span', destinations[preset.id] || preset.name), reading);
+      target.append(row);
     }
-    const exit = make('span', '', 'measurement'); exit.id = 'exit-' + preset.id;
-    target.append(badge, reading, exit);
-    if (preset.samples && !rule.disabled && rule.stages.length) {
+    // 目标看到的身份排在末端框最上面。
+    const exit = make('span', '', 'identity'); exit.id = 'exit-' + preset.id;
+    target.prepend(exit);
+    target.append(badge);
+    if (preset.samples) target.append(reading);
+    if ((preset.samples || preset.id === lan && lanDirect()) && rule.stages.length) {
       target.classList.add('testable');
       target.title = '点一下重新测速';
       target.onclick = () => test(preset.id);
@@ -822,37 +861,109 @@ function renderRules() {
   updateBadges();
   drawWires();
 }
+const speedTest = node => ['测速', () => {
+  askedNodes.add(node.id);
+  send('probe', {rule:JSON.stringify({node:node.id})});
+}];
+function spinner() {
+  const busy = make('span', '', 'delay');
+  busy.innerHTML = icon('<path d="M21 12a9 9 0 1 1-6.2-8.56"/>');
+  busy.title = '测速中';
+  busy.setAttribute('role', 'img');
+  busy.setAttribute('aria-label', '测速中');
+  return busy;
+}
 function nodeItem(node) {
-  const item = button('', () => { chosen = chosen === node.id ? '' : node.id; renderNodes(); if (chosen) toast('点击一个节点框，把它放进去。'); },'node');
-  item.setAttribute('aria-pressed',String(chosen===node.id));
+  const item = make('div', '', 'node');
   item.title = node.name;
   const name = labelled(node.id);
   item.append(make('b',node.missing ? name + '（订阅已移除）' : name));
+  if (checking[node.id] && (askedNodes.has(node.id) || !delays[node.id])) item.append(spinner());
+  else if (delays[node.id]) item.append(make('span', delays[node.id] + ' ms', 'delay'));
+  // 直连和订阅里的节点只能测速，自己添加的还能删除。
+  const actions = [speedTest(node)];
+  if (node.id !== direct && !subscriptions.some(s => s.id === node.source)) {
+    actions.push(['删除', () => subscribe({id:node.id, remove:true})]);
+  }
+  withMenu(item, '管理 ' + plain(node.name), actions);
+  if (!places[node.id] && (failedNodes.has(node.id) || !checking[node.id]) && node.id !== direct) {
+    item.classList.add('dead');
+    item.title = node.name + '（连不上）';
+  }
   item.draggable = true;
   item.ondragstart = e => { e.dataTransfer.setData(nodeDrag, node.id); e.dataTransfer.effectAllowed='copy'; };
   return item;
 }
-const testing = '…', unreachable = '?';
 const common = ['HK', 'TW', 'JP', 'SG', 'US', 'KR'];
-// 记住用户展开或收起过哪些组；连不上的默认收起。
-const opened = {[unreachable]: false};
+const chevron = icon('<path d="m9 18 6-6-6-6"/>');
+function closeMenu() { $('menu')?.remove(); }
+function showMenu(event, actions) {
+  closeMenu();
+  const menu = make('div');
+  menu.id = 'menu';
+  for (const [label, action, confirm] of actions) {
+    // 带确认文字的要点两次。
+    const item = button(label, () => {
+      if (confirm && item.textContent !== confirm) item.textContent = confirm;
+      else { closeMenu(); action(); }
+    });
+    if (label !== '删除') item.classList.add('plain');
+    item.disabled = busy;
+    menu.append(item);
+  }
+  document.body.append(menu);
+  menu.style.left = Math.min(event.clientX, innerWidth - menu.offsetWidth - 8) + 'px';
+  menu.style.top = Math.min(event.clientY, innerHeight - menu.offsetHeight - 8) + 'px';
+}
+addEventListener('pointerdown', e => { if (!e.target.closest('#menu')) closeMenu(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+addEventListener('scroll', closeMenu, true);
+addEventListener('blur', closeMenu);
+// 记住用户收起过哪些组。
+const opened = {};
+// 订阅之外的节点都算自己添加的。
+const ownNodes = () => nodes.filter(n => n.id !== direct && !subscriptions.some(s => s.id === n.source));
+// 给列表里的一行挂上菜单：右键或点「⋯」。
+// 行里的小图标。行本身是按钮或分组标题，里面不能再套按钮。
+function rowIcon(picture, label, run) {
+  const item = make('span', '', 'more');
+  item.innerHTML = picture;
+  item.tabIndex = 0;
+  item.title = label;
+  item.setAttribute('role', 'button');
+  item.setAttribute('aria-label', label);
+  item.onclick = e => { e.preventDefault(); e.stopPropagation(); run(item.getBoundingClientRect()); };
+  item.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') item.onclick(e); };
+  return item;
+}
+const moreIcon = icon('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>');
+function withMenu(row, label, actions) {
+  row.oncontextmenu = e => { e.preventDefault(); showMenu(e, actions); };
+  row.insertBefore(rowIcon(moreIcon, label, at => showMenu({clientX:at.left, clientY:at.bottom}, actions)), row.querySelector('.delay'));
+}
 function renderNodes() {
   const list = $('nodes');
   list.replaceChildren();
-  const groups = new Map();
-  for (const node of nodes) {
-    if (node.id === direct) { list.append(nodeItem(node)); continue; }
-    const key = checking[node.id] ? testing : places[node.id] || unreachable;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(node);
-  }
-  const rank = key => key === unreachable ? 1000 : key === testing ? 999 : common.includes(key) ? common.indexOf(key) : 100;
-  for (const key of [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))) {
-    const group = make('details'), title = make('summary', key === testing ? '正在检测' : key === unreachable ? '连不上' : countryName(key));
-    title.append(make('span', groups.get(key).length));
+  // 直连和自己添加的节点不分组，排在订阅上面。
+  const host = nodeFor(direct);
+  if (host) list.append(nodeItem(host));
+  // 组内按地区排，连不上的放最后；重测时不挪位置。
+  const rank = n => !places[n.id] ? 1000 : common.includes(places[n.id]) ? common.indexOf(places[n.id]) : 100;
+  const order = (a, b) => rank(a) - rank(b) || (places[a.id] || '').localeCompare(places[b.id] || '') || a.name.localeCompare(b.name);
+  const groups = subscriptions.map(s => [s.id, s.name, nodes.filter(n => n.source === s.id)]);
+  list.append(...ownNodes().sort(order).map(nodeItem));
+  for (const [key, name, members] of groups) {
+    const group = make('details'), title = make('summary');
+    title.innerHTML = chevron;
+    title.append(make('span', name, 'name'));
+    withMenu(title, '管理 ' + name, [
+      ['更新', () => subscribe({id:key})],
+      ['重命名', () => openDialog({id:key, name})],
+      ['删除', () => subscribe({id:key, remove:true}), '确认删除'],
+    ]);
     group.open = opened[key] !== false;
     group.ontoggle = () => { opened[key] = group.open; };
-    group.append(title, ...groups.get(key).map(nodeItem));
+    group.append(title, ...members.sort(order).map(nodeItem));
     list.append(group);
   }
 }
@@ -862,16 +973,15 @@ const gigabytes = bytes => (bytes / 1e9).toFixed(1);
 const remaining = seconds => seconds ? '还要约 ' + Math.max(1, Math.round(seconds / 60)) + ' 分钟' : '';
 const leaveSetup = () => { document.body.classList.remove('setup'); $('setup').hidden = true; showPage('net'); };
 function setupView(s) {
-  const local = ['已有安装文件？从本地选择', () => send('pickImage')];
   switch (s.step) {
     case 'space': return {title:'硬盘空间不够', text:'需要 ' + Math.ceil(s.need / 1e9) + ' GB，现在只剩 ' + Math.floor(s.free / 1e9) + ' GB。清理一些后再试。', go:['再检查一次', () => setupOp('state')], other:['打开存储空间', () => setupOp('storage')]};
-    case 'downloading': return {title:'正在下载 macOS', text:'可以先去忙别的。', progress: s.total ? s.received / s.total : -1, detail: s.total ? [gigabytes(s.received) + ' / ' + gigabytes(s.total) + ' GB', remaining(s.seconds)].filter(Boolean).join(' · ') : '正在连接苹果服务器', other:['取消', () => $('stopSetup').showModal()]};
+    case 'downloading': return {title:'正在下载 macOS', text:'系统弹出的权限问题请现在点“允许”，之后可以去忙别的。', progress: s.total ? s.received / s.total : -1, detail: s.total ? [gigabytes(s.received) + ' / ' + gigabytes(s.total) + ' GB', remaining(s.seconds)].filter(Boolean).join(' · ') : '正在连接苹果服务器', other:['取消', () => $('stopSetup').showModal()]};
     case 'installing': return {title:'正在安装', text:'别关这个窗口。', progress: s.percent ? s.percent / 100 : -1, detail: remaining(s.seconds)};
     case 'done': return {title:'子电脑准备好了', text:'打开后它会自己完成设置，大约两分钟。', go:['打开子电脑', () => send('close')], other:['先设置网络', leaveSetup]};
     case 'failed': return s.failed === 'downloading'
-      ? {title:'下载中断了', text:'检查一下网络。已下载的部分会保留。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]}
-      : {title:'安装没成功', text:s.local ? '换一个安装文件试试。' : '重试会重新下载。', go:['重试', () => s.local ? send('pickImage') : setupOp('create')], other:['复制错误信息', () => setupOp('copy')]};
-    default: return {title:'先建一台子电脑', text:'一台独立的 Mac，上网只走你选的线路。\n全程自动，大约 30 分钟。', go:['开始创建', () => setupOp('create')], other:local};
+      ? {title:'下载中断了', text:'检查网络，以及是否允许 AVM 访问「下载」文件夹。已下载的部分会保留。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]}
+      : {title:'安装没成功', text:'已下载的安装文件在「下载」里，重试会接着用。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]};
+    default: return {title:'先建一台子电脑', text:'一台独立的 Mac，上网只走你选的线路。\n全程自动，大约 30 分钟。', go:['开始创建', () => setupOp('create')]};
   }
 }
 function showSetup(s) {
@@ -897,14 +1007,18 @@ function showSetup(s) {
   const order = ['downloading', 'installing', 'done'], current = order.indexOf(s.step === 'failed' ? s.failed : s.step);
   $('steps').hidden = current < 0;
   for (const [i, item] of [...$('steps').children].entries()) {
-    item.hidden = s.local && item.dataset.step === 'downloading';
     item.className = i < current || s.step === 'done' ? 'past' : i > current ? '' : s.step === 'failed' ? 'broken' : 'now';
   }
 }
 $('keepGoing').onclick = () => $('stopSetup').close();
 $('reallyStop').onclick = () => { $('stopSetup').close(); setupOp('cancel'); };
 $('go').onclick = trySite;
-$('site').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) trySite(); };
+$('site').onkeydown = e => {
+  if (e.key === 'Enter' && !e.isComposing) trySite();
+  if (e.key === 'Escape') endJourney();
+};
+// 改了网址，上一次的结果就不作数了。
+$('site').oninput = () => { if ($('sitebox').className) endJourney(); };
 $('journeyClose').onclick = endJourney;
 window.avmPlanUpdate = data => {
   if (data.action === 33) return showSetup(data.setup);
@@ -916,18 +1030,34 @@ window.avmPlanUpdate = data => {
     return;
   }
   if (data.action === 32) {
-    places = data.exits || {};
-    checking = data.pending || {};
-    renderNodes(); renderRules();
+    const seen = data.exits || {}, pending = data.pending || {};
+    for (const id of Object.keys(checking)) {
+      if (pending[id]) continue;
+      seen[id] ? failedNodes.delete(id) : failedNodes.add(id);
+      askedNodes.delete(id);
+    }
+    // 分流图只用到出口地区，没变就不重画。
+    const moved = JSON.stringify(seen) !== JSON.stringify(places);
+    places = seen;
+    delays = data.delays || {};
+    checking = pending;
+    renderNodes();
+    if (moved) renderRules();
     return;
   }
   if (data.action === 27) {
-    if (data.probe === measuring) {
-      latency[data.probe] = data.ms; sites[data.probe] = data.sites; tested[data.probe] = measuringRoute;
-      exits[data.probe] = data.ip ? (data.loc ? flag(data.loc) + ' ' : '') + data.ip : '';
-      if (data.message) toast(data.message);
-      measureNext();
+    const id = data.probe, route = running.get(id);
+    if (route === undefined) return;
+    running.delete(id);
+    asked.delete(id);
+    // 网关正在换线路时什么也量不到，留着上一次的结果。
+    if (data.ms || data.ip || data.sites) {
+      latency[id] = data.ms; sites[id] = data.sites; tested[id] = route;
+      exits[id] = data.ip ? (data.loc ? flag(data.loc) + ' ' : '') + data.ip : '';
     }
+    if (data.message) toast(data.message);
+    if (again.delete(id)) start(id);
+    updateBadges();
     return;
   }
   if (data.state !== gatewayState) {
@@ -939,32 +1069,36 @@ window.avmPlanUpdate = data => {
     loading(false);
     $('status').textContent = data.message;
     $('welcomeStatus').textContent = data.message;
-    if (data.message.startsWith('新增') || data.message.startsWith('已删除')) {
-      $('link').value = '';
-      dirty = true;
-      $('save').disabled = false;
+    const done = ['新增', '已删除', '已改名'].some(word => data.message.startsWith(word));
+    if (done) $('dialog').close();
+    // 添加失败的原因留在弹窗里；其余结果用提示说。
+    if (!$('dialog').open && $('welcome').hidden) toast(data.message || '没有变化');
+    if (done) {
+      $('link').value = $('alias').value = '';
     }
   }
   if (data.subscriptions) {
     subscriptions = data.subscriptions;
-    renderSubscriptions();
+    renderNodes();
   }
   selected = data.selected || {};
   applied = !!data.applied;
   if (data.action === 26) { updateBadges(); return; }
   nodes = data.nodes || [];
   places = data.exits || {};
+  delays = data.delays || {};
   checking = data.pending || {};
   presets = data.presets || [];
-  // 导入节点时保留页面上还没应用的线路。
-  if (data.action !== 28) rules = data.rules || {};
+  // 节点列表的改动直接生效；图上还没应用的线路保留着。
+  if (data.action !== 28 || !dirty) rules = data.rules || {};
+  else dropMissing();
+  // 页面没有开关，命令行停用的规则显示为没有节点。
+  for (const [id, rule] of Object.entries(rules)) if (rule.disabled) rules[id] = {stages:[]};
   if (data.action === 25) {
     dirty = !data.message.startsWith('线路已保存');
     $('save').disabled = !dirty;
   }
   if (data.stale) { dirty = true; $('save').disabled = false; }
-  discardPending = false;
-  $('close').textContent = '完成';
   // 订阅操作的结果显示在订阅窗口里。
   if (data.message && data.action !== 28) toast(data.message);
   renderNodes(); renderRules();
@@ -976,35 +1110,42 @@ window.avmPlanUpdate = data => {
   $('save').hidden = first;
   if (data.action === 23) measure();
 };
-let subscriptions = [], busy = false;
-function renderSubscriptions() {
-  const list = $('subscriptions');
-  list.replaceChildren();
-  for (const item of subscriptions) {
-    const row = make('div', '', 'subscription');
-    const update = button('更新', () => subscribe({id:item.id}), '', '更新 ' + item.name);
-    // 删除要点两次。
-    const remove = button('删除', () => {
-      if (remove.textContent === '删除') remove.textContent = '确认删除';
-      else subscribe({id:item.id, remove:true});
-    }, 'tiny', '删除 ' + item.name);
-    update.disabled = remove.disabled = busy;
-    row.append(make('b', item.name), make('span', item.count + ' 个节点'), update, remove);
-    list.append(row);
+// 删掉的节点从页面上的线路里拿掉。某一跳空了就整条清空（阻断），不能只跳过这一跳。
+function dropMissing() {
+  const known = new Set(nodes.map(n => n.id));
+  for (const rule of Object.values(rules)) {
+    if (!rule.stages?.some(hop => hop.some(id => !known.has(id)))) continue;
+    const kept = rule.stages.map(hop => hop.filter(id => known.has(id)));
+    rule.stages = kept.every(hop => hop.length) ? kept : [];
   }
-  if (!subscriptions.length) list.append(make('div', '还没有订阅', 'empty'));
 }
+let subscriptions = [], busy = false;
 function loading(on) {
   busy = on;
   $('subscribe').disabled = $('start').disabled = on;
-  renderSubscriptions();
 }
 function subscribe(request) {
   loading(true);
-  $('status').textContent = $('welcomeStatus').textContent = request.remove ? '正在删除…' : '正在加载订阅…';
+  const doing = request.remove ? '正在删除…' : request.rename ? '正在保存…' : '正在加载订阅…';
+  $('status').textContent = $('welcomeStatus').textContent = doing;
+  if (!$('dialog').open && $('welcome').hidden) toast(doing);
   send('subscribe', {request:JSON.stringify({...request, rules})});
 }
+// 同一个弹窗：添加链接，或给订阅改名。
+let renaming = '';
+function openDialog(subscription) {
+  renaming = subscription?.id || '';
+  $('dialogTitle').textContent = renaming ? '重命名订阅' : '添加订阅或节点';
+  $('subscribe').textContent = renaming ? '保存' : '添加';
+  $('link').hidden = !!renaming;
+  $('alias').hidden = !renaming;
+  $('link').value = $('status').textContent = '';
+  $('alias').value = subscription?.name || '';
+  $('dialog').showModal();
+  $(renaming ? 'alias' : 'link').focus();
+}
 function addLink() {
+  if (renaming) return subscribe({id:renaming, rename:true, name:$('alias').value.trim()});
   const link = $('link').value.trim();
   if (!link) return $('link').focus();
   subscribe({link});
@@ -1014,23 +1155,14 @@ new ResizeObserver(drawWires).observe($('canvas'));
 // 等拖动真正开始再改样式，否则 WebKit 会取消这次拖动。
 addEventListener('dragstart', () => setTimeout(() => document.body.classList.add('dragging')));
 addEventListener('dragend', () => document.body.classList.remove('dragging'));
-$('manage').onclick = () => { $('link').value = ''; $('status').textContent = ''; renderSubscriptions(); $('dialog').showModal(); };
+$('manage').onclick = () => openDialog();
 $('done').onclick = () => $('dialog').close();
 $('subscribe').onclick = addLink;
-$('link').onkeydown = e => { if (e.key === 'Enter' && !busy) addLink(); };
+$('link').onkeydown = $('alias').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && !busy) addLink(); };
 $('save').onclick = () => {
   $('save').disabled = true;
   toast('正在校验线路…');
   send('save',{rules:JSON.stringify(rules)});
-};
-$('close').onclick = () => {
-  if (dirty && !discardPending) {
-    discardPending = true;
-    toast('线路尚未保存。再次点击「放弃修改」即可关闭。');
-    $('close').textContent = '放弃修改';
-    return;
-  }
-  send('close');
 };
 const pages = [
   ['net', '网络设置', icon('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>')],
@@ -1099,7 +1231,11 @@ function showSettings(value) {
     $(id).value = now;
   }
   $('diskText').textContent = value.disk;
+  $('dataDir').textContent = value.dataDir;
+  $('imageDir').textContent = value.imageDir;
 }
+$('revealData').onclick = () => sendSetting({op:'reveal', name:'data'});
+$('revealImages').onclick = () => sendSetting({op:'reveal', name:'images'});
 const needsRestart = () => { $('restartNote').hidden = false; };
 const resize = () => { needsRestart(); sendSetting({op:'resources', cpus:+$('cpus').value, memory:+$('memory').value}); };
 for (const id of ['cpus', 'memory']) {

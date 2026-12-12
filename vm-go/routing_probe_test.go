@@ -49,15 +49,15 @@ func TestProbeRunsOnlyWhileTheSavedConfigurationIsApplied(t *testing.T) {
 	}
 }
 
-func TestParseReading(t *testing.T) {
-	for output, want := range map[string]reading{
-		"fl=1\nip=203.0.113.7\nloc=BE\n\n0.812": {MS: 812, IP: "203.0.113.7", Loc: "BE"},
-		"198.51.100.4\n\n0.05":                  {MS: 50, IP: "198.51.100.4"},
-		"<html>\nloc=<b>\n0.2":                  {MS: 200},
-		"garbage":                               {MS: -1},
+func TestParseAddress(t *testing.T) {
+	for body, want := range map[string]exitAddress{
+		"fl=1\nip=203.0.113.7\nloc=BE\n": {IP: "203.0.113.7", Loc: "BE"},
+		"198.51.100.4\n":                 {IP: "198.51.100.4"},
+		"<html>\nloc=<b>":                {},
+		"garbage":                        {},
 	} {
-		if got := parseReading(output); !reflect.DeepEqual(got, want) {
-			t.Errorf("%q: got %+v, want %+v", output, got, want)
+		if got := parseAddress(body); got != want {
+			t.Errorf("%q: got %+v, want %+v", body, got, want)
 		}
 	}
 }
@@ -70,6 +70,13 @@ func TestParseSamplesMarksMissingAndRefusedSites(t *testing.T) {
 	}
 }
 
+func TestSampleDelayIsTheSecondVisit(t *testing.T) {
+	// Both visits of each sample report; the later one is kept.
+	if times := parseSamples("0 200 0.500\n0 200 0.030\n", 1); times[0] != 30 {
+		t.Error(times)
+	}
+}
+
 func TestTryRunsTheUnappliedLayoutAndLeavesNothingBehind(t *testing.T) {
 	root := t.TempDir()
 	gateway := filepath.Join(root, "gateway")
@@ -79,8 +86,8 @@ func TestTryRunsTheUnappliedLayoutAndLeavesNothingBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &routingWindow{gateway: gateway, config: filepath.Join(root, "singbox.json")}
-	got, err := w.try("claude", map[string]plan.Rule{"claude": {Stages: [][]string{{plan.Direct}}}})
-	want := reading{MS: 500, IP: "203.0.113.7", Loc: "BE", Sites: []int{250, -1, 100}}
+	got, err := w.probeDraft("claude", map[string]plan.Rule{"claude": {Stages: [][]string{{plan.Direct}}}})
+	want := reading{exitAddress: exitAddress{IP: "203.0.113.7", Loc: "BE"}, Sites: []int{250, -1, 100}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -91,4 +98,64 @@ func TestTryRunsTheUnappliedLayoutAndLeavesNothingBehind(t *testing.T) {
 	if _, err := os.Stat(w.config); !os.IsNotExist(err) || len(left) != 0 {
 		t.Fatal("trying a layout saved it or left a file behind", left)
 	}
+}
+
+func TestDirectRoutesAskADomesticService(t *testing.T) {
+	direct := plan.Rule{Stages: [][]string{{plan.Direct}}}
+	node := plan.Rule{Stages: [][]string{{"a"}}}
+	off := plan.Rule{Disabled: true, Stages: [][]string{{plan.Direct}}}
+	for _, x := range []struct {
+		own, cn  plan.Rule
+		domestic bool
+	}{{direct, direct, true}, {node, direct, false}, {direct, node, false}, {direct, off, false}} {
+		got, _ := exitTarget("other", map[string]plan.Rule{"other": x.own, "cn": x.cn})
+		if (got == domesticLookup) != x.domestic {
+			t.Errorf("%+v: asks %s", x, got)
+		}
+	}
+	for body, want := range map[string]exitAddress{
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["中国","北京","北京","","电信"]}}`: {IP: "203.0.113.7", Loc: "CN"},
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["中国","香港","","",""]}}`:     {IP: "203.0.113.7", Loc: "HK"},
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["比利时","","","",""]}}`:      {IP: "203.0.113.7", Loc: "BE"},
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["局域网","","","",""]}}`:      {IP: "203.0.113.7"},
+	} {
+		if got := parseAddress(body); got != want {
+			t.Errorf("%s: got %+v", body, got)
+		}
+	}
+}
+
+// Set AVM_TEST_GATEWAY to the gateway binary to check, from this machine's own
+// line, that the gateway counts the domestic lookup as domestic.
+func TestDomesticLookupFollowsTheDomesticRule(t *testing.T) {
+	gateway := os.Getenv("AVM_TEST_GATEWAY")
+	if gateway == "" {
+		t.Skip("set AVM_TEST_GATEWAY")
+	}
+	off := plan.Rule{Disabled: true}
+	layout := plan.Plan{Rules: map[string]plan.Rule{"claude": off, "cn": {Stages: [][]string{{plan.Direct}}}, "lan": off, "other": off}}
+	data, err := layout.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &routingWindow{gateway: gateway, config: filepath.Join(t.TempDir(), "singbox.json")}
+	results, err := w.fetchThrough(data, []string{domesticLookup, "https://www.cloudflare.com/cdn-cgi/trace"})
+	if err != nil || results[0].Code != 200 || results[1].Code != 0 {
+		t.Fatalf("%+v %v", results, err)
+	}
+	t.Logf("%+v", parseAddress(results[0].Body))
+}
+
+// The direct node is asked about through the real gateway, from this line.
+func TestDirectNodeIsAskedDomestically(t *testing.T) {
+	gateway := os.Getenv("AVM_TEST_GATEWAY")
+	if gateway == "" {
+		t.Skip("set AVM_TEST_GATEWAY")
+	}
+	w := &routingWindow{gateway: gateway, config: filepath.Join(t.TempDir(), "singbox.json")}
+	country, ms := w.measureNode(plan.Node{ID: plan.Direct})
+	if country == "" {
+		t.Fatal("no country")
+	}
+	t.Log(country, ms)
 }

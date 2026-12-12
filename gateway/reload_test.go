@@ -66,6 +66,15 @@ func TestReloadSwitchesResetsAndKeepsOldOnFailure(t *testing.T) {
 		t.Fatalf("echo = %q, %v", pong, err)
 	}
 
+	// Saving a file that leaves the ways out alone must not cut connections.
+	r.apply()
+	if _, err := c.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(c, pong); err != nil || string(pong) != "ping" {
+		t.Fatalf("an unchanged configuration reset the connection: %q, %v", pong, err)
+	}
+
 	// A broken candidate: the second chain is down. The probe must fail and the
 	// first chain must stay in charge.
 	second.listener.Close()

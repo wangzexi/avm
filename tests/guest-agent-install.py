@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(dir="logs") as scratch:
     fixture = Path(scratch).resolve()
     home = fixture / "Guest User"
     shutil.copy("scripts/install-guest-agent.sh", fixture)
-    source_agent = fixture / "avm-guest"
+    source_agent = fixture / "avm-agent"
     source_agent.write_bytes(b"first agent")
     launchctl = fixture / "launchctl"
     launchctl.write_text("""#!/bin/bash
@@ -38,7 +38,7 @@ esac
     env = dict(os.environ, HOME=str(home), PATH=f"{fixture}:{os.environ['PATH']}")
     command = ["bash", fixture / "install-guest-agent.sh"]
     subprocess.run(command, env=env, check=True, capture_output=True)
-    agent = home / "Library/Application Support/avm/avm-guest"
+    agent = home / "Library/Application Support/avm/avm-agent"
     plist = home / "Library/LaunchAgents/local.avm.guest.plist"
     previous = plist.read_bytes()
     assert plistlib.loads(previous)["ProgramArguments"] == [str(agent)]

@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -29,7 +31,6 @@ import (
 )
 
 const (
-	imageName   = "macOS.ipsw"
 	newDiskGiB  = 64
 	imageBytes  = 20_000_000_000
 	spareBytes  = 20_000_000_000
@@ -41,13 +42,11 @@ type setupState struct {
 	// Step is welcome, space, downloading, installing, done or failed.
 	Step string `json:"step"`
 	// Failed is the step that did not finish.
-	Failed string `json:"failed,omitempty"`
-	// Local means an installer file was chosen, so nothing is downloaded.
-	Local    bool  `json:"local"`
-	Need     int64 `json:"need,omitempty"`
-	Free     int64 `json:"free,omitempty"`
-	Received int64 `json:"received,omitempty"`
-	Total    int64 `json:"total,omitempty"`
+	Failed   string `json:"failed,omitempty"`
+	Need     int64  `json:"need,omitempty"`
+	Free     int64  `json:"free,omitempty"`
+	Received int64  `json:"received,omitempty"`
+	Total    int64  `json:"total,omitempty"`
 	// Percent is how far the installation is.
 	Percent int `json:"percent,omitempty"`
 	// Seconds is roughly how long the current step still takes.
@@ -70,21 +69,41 @@ func (w *routingWindow) show(state setupState) {
 	send(map[string]any{"action": C.avmActionSetup, "setup": state})
 }
 
-// idle is the page before anything has been started.
-func idle(root string, local bool) setupState {
-	need := int64(newDiskGiB*gib + spareBytes)
-	if !local {
-		if _, err := os.Stat(filepath.Join(root, imageName)); err != nil {
-			need += imageBytes
-		}
+// Installers keep Apple's file name in the user's Downloads folder, where they
+// can be seen, deleted, and used again for the next guest.
+const installers = "UniversalMac_*_Restore.ipsw"
+
+func installerPath(home, address string) (string, error) {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return "", err
 	}
+	name := path.Base(parsed.Path)
+	if ok, _ := filepath.Match(installers, name); !ok {
+		return "", fmt.Errorf("苹果给的安装文件名不认识: %q", name)
+	}
+	return filepath.Join(home, "Downloads", name), nil
+}
+
+// shortOfSpace is the page for a disk with less than need bytes free at root.
+func shortOfSpace(root string, need int64) (setupState, bool) {
 	var volume syscall.Statfs_t
 	if err := syscall.Statfs(root, &volume); err == nil {
 		if free := int64(volume.Bavail) * int64(volume.Bsize); free < need {
-			return setupState{Step: "space", Need: need, Free: free, Local: local}
+			return setupState{Step: "space", Need: need, Free: free}, true
 		}
 	}
-	return setupState{Step: "welcome", Local: local}
+	return setupState{}, false
+}
+
+// idle is the page before anything has been started. It does not look for an
+// installer: opening Downloads makes macOS ask the user, who has not asked for
+// anything yet.
+func idle(root string) setupState {
+	if state, short := shortOfSpace(root, newDiskGiB*gib+spareBytes); short {
+		return state
+	}
+	return setupState{Step: "welcome"}
 }
 
 func (w *routingWindow) setupAction(input string) error {
@@ -101,15 +120,18 @@ func (w *routingWindow) setupAction(input string) error {
 	switch request.Op {
 	case "state":
 		if !running && state.Step != "done" {
-			state = idle(w.root, false)
+			state = idle(w.root)
 		}
 		w.show(state)
 	case "create":
-		w.create("")
+		w.create()
 	case "cancel":
 		w.stopCreating()
-		_ = os.Remove(filepath.Join(w.root, imageName+".partial"))
-		w.show(idle(w.root, false))
+		unfinished, _ := filepath.Glob(filepath.Join(w.home, "Downloads", installers+".partial"))
+		for _, name := range unfinished {
+			_ = os.Remove(name)
+		}
+		w.show(idle(w.root))
 	case "copy":
 		return copyText(problem)
 	case "storage":
@@ -118,9 +140,9 @@ func (w *routingWindow) setupAction(input string) error {
 	return nil
 }
 
-// create downloads macOS unless image names an installer, then installs it.
-func (w *routingWindow) create(image string) {
-	if check := idle(w.root, image != ""); check.Step != "welcome" {
+// create downloads macOS if need be, then installs it.
+func (w *routingWindow) create() {
+	if check := idle(w.root); check.Step != "welcome" {
 		w.show(check)
 		return
 	}
@@ -133,9 +155,11 @@ func (w *routingWindow) create(image string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	c.running.Add(1)
+	// Downloading takes long enough for the user to walk away.
+	go askPermissions(w.root)
 	go func() {
 		defer c.running.Done()
-		step, err := w.build(ctx, image)
+		step, err := w.build(ctx)
 		stopped := ctx.Err() != nil
 		cancel()
 		c.mu.Lock()
@@ -144,16 +168,24 @@ func (w *routingWindow) create(image string) {
 			c.problem = err.Error()
 		}
 		c.mu.Unlock()
+		var space noSpace
 		switch {
 		case stopped:
+		case errors.As(err, &space):
+			w.show(space.state)
 		case err != nil:
 			fmt.Fprintln(os.Stderr, "avm-network: creating the guest:", err)
-			w.show(setupState{Step: "failed", Failed: step, Local: image != ""})
+			w.show(setupState{Step: "failed", Failed: step})
 		default:
-			w.show(setupState{Step: "done", Local: image != ""})
+			w.show(setupState{Step: "done"})
 		}
 	}()
 }
+
+// noSpace is what build returns when the installer would not fit.
+type noSpace struct{ state setupState }
+
+func (noSpace) Error() string { return "硬盘空间不够" }
 
 // stopCreating ends an attempt and waits for the installer to have exited.
 func (w *routingWindow) stopCreating() {
@@ -167,51 +199,56 @@ func (w *routingWindow) stopCreating() {
 }
 
 // build returns the step it was in, for the page to say what failed.
-func (w *routingWindow) build(ctx context.Context, image string) (string, error) {
-	downloaded := image == ""
-	if downloaded {
-		image = filepath.Join(w.root, imageName)
-		if _, err := os.Stat(image); err != nil {
-			w.show(setupState{Step: "downloading"})
-			url, err := vz.GetLatestSupportedMacOSRestoreImageURL()
-			if err != nil {
-				return "downloading", err
-			}
-			began, had := time.Now(), int64(-1)
-			err = download(ctx, http.DefaultClient, url, image+".partial", func(received, total int64) {
-				if had < 0 {
-					had = received
-				}
-				state := setupState{Step: "downloading", Received: received, Total: total}
-				if spent := time.Since(began).Seconds(); spent > 5 && received > had {
-					state.Seconds = int(float64(total-received) * spent / float64(received-had))
-				}
-				w.show(state)
-			})
-			if err == nil {
-				err = os.Rename(image+".partial", image)
-			}
-			if err != nil {
-				return "downloading", err
-			}
-		}
+func (w *routingWindow) build(ctx context.Context) (string, error) {
+	w.show(setupState{Step: "downloading"})
+	address, err := vz.GetLatestSupportedMacOSRestoreImageURL()
+	if err != nil {
+		return "downloading", err
 	}
-	w.show(setupState{Step: "installing", Local: !downloaded})
-	if err := w.install(ctx, image, !downloaded); err != nil {
-		// A damaged download would fail every time.
+	image, err := installerPath(w.home, address)
+	if err != nil {
+		return "downloading", err
+	}
+	downloaded := false
+	if _, err := os.Stat(image); err != nil {
+		if state, short := shortOfSpace(w.root, newDiskGiB*gib+spareBytes+imageBytes); short {
+			return "downloading", noSpace{state}
+		}
+		began, had := time.Now(), int64(-1)
+		err = download(ctx, http.DefaultClient, address, image+".partial", func(received, total int64) {
+			if had < 0 {
+				had = received
+			}
+			state := setupState{Step: "downloading", Received: received, Total: total}
+			if spent := time.Since(began).Seconds(); spent > 5 && received > had {
+				state.Seconds = int(float64(total-received) * spent / float64(received-had))
+			}
+			w.show(state)
+		})
+		if err == nil {
+			err = os.Rename(image+".partial", image)
+		}
+		if err != nil {
+			return "downloading", err
+		}
+		downloaded = true
+	}
+	w.show(setupState{Step: "installing"})
+	if err := w.install(ctx, image); err != nil {
+		// A download that arrived damaged would fail every time. One that was
+		// there before is the user's to delete.
 		if downloaded && ctx.Err() == nil {
 			_ = os.Remove(image)
 		}
 		return "installing", err
 	}
-	// The installer stays, so making the guest again does not download it again.
 	return "", nil
 }
 
 var installProgress = regexp.MustCompile(`installation (\d+)%`)
 
 // install runs the VM program, the only one allowed to use virtualization.
-func (w *routingWindow) install(ctx context.Context, image string, local bool) error {
+func (w *routingWindow) install(ctx context.Context, image string) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -236,7 +273,7 @@ func (w *routingWindow) install(ctx context.Context, image string, local bool) e
 			continue
 		}
 		percent, _ := strconv.Atoi(match[1])
-		state := setupState{Step: "installing", Local: local, Percent: percent}
+		state := setupState{Step: "installing", Percent: percent}
 		if percent > 5 {
 			state.Seconds = int(time.Since(began).Seconds()) * (100 - percent) / percent
 		}

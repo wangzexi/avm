@@ -2,7 +2,7 @@
 set -eu
 cd "${0:A:h}/.."
 source scripts/dev-build-env.sh
-bundle="${1:-$HOME/Library/Application Support/avm-dev/AVM-Dev.app}"
+bundle="${1:-$HOME/.avm-dev/AVM-Dev.app}"
 mode="${2:-debug}"
 variant="${3:-development}"
 case "$mode" in
@@ -24,9 +24,10 @@ if [[ -n ${AVM_BUILD_STATE:-} ]]; then
   swift_flags=(--cache-path "$AVM_BUILD_STATE/swift-cache" --config-path "$AVM_BUILD_STATE/swift-config" --security-path "$AVM_BUILD_STATE/swift-security")
 fi
 mkdir -p "$bundle/Contents/MacOS" "$resources"
+install -m 644 app/AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
 install -m 644 docs/ai-configuration.md "$bundle/Contents/Resources/AI-CONFIGURATION.md"
-(cd app && swift build "${swift_flags[@]}" -c "$mode" --product avm-guest)
-guest_bin="$(cd app && swift build "${swift_flags[@]}" -c "$mode" --show-bin-path)/avm-guest"
+(cd app && swift build "${swift_flags[@]}" -c "$mode" --product avm-agent)
+guest_bin="$(cd app && swift build "${swift_flags[@]}" -c "$mode" --show-bin-path)/avm-agent"
 install -m 755 "$guest_bin" scripts/install-guest-agent.sh 'scripts/Install Guest Agent.command' "$resources/"
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -38,6 +39,9 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleShortVersionString</key><string>0.0.0</string>
 <key>NSMicrophoneUsageDescription</key><string>Allow AVM to send your Mac microphone input to this virtual machine when enabled.</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<!-- The launcher only supervises; the programs with windows show themselves in the Dock. -->
+<key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" -c "Set :CFBundleVersion $version" -c "Set :CFBundleShortVersionString $version" "$bundle/Contents/Info.plist"

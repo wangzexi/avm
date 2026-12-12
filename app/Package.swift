@@ -4,5 +4,5 @@ import PackageDescription
 let package = Package(
     name: "avm",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "avm-guest")]
+    targets: [.executableTarget(name: "avm-agent")]
 )

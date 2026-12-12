@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Exercise the packaged AI CLI against a real local gateway and a fake guest."""
-import base64
 import hashlib
 import json
 import os
@@ -46,14 +45,14 @@ with tempfile.TemporaryDirectory(prefix="ai-cli-test-", dir=root) as temp:
             with peer:
                 try:
                     with peer.makefile("rb") as stream:
-                        args = json.loads(stream.readline(65536))
+                        args = json.loads(stream.readline(65536))["argv"]
                         status, output = 0, b""
                         if args[0] == "/usr/bin/curl":
                             if mock["online"]:
                                 output = b"ip=192.0.2.1\nloc=BE\n"
                             else:
                                 status = 28
-                        peer.sendall(json.dumps({"status": status, "output": base64.b64encode(output).decode()}).encode())
+                        peer.sendall(b"o" + len(output).to_bytes(4, "big") + output + b"x" + (4).to_bytes(4, "big") + status.to_bytes(4, "big"))
                 except (OSError, ValueError, IndexError):
                     pass
 

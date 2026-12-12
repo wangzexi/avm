@@ -31,9 +31,12 @@ printf '[{"code":200,"seconds":0.1,"body":"ip=192.0.2.1\\nloc=JP\\n"}]'
 	w := &routingWindow{root: root, gateway: gateway, config: filepath.Join(root, "singbox.json"),
 		body:  plan.Plan{Nodes: []plan.Node{node("up", 1111), node("down", 2222)}},
 		exits: map[string]string{"down": "US"}}
-	w.detect(true)
+	w.measureNodes(true)
 	if w.exits["up"] != "JP" {
 		t.Errorf("reachable node: %q", w.exits["up"])
+	}
+	if w.delays["up"] != 100 || len(w.delays) != 1 {
+		t.Errorf("delays %v", w.delays)
 	}
 	if country, ok := w.exits["down"]; ok {
 		t.Errorf("a node that does not answer is shown in %q", country)
@@ -43,5 +46,10 @@ printf '[{"code":200,"seconds":0.1,"body":"ip=192.0.2.1\\nloc=JP\\n"}]'
 	}
 	if left, _ := filepath.Glob(filepath.Join(root, "trial-*")); len(left) != 0 {
 		t.Errorf("node credentials left behind: %v", left)
+	}
+	delete(w.exits, "up")
+	w.measureNodes(false, "down")
+	if _, ok := w.exits["up"]; ok {
+		t.Error("asking about one node tried another")
 	}
 }

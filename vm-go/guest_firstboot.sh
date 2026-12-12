@@ -15,12 +15,16 @@ id "$user" >/dev/null 2>&1 ||
 dsmemberutil flushcache
 dscacheutil -flushcache
 home="/Users/$user"
+# Otherwise the shell prompt and other devices show "Apple-Virtual-Machine-1".
+for name in ComputerName LocalHostName HostName; do
+	scutil --set "$name" avm
+done
 createhomedir -c -u "$user"
 mkdir -p "$home/Library/Application Support/avm" "$home/Library/LaunchAgents" "$home/Library/Preferences"
 
 # The Guest Agent, started at every login.
-agent="$home/Library/Application Support/avm/avm-guest"
-install -m 700 "$support/avm-guest" "$agent" || exit 1
+agent="$home/Library/Application Support/avm/avm-agent"
+install -m 700 "$support/avm-agent" "$agent" || exit 1
 cat >"$home/Library/LaunchAgents/local.avm.guest.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

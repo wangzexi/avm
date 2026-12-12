@@ -102,7 +102,7 @@ func writeGrants(volume, user string) error {
 		}
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-	agent := "/Users/" + user + "/Library/Application Support/avm/avm-guest"
+	agent := "/Users/" + user + "/Library/Application Support/avm/avm-agent"
 	// client_type 1 is a path, 0 a bundle identifier; auth_value 2 is allowed.
 	var rows []string
 	for _, service := range grantedServices {

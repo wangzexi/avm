@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -44,14 +43,11 @@ func shutdownGuest(vm *vz.VirtualMachine) error {
 	}
 	// A logged-in macOS guest can shut down through its existing agent if
 	// the Virtualization.framework power request did not reach the desktop.
-	if devices := vm.SocketDevices(); len(devices) == 1 && !stopped() {
-		if guest, err := devices[0].Connect(4050); err == nil {
-			_ = guest.SetWriteDeadline(time.Now().Add(2 * time.Second))
-			_ = json.NewEncoder(guest).Encode([]string{
-				"/usr/bin/osascript", "-e", `tell application "System Events" to shut down`,
-			})
-			defer guest.Close()
-		}
+	if !stopped() {
+		// The session stays open while the command runs: closing it would end it.
+		go func() {
+			_, _, _ = guestRun(vm, []string{"/usr/bin/osascript", "-e", `tell application "System Events" to shut down`}, 12*time.Second)
+		}()
 	}
 	if !wait(12 * time.Second) {
 		return fmt.Errorf("guest did not shut down (state %s)", vm.State())

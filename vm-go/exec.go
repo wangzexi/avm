@@ -3,16 +3,14 @@
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
-	"time"
 
 	vz "github.com/Code-Hex/vz/v4"
+
+	"local.avm/vm/internal/guest"
 )
 
 func listenExec(path string, vm *vz.VirtualMachine) (*net.UnixListener, error) {
@@ -43,11 +41,8 @@ func listenExec(path string, vm *vz.VirtualMachine) (*net.UnixListener, error) {
 			}
 			go func() {
 				defer conn.Close()
-				if err := bridgeExec(conn, vm); err != nil {
-					_ = json.NewEncoder(conn).Encode(struct {
-						Status int    `json:"status"`
-						Output []byte `json:"output"`
-					}{125, []byte(fmt.Sprintf("avm exec: %v\n", err))})
+				if err := guest.Serve(conn, func() (net.Conn, error) { return dialGuest(vm) }); err != nil {
+					fmt.Fprintln(os.Stderr, "avm-vm-go: exec:", err)
 				}
 			}()
 		}
@@ -55,30 +50,15 @@ func listenExec(path string, vm *vz.VirtualMachine) (*net.UnixListener, error) {
 	return listener, nil
 }
 
-func bridgeExec(client *net.UnixConn, vm *vz.VirtualMachine) error {
-	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
-	frame, err := bufio.NewReaderSize(client, 65536).ReadSlice('\n')
-	if err != nil {
-		return err
-	}
+// dialGuest reaches the Guest Agent over vsock.
+func dialGuest(vm *vz.VirtualMachine) (net.Conn, error) {
 	devices := vm.SocketDevices()
 	if len(devices) != 1 {
-		return errors.New("guest command socket unavailable")
+		return nil, errors.New("guest command socket unavailable")
 	}
-	guest, err := devices[0].Connect(4050)
+	conn, err := devices[0].Connect(guest.Port)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer guest.Close()
-	if _, err := guest.Write(frame); err != nil {
-		return err
-	}
-	written, err := io.Copy(client, guest)
-	if written != 0 {
-		return nil
-	}
-	if err == nil {
-		err = errors.New("guest command channel returned no reply")
-	}
-	return err
+	return conn, nil
 }

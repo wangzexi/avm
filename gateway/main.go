@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"syscall"
 	"time"
 )
@@ -133,10 +134,12 @@ func run(configPath, macText string) error {
 
 // reloader applies configuration changes while the VM keeps running.
 type reloader struct {
-	path     string
-	ctx      context.Context
-	gateway  *Gateway
-	current  *SingExit
+	path    string
+	ctx     context.Context
+	gateway *Gateway
+	current *SingExit
+	// running is the configuration current was started from.
+	running  *Config
 	last     string
 	status   gatewayStatus
 	instance string
@@ -200,7 +203,7 @@ func (r *reloader) initial() (Exit, string) {
 		r.publish()
 		return deadExit{}, cfg.DNS
 	}
-	r.current = exit
+	r.current, r.running = exit, cfg
 	r.status = gatewayStatus{State: "loaded", AppliedHash: hash}
 	r.publish()
 	return exit, cfg.DNS
@@ -238,7 +241,7 @@ func (r *reloader) apply() {
 			r.gateway.SwitchExit(deadExit{})
 			if r.current != nil {
 				r.current.Close()
-				r.current = nil
+				r.current, r.running = nil, nil
 			}
 			r.log("configuration removed; guest network blocked")
 			r.status = gatewayStatus{State: "blocked", Reason: "configuration_removed"}
@@ -247,6 +250,13 @@ func (r *reloader) apply() {
 		}
 		r.log("keeping current configuration: %v", err)
 		r.status.Reason = "configuration_invalid"
+		r.publish()
+		return
+	}
+	// Switching cuts every connection, so a change that leaves the ways out as
+	// they are, such as to nodes no route uses, only updates the status.
+	if r.current != nil && reflect.DeepEqual(cfg, r.running) {
+		r.status = gatewayStatus{State: "loaded", AppliedHash: hash}
 		r.publish()
 		return
 	}
@@ -269,7 +279,7 @@ func (r *reloader) apply() {
 	if r.current != nil {
 		r.current.Close()
 	}
-	r.current = exit
+	r.current, r.running = exit, cfg
 	r.status = gatewayStatus{State: "loaded", AppliedHash: hash}
 	r.publish()
 	if cfg.standard != nil {

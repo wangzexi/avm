@@ -222,18 +222,6 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
     }];
 }
 
-- (void)pickImage {
-    NSPanel *settings = self.networkPlanPanel;
-    if (!settings || settings.attachedSheet) return;
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.prompt = @"使用";
-    panel.message = @"选择 macOS 安装文件（.ipsw）";
-    [panel beginSheetModalForWindow:settings completionHandler:^(NSModalResponse response) {
-        if (response == NSModalResponseOK && desktop == self)
-            avmDesktopAction(self.callback, avmActionImage, (char *)panel.URL.path.UTF8String);
-    }];
-}
-
 - (void)confirmShutdown:(id)sender {
     if (self.window.attachedSheet) return;
     NSAlert *alert = [NSAlert new];
@@ -272,8 +260,6 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
     } else if ([action isEqual:@"setup"]) {
         NSString *request = message.body[@"request"];
         if ([request isKindOfClass:NSString.class]) avmDesktopAction(self.callback, avmActionSetup, (char *)request.UTF8String);
-    } else if ([action isEqual:@"pickImage"]) {
-        [self pickImage];
     } else if ([action isEqual:@"close"]) {
         [self.networkPlanPanel close];
         avmDesktopStop();

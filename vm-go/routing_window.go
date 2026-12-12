@@ -43,8 +43,10 @@ type routingWindow struct {
 	hash string
 	// exits maps a node to the country it leaves from; pending are the nodes
 	// being looked at. detection lets one round run at a time.
-	exits     map[string]string
-	pending   map[string]bool
+	exits   map[string]string
+	pending map[string]bool
+	// delays is how long each node last took to answer, in milliseconds.
+	delays    map[string]int
 	detection sync.Mutex
 }
 
@@ -65,19 +67,16 @@ func (w *routingWindow) handle(action int, input string) error {
 	if action == C.avmActionSetup {
 		return w.setupAction(input)
 	}
-	if action == C.avmActionImage {
-		w.create(input)
-		return nil
-	}
 	if action == C.avmActionSettings || action == C.avmActionAddShare {
 		return w.settingsAction(action, input)
 	}
 	if action == C.avmActionReady {
 		// After the page has been sent the nodes.
 		defer func() {
-			go w.detect(false)
+			// All of them again: how fast a node answers changes.
+			go w.measureNodes(true)
 			if w.firstRun {
-				go w.show(idle(w.root, false))
+				go w.show(idle(w.root))
 			}
 		}()
 	}
@@ -99,16 +98,25 @@ func (w *routingWindow) handle(action int, input string) error {
 func (w *routingWindow) probe(input string) {
 	var request struct {
 		ID    string               `json:"id"`
+		Node  string               `json:"node"`
 		Rules map[string]plan.Rule `json:"rules"`
 	}
 	if len(input) > 64<<10 || json.Unmarshal([]byte(input), &request) != nil {
 		return
 	}
+	if request.Node != "" {
+		// One node from the list; its result reaches the page like any other.
+		w.measureNodes(false, request.Node)
+		return
+	}
 	var result reading
 	message := ""
-	if request.Rules == nil {
-		result = w.measure(request.ID)
-	} else if tried, err := w.try(request.ID, request.Rules); err != nil {
+	if request.ID == plan.LAN {
+		// The page only asks while that route is direct.
+		result = routerDelay()
+	} else if request.Rules == nil {
+		result = w.probeApplied(request.ID)
+	} else if tried, err := w.probeDraft(request.ID, request.Rules); err != nil {
 		message = err.Error()
 	} else {
 		result = tried
@@ -154,16 +162,52 @@ func (w *routingWindow) save(input string) string {
 	if json.Unmarshal([]byte(input), &rules) != nil || rules == nil {
 		return "线路配置无效"
 	}
-	w.body.Rules = rules
+	if err := w.change(func() { w.body.Rules = rules }); err != nil {
+		return err.Error()
+	}
+	return "线路已保存，等待网关加载"
+}
+
+// change edits the plan and saves it, or leaves it as it was. What the node
+// list does takes effect at once; w.body.Rules are the applied routes, so what
+// is only drawn on screen still waits for "应用". The file may have moved on
+// since it was read, by the daily refresh or the command line, so it is read
+// again before editing.
+func (w *routingWindow) change(edit func()) error {
+	if current, err := savedHash(w.config); err == nil && current != w.hash {
+		body, err := plan.Load(w.config)
+		if err != nil {
+			return err
+		}
+		w.body, w.hash = body, current
+	}
+	before, err := json.Marshal(w.body)
+	if err != nil {
+		return err
+	}
+	edit()
+	if err := w.commit(); err != nil {
+		var body plan.Plan
+		if json.Unmarshal(before, &body) == nil {
+			w.body = body
+		}
+		return err
+	}
+	return nil
+}
+
+func (w *routingWindow) commit() error {
 	data, err := w.body.Compile()
+	if err == nil && profile.Hash(data) == w.hash {
+		return nil
+	}
 	if err == nil {
 		err = saveProxyIf(w.gateway, w.config, data, &w.hash)
 	}
-	if err != nil {
-		return err.Error()
+	if err == nil {
+		w.hash = profile.Hash(data)
 	}
-	w.hash = profile.Hash(data)
-	return "线路已保存，等待网关加载"
+	return err
 }
 
 // subscribe adds a new link, updates or removes a saved one by ID, or with
@@ -174,6 +218,8 @@ func (w *routingWindow) subscribe(input string) {
 		Link   string               `json:"link"`
 		ID     string               `json:"id"`
 		Remove bool                 `json:"remove"`
+		Rename bool                 `json:"rename"`
+		Name   string               `json:"name"`
 		Rules  map[string]plan.Rule `json:"rules"`
 	}
 	if len(input) > 64<<10 || json.Unmarshal([]byte(input), &request) != nil {
@@ -185,12 +231,41 @@ func (w *routingWindow) subscribe(input string) {
 	if request.Remove {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		changes := w.body.Unsubscribe(request.ID, w.body.Rules, request.Rules)
-		message := fmt.Sprintf("已删除订阅和 %d 个节点。点「应用」生效。", changes.Removed)
-		if changes.Kept > 0 {
-			message += fmt.Sprintf("%d 个在用节点暂时保留。", changes.Kept)
+		what, removed, blocked := "订阅和", 0, []string(nil)
+		err := w.change(func() {
+			if w.body.Link(request.ID) != "" {
+				removed, blocked = w.body.Unsubscribe(request.ID, request.Rules)
+			} else {
+				what = ""
+				removed, blocked = w.body.Delete(func(n plan.Node) bool { return n.ID == request.ID && w.body.Own(n) }, request.Rules)
+			}
+		})
+		message := fmt.Sprintf("已删除%s %d 个节点。", what, removed)
+		if len(blocked) > 0 {
+			message += strings.Join(blocked, "、") + " 的线路没有节点了，会阻断。"
+		}
+		if err != nil {
+			message = "没有删除：" + err.Error()
 		}
 		w.publish(C.avmActionSubscribe, message)
+		return
+	}
+	if request.Rename {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		found := false
+		message := "已改名。"
+		if err := w.change(func() { found = w.body.Rename(request.ID, request.Name) }); err != nil {
+			message = "没有改名：" + err.Error()
+		} else if !found {
+			message = "没有改名：没有这个订阅"
+		}
+		w.publish(C.avmActionSubscribe, message)
+		return
+	}
+	// Anything but a web address is read as the links of single nodes.
+	if typed := strings.TrimSpace(request.Link); typed != "" && !strings.HasPrefix(typed, "http://") && !strings.HasPrefix(typed, "https://") {
+		w.addNodes(typed, request.Rules)
 		return
 	}
 	links := []string{strings.TrimSpace(request.Link)}
@@ -206,32 +281,23 @@ func (w *routingWindow) subscribe(input string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var total plan.Changes
-	var problems []string
-	loaded := false
-	for _, link := range links {
-		content, err := plan.Fetch(ctx, link)
-		if err != nil {
-			problems = append(problems, err.Error())
-			continue
-		}
-		nodes, _ := plan.ParseSubscription(ctx, content, plan.Resolve)
-		if len(nodes) == 0 {
-			problems = append(problems, "订阅里没有可用的节点")
-			continue
-		}
-		loaded = true
+	downloads, problems := downloadSubscriptions(ctx, links)
+	loaded := len(downloads) > 0
+	if loaded {
 		w.mu.Lock()
-		changes := w.body.Merge(link, nodes, w.body.Rules, request.Rules)
+		err := w.change(func() {
+			total = w.merge(downloads, request.Rules)
+		})
 		w.mu.Unlock()
-		total.Added += changes.Added
-		total.Updated += changes.Updated
-		total.Removed += changes.Removed
-		total.Kept += changes.Kept
+		if err != nil {
+			problems = append(problems, "没有保存："+err.Error())
+			total, loaded = plan.Changes{}, false
+		}
 	}
 	message := strings.Join(problems, "；")
 	changed := total != (plan.Changes{})
 	if changed {
-		message = fmt.Sprintf("新增 %d，更新 %d，移除 %d 个节点。点「应用」生效。", total.Added, total.Updated, total.Removed)
+		message = fmt.Sprintf("新增 %d，更新 %d，移除 %d 个节点。", total.Added, total.Updated, total.Removed)
 		if total.Kept > 0 {
 			message += fmt.Sprintf("%d 个在用节点已不在订阅里，暂时保留。", total.Kept)
 		}
@@ -243,10 +309,34 @@ func (w *routingWindow) subscribe(input string) {
 	w.publish(C.avmActionSubscribe, message)
 	w.mu.Unlock()
 	if loaded {
-		w.detect(true)
+		w.measureNodes(true)
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.autoFill(request.Rules)
+	}
+}
+
+// addNodes keeps the nodes written as share links, apart from any subscription.
+func (w *routingWindow) addNodes(typed string, drafts map[string]plan.Rule) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	nodes, _ := plan.ParseSubscription(ctx, typed, plan.Resolve)
+	w.mu.Lock()
+	added := 0
+	err := w.change(func() { added = w.body.Add(nodes) })
+	message := fmt.Sprintf("新增 %d 个节点。", added)
+	if err != nil {
+		message, added = "没有保存："+err.Error(), 0
+	} else if added == 0 {
+		message = "看不懂这个链接。粘贴订阅链接（http 开头）或节点链接（如 ss://）。"
+	}
+	w.publish(C.avmActionSubscribe, message)
+	w.mu.Unlock()
+	if added > 0 {
+		w.measureNodes(false)
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.autoFill(drafts)
 	}
 }
 
@@ -257,16 +347,11 @@ func (w *routingWindow) autoFill(drafts map[string]plan.Rule) {
 	if !w.body.AutoFill(drafts, w.exits) {
 		return
 	}
-	data, err := w.body.Compile()
-	if err == nil {
-		err = saveProxyIf(w.gateway, w.config, data, &w.hash)
-	}
-	if err != nil {
+	if err := w.commit(); err != nil {
 		w.body.Rules = before
 		w.publish(C.avmActionSave, "自动分流没有保存成功："+err.Error())
 		return
 	}
-	w.hash = profile.Hash(data)
 	w.publish(C.avmActionSave, "线路已保存，已经按节点自动分好")
 }
 
@@ -292,7 +377,7 @@ func (w *routingWindow) publish(action int, message string) {
 		nodes := []plan.Node{{ID: plan.Direct, Name: "直连", Kind: "direct"}}
 		known := map[string]plan.Node{}
 		for _, n := range w.body.Nodes {
-			nodes = append(nodes, plan.Node{ID: n.ID, Name: n.Name, Kind: n.Kind, Missing: n.Missing})
+			nodes = append(nodes, plan.Node{ID: n.ID, Name: n.Name, Kind: n.Kind, Missing: n.Missing, Source: n.Source})
 			known[n.ID] = n
 		}
 		rules := map[string]plan.Rule{}
@@ -300,7 +385,7 @@ func (w *routingWindow) publish(action int, message string) {
 			rules[id] = plan.Rule{Stages: rule.Hops(known), Disabled: rule.Disabled}
 		}
 		payload["nodes"], payload["rules"], payload["presets"] = nodes, rules, plan.Presets
-		payload["exits"], payload["pending"] = w.exits, w.pending
+		payload["exits"], payload["pending"], payload["delays"] = w.exits, w.pending, w.delays
 		// The links themselves never reach the page.
 		payload["subscriptions"] = w.body.Listed()
 		if action == C.avmActionReady && w.body.Outdated(w.config) {

@@ -24,7 +24,7 @@ func TestGuestCommands(t *testing.T) {
 
 func TestSwitchingHostControlOffStopsTheCommand(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "preferences.json"), []byte(`{"hostControl":false}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "config.json"), []byte(`{"folders":[],"hostControl":false}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if status, err := runInGuest(root, []string{"vm", "true"}); status == 0 || err == nil || !strings.Contains(err.Error(), "关掉") {

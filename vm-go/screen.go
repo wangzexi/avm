@@ -20,10 +20,13 @@ static void avmAskInput(void) {
 	CFRelease(options);
 }
 
-static void avmScreenSize(int *width, int *height) {
-	CGRect bounds = CGDisplayBounds(CGMainDisplayID());
-	*width = bounds.size.width;
-	*height = bounds.size.height;
+// The main display is first. Returns how many there are, at most max.
+static int avmDisplays(CGRect *bounds, int max) {
+	CGDirectDisplayID ids[16];
+	uint32_t count = 0;
+	if (CGGetActiveDisplayList(16, ids, &count) != kCGErrorSuccess) return 0;
+	for (int i = 0; i < (int)count && i < max; i++) bounds[i] = CGDisplayBounds(ids[i]);
+	return (int)count < max ? (int)count : max;
 }
 
 static void avmPost(CGEventRef event) {
@@ -147,6 +150,8 @@ func requestPermission(name string) error {
 
 // screenAction is one thing the guest asks to do with the screen.
 type screenAction struct {
+	// display is which screen is meant, counting from 1, the main one.
+	display int
 	verb    string
 	numbers []int
 	text    string
@@ -162,12 +167,20 @@ var errScreenUsage = errors.New("avm: 用法不对，运行 avm help 查看")
 
 // parseScreenAction checks a request completely before anything is done.
 func parseScreenAction(args []string) (screenAction, error) {
+	display := 1
+	if len(args) > 1 && args[0] == "-d" {
+		n, err := strconv.Atoi(args[1])
+		if err != nil || n < 1 || n > 16 {
+			return screenAction{}, errScreenUsage
+		}
+		display, args = n, args[2:]
+	}
 	if len(args) == 0 {
 		return screenAction{}, errScreenUsage
 	}
-	a := screenAction{verb: args[0]}
+	a := screenAction{display: display, verb: args[0]}
 	rest := args[1:]
-	count := map[string]int{"shot": 0, "click": 2, "double": 2, "right": 2, "move": 2, "drag": 4, "scroll": 1}
+	count := map[string]int{"list": 0, "shot": 0, "click": 2, "double": 2, "right": 2, "move": 2, "drag": 4, "scroll": 1}
 	if want, ok := count[a.verb]; ok {
 		if len(rest) != want {
 			return a, errScreenUsage
@@ -238,11 +251,49 @@ const (
 	noInputPermission  = "avm: 这台电脑还没允许 AVM 控制鼠标和键盘。请让用户在「子电脑设置 → 电脑互通」里开启「辅助功能」。"
 )
 
-// screenshot is the main display as a PNG, scaled so that one pixel of the
-// picture is one unit of the coordinates that clicking takes.
-func screenshot(ctx context.Context) ([]byte, error) {
+// screen is one display, in the coordinates that clicking takes. The main one
+// starts at 0,0 and the others lie around it.
+type screen struct{ x, y, width, height int }
+
+func screens() []screen {
+	var bounds [16]C.CGRect
+	list := make([]screen, C.avmDisplays(&bounds[0], 16))
+	for i := range list {
+		b := bounds[i]
+		list[i] = screen{int(b.origin.x), int(b.origin.y), int(b.size.width), int(b.size.height)}
+	}
+	return list
+}
+
+func pickScreen(number int) (screen, error) {
+	list := screens()
+	if number > len(list) {
+		return screen{}, fmt.Errorf("avm: 没有第 %d 块屏幕，现在有 %d 块（avm screen list 查看）", number, len(list))
+	}
+	return list[number-1], nil
+}
+
+func listScreens() []byte {
+	var out strings.Builder
+	for i, s := range screens() {
+		main := ""
+		if i == 0 {
+			main = "  主屏幕"
+		}
+		fmt.Fprintf(&out, "%d  %d×%d%s\n", i+1, s.width, s.height, main)
+	}
+	return []byte(out.String())
+}
+
+// screenshot is one display as a PNG, scaled so that one pixel of the picture
+// is one unit of the coordinates that clicking on that display takes.
+func screenshot(ctx context.Context, number int) ([]byte, error) {
 	if !hostPermissions().Screen {
 		return nil, errors.New(noScreenPermission)
+	}
+	s, err := pickScreen(number)
+	if err != nil {
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "avm-shot")
 	if err != nil {
@@ -250,12 +301,12 @@ func screenshot(ctx context.Context) ([]byte, error) {
 	}
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, "screen.png")
-	if out, err := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-m", "-C", "-t", "png", file).CombinedOutput(); err != nil {
+	// A rectangle names the display exactly; screencapture numbers them itself.
+	rectangle := fmt.Sprintf("-R%d,%d,%d,%d", s.x, s.y, s.width, s.height)
+	if out, err := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-C", "-t", "png", rectangle, file).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("avm: 截图失败：%s", strings.TrimSpace(string(out)))
 	}
-	var width, height C.int
-	C.avmScreenSize(&width, &height)
-	if out, err := exec.CommandContext(ctx, "/usr/bin/sips", "-z", strconv.Itoa(int(height)), strconv.Itoa(int(width)), file).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "/usr/bin/sips", "-z", strconv.Itoa(s.height), strconv.Itoa(s.width), file).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("avm: 缩放截图失败：%s", strings.TrimSpace(string(out)))
 	}
 	return os.ReadFile(file)
@@ -265,7 +316,12 @@ func operate(a screenAction) error {
 	if !hostPermissions().Input {
 		return errors.New(noInputPermission)
 	}
-	n := func(i int) C.double { return C.double(a.numbers[i]) }
+	s, err := pickScreen(a.display)
+	if err != nil {
+		return err
+	}
+	// Coordinates come in pairs, measured from the display's top left corner.
+	n := func(i int) C.double { return C.double(a.numbers[i] + []int{s.x, s.y}[i%2]) }
 	switch a.verb {
 	case "click":
 		C.avmClick(n(0), n(1), 0, 1)

@@ -8,7 +8,8 @@ avm：在子电脑里操作外面那台电脑（宿主 Mac）
 用法
   avm host "命令"          在宿主上用 zsh 执行一行命令，支持管道和重定向
   avm host 程序 参数...     在宿主上直接运行一个程序，参数原样传递
-  avm screen shot [文件]    截取宿主的主屏幕，存成 PNG（默认 /tmp/avm-screen.png）
+  avm screen list           列出宿主的屏幕，第 1 块是主屏幕
+  avm screen shot [文件]    截取宿主的屏幕，存成 PNG（默认 /tmp/avm-screen.png）
   avm screen click X Y      单击。坐标就是截图上的像素位置
   avm screen double X Y     双击
   avm screen right X Y      右键单击
@@ -17,6 +18,7 @@ avm：在子电脑里操作外面那台电脑（宿主 Mac）
   avm screen scroll N       在鼠标处滚动，正数向上，负数向下
   avm screen type "文字"    输入文字
   avm screen key cmd+c      按键，如 return、esc、tab、cmd+shift+t
+  avm screen -d 2 ...       操作第 2 块屏幕：截图和坐标都以这块屏幕为准
   avm help                 显示这段说明
 
 例子
@@ -43,9 +45,17 @@ screen) endpoint=screen; shift ;;
 esac
 [ $# -gt 0 ] || { usage >&2; exit 2; }
 picture=
-if [ "$endpoint" = screen ] && [ "$1" = shot ]; then
-	picture=${2:-/tmp/avm-screen.png}
-	set -- shot
+display=
+if [ "$endpoint" = screen ]; then
+	if [ "$1" = -d ] && [ $# -ge 3 ]; then
+		display=$2
+		shift 2
+	fi
+	if [ "$1" = shot ]; then
+		picture=${2:-/tmp/avm-screen${display:+-$display}.png}
+		set -- shot
+	fi
+	[ -z "$display" ] || set -- -d "$display" "$@"
 fi
 
 config="$HOME/.config/avm/host"
@@ -75,8 +85,12 @@ code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
 }
 status=$(tr -d '\r' <"$tmp/head" | awk 'tolower($1) == "x-avm-status:" { print $2 }')
 if [ "$code" = 200 ] && [ "$status" = 0 ] && [ -n "$picture" ]; then
-	cp "$tmp/body" "$picture" && echo "$picture"
-	exit
+	cp "$tmp/body" "$picture" && echo "$picture" || exit 1
+	screens=$(tr -d '\r' <"$tmp/head" | awk 'tolower($1) == "x-avm-screens:" { print $2 }')
+	if [ -z "$display" ] && [ "${screens:-1}" -gt 1 ]; then
+		echo "avm: 宿主有 $screens 块屏幕，这张是主屏幕；看别的用 avm screen -d 2 shot" >&2
+	fi
+	exit 0
 fi
 cat "$tmp/body"
 [ "$code" = 200 ] || exit 1

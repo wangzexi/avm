@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -54,7 +55,7 @@ func TestSettingsPagesChangeTheProfile(t *testing.T) {
 
 func TestRecommendationLeavesRoomForTheMac(t *testing.T) {
 	for _, c := range []struct{ cores, memory, cpus, size int }{
-		{8, 8, 4, 4}, {8, 16, 4, 8}, {10, 24, 6, 10}, {12, 64, 8, 16},
+		{8, 8, 4, 4}, {8, 16, 4, 8}, {10, 24, 6, 10}, {12, 64, 6, 10},
 	} {
 		if cpus, size := recommend(c.cores, c.memory); cpus != c.cpus || size != c.size {
 			t.Errorf("%d cores %d GiB: got %d and %d", c.cores, c.memory, cpus, size)
@@ -87,5 +88,27 @@ func TestGuestIsDeletedOnlyWhenAsked(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "singbox.json")); err != nil {
 		t.Error("network settings removed:", err)
+	}
+}
+
+func TestSettingsShowAndOpenOnlyTheirOwnFolders(t *testing.T) {
+	original := revealFolder
+	defer func() { revealFolder = original }()
+	var opened []string
+	revealFolder = func(path string) error { opened = append(opened, path); return nil }
+	w := &routingWindow{root: "/h/.avm", home: "/h"}
+	for _, request := range []string{`{"op":"reveal","name":"data"}`, `{"op":"reveal","name":"images"}`} {
+		if err := w.changeSettings(request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.changeSettings(`{"op":"reveal","name":"/etc","path":"/etc"}`) == nil {
+		t.Error("a path from the page was accepted")
+	}
+	if want := []string{"/h/.avm", "/h/Downloads"}; !slices.Equal(opened, want) {
+		t.Errorf("opened %q", opened)
+	}
+	if got := tilde(w.home, w.root); got != "~/.avm" {
+		t.Errorf("shown as %q", got)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -152,6 +153,9 @@ func (p Plan) Listed() []Subscription {
 		if u, err := url.Parse(link); err == nil && u.Host != "" {
 			entry.Name = u.Host
 		}
+		if name := p.Names[entry.ID]; name != "" {
+			entry.Name = name
+		}
 		for _, n := range p.Nodes {
 			if n.Source == entry.ID && !n.Missing {
 				entry.Count++
@@ -160,6 +164,30 @@ func (p Plan) Listed() []Subscription {
 		list = append(list, entry)
 	}
 	return list
+}
+
+const maxNameRunes = 40
+
+// SourceID is the ID of the subscription saved under link.
+func SourceID(link string) string { return sourceID(link) }
+
+// Rename calls a subscription what the user typed; nothing typed goes back to
+// the host of its link. It reports whether there is such a subscription.
+func (p *Plan) Rename(id, name string) bool {
+	if p.Link(id) == "" {
+		return false
+	}
+	runes := []rune(strings.TrimSpace(name))
+	name = strings.TrimSpace(string(runes[:min(len(runes), maxNameRunes)]))
+	if name == "" {
+		delete(p.Names, id)
+		return true
+	}
+	if p.Names == nil {
+		p.Names = map[string]string{}
+	}
+	p.Names[id] = name
+	return true
 }
 
 // Link returns the saved link with this ID, or "".
@@ -172,30 +200,15 @@ func (p Plan) Link(id string) string {
 	return ""
 }
 
-// Unsubscribe forgets a link and deletes its nodes, except those a route uses.
-func (p *Plan) Unsubscribe(id string, inUse ...map[string]Rule) Changes {
-	var changes Changes
-	used := usedNodes(inUse)
-	var links []string
-	for _, link := range p.Subscriptions {
-		if sourceID(link) != id {
-			links = append(links, link)
-		}
-	}
-	p.Subscriptions = links
-	nodes := make([]Node, 0, len(p.Nodes))
-	for _, n := range p.Nodes {
-		switch {
-		case n.Source != id:
-		case used[n.ID]:
-			n.Source, n.Missing = "", true
-			changes.Kept++
-		default:
-			changes.Removed++
-			continue
-		}
-		nodes = append(nodes, n)
-	}
-	p.Nodes = nodes
-	return changes
+// Own reports whether a node belongs to no saved subscription, such as one
+// typed in or imported from a file. Only these can be removed one by one.
+func (p Plan) Own(n Node) bool { return p.Link(n.Source) == "" }
+
+// Unsubscribe forgets a link and deletes all its nodes, in use or not, so that
+// dead ones do not pile up. It reports as Delete does.
+func (p *Plan) Unsubscribe(id string, drafts map[string]Rule) (removed int, blocked []string) {
+	p.Subscriptions = slices.DeleteFunc(p.Subscriptions, func(link string) bool { return sourceID(link) == id })
+	delete(p.Names, id)
+	// A node already gone from its subscription and owned by none goes too.
+	return p.Delete(func(n Node) bool { return n.Source == id || n.Source == "" && n.Missing }, drafts)
 }

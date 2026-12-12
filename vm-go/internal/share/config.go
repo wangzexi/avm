@@ -3,7 +3,6 @@ package share
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -11,9 +10,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"local.avm/vm/internal/profile"
 )
 
-const configName = "shares.json"
+// saved is the sharing part of the settings file.
+type saved struct {
+	Folders []Folder `json:"folders"`
+}
 
 // Folder is one entry of the file sharing menu.
 type Folder struct {
@@ -36,15 +40,20 @@ func presets(home string) []struct {
 	}
 }
 
-// Allowed reports whether dir may be shared. The home folder's Library, and
-// the profile at root, hold the settings that confine the guest and the data of
-// the host's programs: a guest that can write there can lift its own limits or
-// run code on the host. So neither they nor any folder containing them is shared.
+// Allowed reports whether dir may be shared. The home folder's Library, the
+// data folders ~/.avm and ~/.avm-dev and the profile at root hold the settings
+// that confine a guest and the data of the host's programs: a guest that can
+// write there can lift its own limits or run code on the host. So neither they
+// nor any folder containing them is shared. Both data folders are named because
+// one installation's guest must not reach the other either.
 func Allowed(root, home, dir string) bool {
-	library := filepath.Join(home, "Library")
+	private := []string{filepath.Join(home, "Library"), filepath.Join(home, ".avm"), filepath.Join(home, ".avm-dev")}
 	// The data volume is a second way to the same files that is not a link.
-	for _, private := range []string{root, library, filepath.Join("/System/Volumes/Data", library)} {
-		if within(private, dir) || within(dir, private) {
+	for _, path := range private {
+		private = append(private, filepath.Join("/System/Volumes/Data", path))
+	}
+	for _, path := range append(private, root) {
+		if within(path, dir) || within(dir, path) {
 			return false
 		}
 	}
@@ -93,17 +102,11 @@ func Load(root, home string) ([]Folder, error) {
 	for _, p := range presets(home) {
 		folders = append(folders, p.Folder)
 	}
-	data, err := os.ReadFile(filepath.Join(root, configName))
-	if errors.Is(err, os.ErrNotExist) {
-		return folders, nil
-	} else if err != nil {
+	var stored saved
+	if err := profile.LoadSettings(root, &stored); err != nil {
 		return nil, err
 	}
-	var saved []Folder
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return nil, err
-	}
-	for _, f := range saved {
+	for _, f := range stored.Folders {
 		if !filepath.IsAbs(f.Path) {
 			return nil, errors.New("shared folder paths must be absolute")
 		}
@@ -118,15 +121,7 @@ func Load(root, home string) ([]Folder, error) {
 
 // Save replaces the profile's folder list.
 func Save(root string, folders []Folder) error {
-	data, err := json.MarshalIndent(folders, "", "  ")
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(root, configName)
-	if err := os.WriteFile(path+".new", data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(path+".new", path)
+	return profile.SaveSettings(root, saved{folders})
 }
 
 // Mount is one ticked folder as the guest mounts it.

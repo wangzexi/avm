@@ -49,11 +49,25 @@ type settingsState struct {
 	Updatable bool `json:"updatable"`
 	// Guest is false for a profile with nothing installed.
 	Guest bool `json:"guest"`
+	// DataDir holds the guest and the settings, ImageDir the macOS installer.
+	DataDir  string `json:"dataDir"`
+	ImageDir string `json:"imageDir"`
+}
+
+// revealFolder shows a folder in Finder. Tests replace it.
+var revealFolder = func(path string) error { return exec.Command("/usr/bin/open", path).Run() }
+
+// tilde writes a path the way people know it.
+func tilde(home, path string) string {
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok {
+		return "~/" + rest
+	}
+	return path
 }
 
 func readSettingsState(root, home string) (settingsState, error) {
 	p := loadPreferences(root)
-	state := settingsState{Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: p.HostControl, GuestControl: p.GuestControl, AutoUpdate: p.AutoUpdate, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
+	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: p.HostControl, GuestControl: p.GuestControl, AutoUpdate: p.AutoUpdate, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
 	if p.GuestControl {
 		granted := hostPermissions()
 		state.Permissions = &granted
@@ -124,6 +138,14 @@ func (w *routingWindow) changeSettings(input string) error {
 			return errors.New("设置请求无效")
 		}
 		return savePreferences(w.root, p)
+	case "reveal":
+		// The page names one of the two; it never supplies a path.
+		switch request.Name {
+		case "data":
+			return revealFolder(w.root)
+		case "images":
+			return revealFolder(filepath.Join(w.home, "Downloads"))
+		}
 	case "permission":
 		return requestPermission(request.Name)
 	case "copy":
@@ -214,7 +236,7 @@ func hostGuide(root, home string) string {
 		return ""
 	}
 	command := quoted(filepath.Join(filepath.Dir(executable), "avm"))
-	if root != filepath.Join(home, "Library", "Application Support", "avm") {
+	if root != filepath.Join(home, ".avm") {
 		command += " -root " + quoted(root)
 	}
 	return "这台 Mac 上有一台 macOS 虚拟机（子电脑）。需要在它里面做事时，运行：" + command + " vm \"命令\"。它的网络节点、线路、共享文件夹和开关也都能用这个命令改。先运行 " + command + " help 看完整用法。"

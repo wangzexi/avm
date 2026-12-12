@@ -55,3 +55,16 @@ func TestDownloadStartsOverWithoutRanges(t *testing.T) {
 		t.Fatalf("file holds %q", got)
 	}
 }
+
+func TestInstallersGoToDownloads(t *testing.T) {
+	got, err := installerPath("/Users/a", "https://updates.cdn-apple.com/x/y/UniversalMac_26.6.2_25G80_Restore.ipsw")
+	if err != nil || got != "/Users/a/Downloads/UniversalMac_26.6.2_25G80_Restore.ipsw" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	// Nothing but an installer is written there.
+	for _, address := range []string{"https://example.com/", "https://example.com/notes.txt", "https://example.com/.."} {
+		if got, err := installerPath("/Users/a", address); err == nil {
+			t.Errorf("%s: saved as %s", address, got)
+		}
+	}
+}

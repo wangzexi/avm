@@ -1,49 +1,73 @@
-// Package guest runs commands in the VM through the profile's exec.sock.
+// Package guest runs commands in the VM, on the host through the profile's
+// exec.sock.
 package guest
 
 import (
-	"encoding/json"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
-	"path/filepath"
 	"time"
 )
 
-// maxRequest is the frame limit of the guest agent's command channel.
-const maxRequest = 65536
+// maxOutput bounds what Exec may keep in the host's memory.
+const maxOutput = 8 << 20
 
 type Reply struct {
 	Status int
 	Output []byte
 }
 
-// Exec runs argv in the guest of the profile at root. A zero timeout waits for
-// as long as the command takes.
+type capped struct{ bytes.Buffer }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if c.Len()+len(p) > maxOutput {
+		return 0, errors.New("命令输出超过大小限制")
+	}
+	return c.Buffer.Write(p)
+}
+
+// Exec runs argv in the guest of the profile at root and returns its combined
+// output. A zero timeout waits for as long as the command takes.
 func Exec(root string, timeout time.Duration, argv ...string) (Reply, error) {
-	var reply Reply
-	request, err := json.Marshal(argv)
+	conn, err := dialProfile(root)
 	if err != nil {
-		return reply, err
-	}
-	if len(request)+1 > maxRequest {
-		return reply, errors.New("命令超过来宾请求大小限制")
-	}
-	conn, err := net.DialTimeout("unix", filepath.Join(root, "exec.sock"), 2*time.Second)
-	if err != nil {
-		return reply, err
+		return Reply{}, err
 	}
 	defer conn.Close()
+	return Collect(conn, timeout, argv...)
+}
+
+// Collect is Exec over a connection already made.
+func Collect(conn net.Conn, timeout time.Duration, argv ...string) (Reply, error) {
+	var reply Reply
 	if timeout > 0 {
 		if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 			return reply, err
 		}
 	}
-	if _, err := conn.Write(append(request, '\n')); err != nil {
-		return reply, err
+	var output capped
+	status, err := Run(conn, Request{Argv: argv}, nil, &output, &output)
+	reply.Status, reply.Output = status, output.Bytes()
+	return reply, err
+}
+
+// Pipe runs argv in the guest with stdin and stdout connected to the caller. A
+// non-zero status is an error carrying what the command wrote to stderr.
+func Pipe(root string, timeout time.Duration, stdin io.Reader, stdout io.Writer, argv ...string) error {
+	conn, err := dialProfile(root)
+	if err != nil {
+		return err
 	}
-	if err := json.NewDecoder(conn).Decode(&reply); err != nil {
-		return reply, fmt.Errorf("读取来宾响应: %w", err)
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return err
 	}
-	return reply, nil
+	var stderr capped
+	status, err := Run(conn, Request{Argv: argv}, stdin, stdout, &stderr)
+	if err == nil && status != 0 {
+		err = fmt.Errorf("exit status %d: %s", status, bytes.TrimSpace(stderr.Bytes()))
+	}
+	return err
 }

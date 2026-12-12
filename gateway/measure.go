@@ -5,13 +5,15 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
 	"time"
 )
 
 type siteResult struct {
 	// Code is 0 when nothing answered.
-	Code    int     `json:"code"`
+	Code int `json:"code"`
+	// Seconds is one round trip over an established connection.
 	Seconds float64 `json:"seconds"`
 	Body    string  `json:"body,omitempty"`
 }
@@ -38,19 +40,20 @@ func measureSites(ctx context.Context, exit *SingExit, urls []string) []siteResu
 // measureThrough fetches url through the router, connecting to address when one
 // is given instead of the host the URL names.
 func measureThrough(ctx context.Context, exit *SingExit, address, url string) siteResult {
-	client := &http.Client{
-		Timeout: measureTimeout,
-		Transport: &http.Transport{
-			DisableKeepAlives: true,
-			DialContext: func(_ context.Context, _, named string) (net.Conn, error) {
-				if address != "" {
-					named = address
-				}
-				ours, theirs := net.Pipe()
-				go exit.route(context.WithoutCancel(ctx), theirs, "10.77.0.2:50000", named)
-				return ours, nil
-			},
+	transport := &http.Transport{
+		DialContext: func(_ context.Context, _, named string) (net.Conn, error) {
+			if address != "" {
+				named = address
+			}
+			ours, theirs := net.Pipe()
+			go exit.route(context.WithoutCancel(ctx), theirs, "10.77.0.2:50000", named)
+			return ours, nil
 		},
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{
+		Timeout:       measureTimeout,
+		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -64,5 +67,31 @@ func measureThrough(ctx context.Context, exit *SingExit, address, url string) si
 	}
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<10))
-	return siteResult{Code: response.StatusCode, Seconds: time.Since(started).Seconds(), Body: string(body)}
+	result := siteResult{Code: response.StatusCode, Seconds: time.Since(started).Seconds(), Body: string(body)}
+	// The first visit also pays for resolving the name and setting up every hop,
+	// several round trips nobody waits for again. A second one over the same
+	// connection is the delay; a server that hangs up leaves the first figure.
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	response.Body.Close()
+	// A page too long to read out costs the connection, so the next visit makes
+	// a new one; only a visit that found it open counts.
+	for range 2 {
+		reused := false
+		again := request.Clone(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused },
+		}))
+		again.Method = http.MethodHead
+		started = time.Now()
+		second, err := client.Do(again)
+		if err != nil {
+			break
+		}
+		took := time.Since(started).Seconds()
+		second.Body.Close()
+		if reused {
+			result.Seconds = took
+			break
+		}
+	}
+	return result
 }

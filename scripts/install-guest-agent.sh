@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 base="$HOME/Library/Application Support/avm"
 mkdir -p "$base" "$HOME/Library/LaunchAgents"
-agent="$base/avm-guest"
+agent="$base/avm-agent"
 plist="$HOME/Library/LaunchAgents/local.avm.guest.plist"
 domain="gui/$(id -u)"
 service="$domain/local.avm.guest"
@@ -29,7 +29,7 @@ cleanup() {
                 printf 'Could not restart the previous Guest Agent.\n' >&2
         fi
     fi
-    for file in "$stage"/{avm-guest,next.plist,previous-agent,previous.plist}; do
+    for file in "$stage"/{avm-agent,next.plist,previous-agent,previous.plist}; do
         if [ -f "$file" ]; then unlink "$file"; fi
     done
     rmdir "$stage"
@@ -39,7 +39,7 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-install -m 700 "$(dirname "$0")/avm-guest" "$stage/avm-guest"
+install -m 700 "$(dirname "$0")/avm-agent" "$stage/avm-agent"
 /usr/bin/plutil -create xml1 "$stage/next.plist"
 /usr/bin/plutil -insert Label -string local.avm.guest "$stage/next.plist"
 /usr/bin/plutil -insert ProgramArguments -json '[]' "$stage/next.plist"
@@ -54,7 +54,7 @@ if launchctl print "$service" >/dev/null 2>&1; then
     was_loaded=1
 fi
 rollback=1
-mv -f "$stage/avm-guest" "$agent"
+mv -f "$stage/avm-agent" "$agent"
 mv -f "$stage/next.plist" "$plist"
 launchctl bootstrap "$domain" "$plist"
 rollback=0

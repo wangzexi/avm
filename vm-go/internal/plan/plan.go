@@ -42,6 +42,9 @@ type Plan struct {
 	// Subscriptions are the links to refresh from. They hold access tokens and
 	// stay in the private configuration file.
 	Subscriptions []string `json:"subscriptions,omitempty"`
+	// Names are what the user calls subscriptions, by ID. One without goes by
+	// the host of its link.
+	Names map[string]string `json:"subscription_names,omitempty"`
 }
 
 type Preset struct {
@@ -65,7 +68,7 @@ type Sample struct {
 var Presets = []Preset{
 	// The ID stays "claude" so saved layouts keep their route.
 	{ID: "claude", Name: "AI", Sites: "avm-geosite-ai", Samples: []Sample{{"Claude", "https://claude.ai/"}, {"ChatGPT", "https://chatgpt.com/"}, {"Gemini", "https://gemini.google.com/"}}, Suffix: []string{"anthropic.com", "claude.ai", "claude.com", "claudeusercontent.com", "claudemcpcontent.com", "claudemcpclient.com", "hcaptcha.com"}, Exact: []string{"servd-anthropic-website.b-cdn.net"}},
-	{ID: "cn", Name: "国内", Sites: "avm-geosite-cn", Addresses: "avm-geoip-cn", Samples: []Sample{{"百度", "https://www.baidu.com/"}, {"哔哩哔哩", "https://www.bilibili.com/"}, {"淘宝", "https://www.taobao.com/"}}},
-	{ID: LAN, Name: "局域网"},
+	{ID: "cn", Name: "中国大陆", Sites: "avm-geosite-cn", Addresses: "avm-geoip-cn", Samples: []Sample{{"百度", "https://www.baidu.com/"}, {"哔哩哔哩", "https://www.bilibili.com/"}, {"淘宝", "https://www.taobao.com/"}}},
+	{ID: LAN, Name: "本地网络"},
 	{ID: "other", Name: "其他", Samples: []Sample{{"Google", "https://www.google.com/generate_204"}, {"GitHub", "https://github.com/"}, {"YouTube", "https://www.youtube.com/generate_204"}}},
 }

@@ -63,9 +63,9 @@ func TestConfigDefaultsAndRemembersChoices(t *testing.T) {
 func TestPrivateFoldersAreNeverShared(t *testing.T) {
 	base := t.TempDir()
 	home := base + "/home"
-	root := home + "/Library/Application Support/avm"
+	root := home + "/.avm"
 	elsewhere := base + "/profile/data"
-	for _, dir := range []string{root, elsewhere, home + "/Projects"} {
+	for _, dir := range []string{root, elsewhere, home + "/Library", home + "/Projects"} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -73,13 +73,20 @@ func TestPrivateFoldersAreNeverShared(t *testing.T) {
 	if err := os.Symlink(home, base+"/link"); err != nil {
 		t.Fatal(err)
 	}
-	private := []string{"/", base, home, base + "/link", home + "/Library", root, base + "/link/Library"}
+	if err := os.MkdirAll(home+"/.avm-dev", 0700); err != nil {
+		t.Fatal(err)
+	}
+	private := []string{"/", base, home, base + "/link", home + "/Library", home + "/.avm-dev", root, base + "/link/Library"}
 	for _, dir := range private {
 		if Allowed(root, home, dir) {
 			t.Errorf("%s may be shared", dir)
 		}
 	}
-	// A profile kept outside the home folder is protected too.
+	// A profile kept outside the home folder is protected too, and neither it
+	// nor any other profile may reach the installed application's data.
+	if Allowed(elsewhere, home, root) {
+		t.Errorf("%s may be shared by another profile", root)
+	}
 	for _, dir := range []string{elsewhere, base + "/profile"} {
 		if Allowed(elsewhere, home, dir) {
 			t.Errorf("%s may be shared", dir)

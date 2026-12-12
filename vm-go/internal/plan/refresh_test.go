@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,20 +71,50 @@ func TestFetchNeverRepeatsTheLinkInErrors(t *testing.T) {
 	}
 }
 
-func TestUnsubscribeKeepsOnlyNodesInUse(t *testing.T) {
+func TestUnsubscribeTakesEveryNodeAndNeverShortensARoute(t *testing.T) {
 	p := Plan{}
-	p.Merge("https://a.example/s?token=secret", []Node{{Name: "HK", Kind: "trojan"}, {Name: "US", Kind: "trojan"}})
-	p.Merge("https://b.example/s", []Node{{Name: "JP", Kind: "trojan"}})
+	node := func(name string) Node {
+		return Node{Name: name, Kind: "socks", Dial: map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": 1080}}
+	}
+	p.Merge("https://a.example/s?token=secret", []Node{node("HK"), node("US")})
+	p.Merge("https://b.example/s", []Node{node("JP")})
 	list := p.Listed()
 	if len(list) != 2 || list[0].Name != "a.example" || list[0].Count != 2 || list[1].Count != 1 {
 		t.Fatalf("%+v", list)
 	}
-	hk := p.Nodes[0].ID
-	got := p.Unsubscribe(list[0].ID, map[string]Rule{"other": {Stages: [][]string{{hk}}}})
-	if got != (Changes{Removed: 1, Kept: 1}) || len(p.Nodes) != 2 || p.Nodes[0].ID != hk || !p.Nodes[0].Missing {
-		t.Fatalf("%+v %+v", got, p.Nodes)
+	hk, jp := p.Nodes[0].ID, p.Nodes[2].ID
+	p.Rules = map[string]Rule{
+		// Two hops, one of which goes: exiting by the other would be elsewhere.
+		"claude": {Stages: [][]string{{jp}, {hk}}},
+		// A hop with another node keeps working.
+		"other": {Stages: [][]string{{hk, jp}}},
+		"cn":    {Stages: [][]string{{Direct}}},
+	}
+	removed, blocked := p.Unsubscribe(list[0].ID, nil)
+	if removed != 2 || len(p.Nodes) != 1 || p.Nodes[0].ID != jp || !slices.Equal(blocked, []string{"AI"}) {
+		t.Fatalf("%d %v %+v", removed, blocked, p.Nodes)
+	}
+	if len(p.Rules["claude"].Stages) != 0 || !reflect.DeepEqual(p.Rules["other"].Stages, [][]string{{jp}}) || !reflect.DeepEqual(p.Rules["cn"].Stages, [][]string{{Direct}}) {
+		t.Fatalf("%+v", p.Rules)
 	}
 	if len(p.Subscriptions) != 1 || p.Link(list[0].ID) != "" || p.Link(list[1].ID) != "https://b.example/s" {
 		t.Fatalf("%v", p.Subscriptions)
+	}
+	data, err := p.Compile()
+	if err != nil || strings.Contains(string(data), hk) {
+		t.Fatalf("deleted node still configured: %v", err)
+	}
+}
+
+func TestOwnNodesAreThoseOfNoSubscription(t *testing.T) {
+	p := Plan{Nodes: []Node{{ID: "typed", Source: ManualSource}, {ID: "imported"}}}
+	p.Merge("https://a.example/s", []Node{{Name: "HK", Kind: "socks"}})
+	for _, n := range p.Nodes {
+		if want := n.ID == "typed" || n.ID == "imported"; p.Own(n) != want {
+			t.Fatalf("%+v", n)
+		}
+	}
+	if removed, _ := p.Delete(func(n Node) bool { return n.ID == "imported" && p.Own(n) }, nil); removed != 1 {
+		t.Fatal(removed)
 	}
 }

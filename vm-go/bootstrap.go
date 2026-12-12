@@ -16,7 +16,7 @@ func bootstrapShare() (*vz.VirtioFileSystemDeviceConfiguration, error) {
 		return nil, err
 	}
 	path := filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "bootstrap")
-	for _, name := range []string{"avm-guest", "install-guest-agent.sh", "Install Guest Agent.command"} {
+	for _, name := range []string{"avm-agent", "install-guest-agent.sh", "Install Guest Agent.command"} {
 		file, err := os.Stat(filepath.Join(path, name))
 		if err != nil || !file.Mode().IsRegular() || file.Mode().Perm()&0100 == 0 {
 			return nil, fmt.Errorf("missing or invalid bundled Guest Agent installer component %s", name)

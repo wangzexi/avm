@@ -36,16 +36,15 @@ type settings struct {
 }
 
 type options struct {
-	ipsw             string
-	diskGiB          uint64
-	root             string
-	gateway          string
-	proxy            string
-	bootstrap        bool
-	cloneFrom        string
-	microphone       bool
-	noHostMicrophone bool
-	mute             bool
+	ipsw       string
+	diskGiB    uint64
+	root       string
+	gateway    string
+	proxy      string
+	bootstrap  bool
+	cloneFrom  string
+	microphone bool
+	mute       bool
 }
 
 func main() {
@@ -63,7 +62,6 @@ func main() {
 	flag.StringVar(&opts.cloneFrom, "clone-from", "", "clone the guest of a prepared template profile into -root, then exit")
 	flag.Uint64Var(&opts.diskGiB, "disk-gib", 64, "virtual disk size for installation")
 	flag.BoolVar(&opts.bootstrap, "bootstrap-agent", false, "expose the bundled Guest Agent installer read-only")
-	flag.BoolVar(&opts.noHostMicrophone, "no-host-microphone", false, "start without a microphone when host permission is unavailable")
 	flag.Parse()
 	if showPermissions {
 		_ = json.NewEncoder(os.Stdout).Encode(ownPermissions())
@@ -151,7 +149,7 @@ func run(opts options) error {
 	}
 	var startOptions []vz.VirtualMachineStartOption
 	prefs := loadPreferences(opts.root)
-	opts.microphone = prefs.Microphone && !opts.noHostMicrophone
+	opts.microphone = prefs.Microphone
 	opts.mute = !prefs.Audio
 	// Only a deletion asked for during this run counts.
 	_ = os.Remove(filepath.Join(opts.root, deleteMarker))
@@ -204,7 +202,13 @@ func run(opts options) error {
 		return fmt.Errorf("starting guest: %w", err)
 	}
 	go syncClipboard(opts.root, done)
+	go askPermissions(opts.root)
 	go keepUpdated(opts.root, done)
+	config := opts.proxy
+	if config == "" {
+		config = filepath.Join(opts.root, "singbox.json")
+	}
+	go keepSubscriptionsFresh(&routingWindow{root: opts.root, gateway: opts.gateway, config: config}, done)
 	defer startSharing(opts.root, done)()
 	defer startHostControl(opts.root, done)()
 	go personalizeOnFirstBoot(opts.root, vm, done)

@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 
 	"local.avm/vm/internal/guest"
+	"local.avm/vm/internal/profile"
 )
 
 const usage = `avm：在这台电脑上操作子电脑
@@ -27,19 +28,14 @@ const usage = `avm：在这台电脑上操作子电脑
   avm vm open -a Safari https://example.com
 
 注意
-  子电脑要开着并且已经登录。命令结束后一次性返回输出和退出码。
+  子电脑要开着并且已经登录。和 ssh 一样：输出实时返回，管道和重定向的输入会传给命令，Ctrl-C 结束命令。
   需要「子电脑设置 → 电脑互通」里的「这台电脑操作子电脑」开着（默认开）。`
 
 // allowed reads a switch of the settings window; it is on until the user turns
 // it off.
 func allowed(root, name string) bool {
-	data, err := os.ReadFile(filepath.Join(root, "preferences.json"))
-	var saved map[string]bool
-	if err != nil || json.Unmarshal(data, &saved) != nil {
-		return true
-	}
-	on, found := saved[name]
-	return on || !found
+	var saved map[string]json.RawMessage
+	return profile.LoadSettings(root, &saved) != nil || string(saved[name]) != "false"
 }
 
 // guestArgv is what "avm vm" or "avm exec" runs in the guest.
@@ -65,12 +61,15 @@ func runInGuest(root string, args []string) (int, error) {
 	if !allowed(root, "hostControl") {
 		return 1, errors.New("avm: 「这台电脑操作子电脑」已经关掉。在「子电脑设置 → 电脑互通」里打开。")
 	}
-	reply, err := guest.Exec(root, 0, argv...)
+	// As with ssh, what is piped or redirected in goes to the command. A
+	// terminal is left alone, so that "avm vm" can be put in the background.
+	var input io.Reader
+	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 {
+		input = os.Stdin
+	}
+	status, err := guest.Stream(root, guest.Request{Argv: argv}, input, os.Stdout, os.Stderr)
 	if err != nil {
 		return 1, fmt.Errorf("avm: 连不上子电脑，它开着并且登录了吗？（%w）", err)
 	}
-	if _, err := os.Stdout.Write(reply.Output); err != nil {
-		return 1, err
-	}
-	return reply.Status, nil
+	return status, nil
 }

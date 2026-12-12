@@ -27,7 +27,7 @@ func TestNewGuestIsAllowedToReadSharedFolders(t *testing.T) {
 	record := filepath.Join(dir, "TCC.db")
 	// The agent was refused earlier, as when nobody answered the question.
 	refused := accessTable + `INSERT INTO access VALUES ('kTCCServiceSystemPolicyNetworkVolumes',
-		'/Users/someone/Library/Application Support/avm/avm-guest', 1, 0, 13, 1, 0, 'UNUSED');`
+		'/Users/someone/Library/Application Support/avm/avm-agent', 1, 0, 13, 1, 0, 'UNUSED');`
 	if out, err := exec.Command("/usr/bin/sqlite3", record, refused).CombinedOutput(); err != nil {
 		t.Fatalf("%s", out)
 	}

@@ -33,6 +33,7 @@ const cliUsage = `命令按设置窗口的三页分组。
 网络设置：avm network ...
   avm network sub list
   avm network sub add <链接>                    第一次添加会自动分好线路并生效
+  avm network sub rename <订阅ID> <备注>
   avm network sub update [订阅ID]
   avm network sub remove <订阅ID>
   avm network node list                        列出节点（JSON）
@@ -67,11 +68,11 @@ const cliUsage = `命令按设置窗口的三页分组。
   avm advanced delete --yes                    删除子电脑（不删网络和共享设置）
 
 子电脑
-  avm create [安装文件.ipsw]                     创建子电脑；不给安装文件就从苹果下载
+  avm create                                   创建子电脑；安装文件从苹果下载到「下载」
   avm start                                    启动
   avm stop                                     关机`
 
-var ruleNames = map[string]string{"ai": "claude", "claude": "claude", "AI": "claude", "cn": "cn", "国内": "cn", "lan": plan.LAN, "局域网": plan.LAN, "other": "other", "其他": "other"}
+var ruleNames = map[string]string{"ai": "claude", "claude": "claude", "AI": "claude", "cn": "cn", "中国大陆": "cn", "国内": "cn", "lan": plan.LAN, "本地网络": plan.LAN, "局域网": plan.LAN, "other": "other", "其他": "other"}
 
 type cli struct {
 	w   *routingWindow
@@ -266,7 +267,7 @@ func (c cli) node(args []string) error {
 	case len(args) == 1 && args[0] == "list":
 		list := []map[string]any{}
 		for _, n := range c.w.body.Nodes {
-			item := map[string]any{"id": n.ID, "name": n.Name, "type": n.Kind, "manual": n.Source == "" || n.Source == manualSource}
+			item := map[string]any{"id": n.ID, "name": n.Name, "type": n.Kind, "manual": c.w.body.Own(n)}
 			if country := c.w.exits[n.ID]; country != "" {
 				item["country"] = country
 			}
@@ -340,7 +341,7 @@ func (c cli) addNode(name, source string) error {
 		return err
 	}
 	// A source of its own keeps a subscription from adopting it by name.
-	node := plan.Node{ID: fmt.Sprintf("manual-%d", time.Now().UnixNano()), Name: name, Kind: kind, Dial: dial, Source: manualSource}
+	node := plan.Node{ID: fmt.Sprintf("manual-%d", time.Now().UnixNano()), Name: name, Kind: kind, Dial: dial, Source: plan.ManualSource}
 	// The gateway only checks what a route uses, so try it on its own first.
 	trial, err := plan.Plan{Nodes: []plan.Node{node}, Rules: map[string]plan.Rule{"other": {Stages: [][]string{{node.ID}}}}}.Compile()
 	if err != nil {
@@ -361,8 +362,6 @@ func (c cli) addNode(name, source string) error {
 	fmt.Fprintf(c.out, "已添加，id：%s\n用 avm network route set 让某条规则走它，再用 avm network route test 验证。\n", node.ID)
 	return nil
 }
-
-const manualSource = "manual"
 
 // resolveServer does for a typed node what is done for a subscribed one: the
 // gateway only dials addresses, and TLS still needs the name.
@@ -394,6 +393,8 @@ func (c cli) sub(args []string) error {
 		return c.json(c.w.body.Listed())
 	case len(args) == 2 && args[0] == "add":
 		request["link"] = args[1]
+	case len(args) == 3 && args[0] == "rename":
+		request["id"], request["name"], request["rename"] = args[1], args[2], true
 	case len(args) >= 1 && len(args) <= 2 && args[0] == "update":
 		if len(c.w.body.Subscriptions) == 0 {
 			return errors.New("还没有订阅")
@@ -407,7 +408,7 @@ func (c cli) sub(args []string) error {
 		}
 		request["id"], request["remove"] = args[1], true
 	default:
-		return errors.New("用法：avm network sub list | add <链接> | update [id] | remove <id>")
+		return errors.New("用法：avm network sub list | add <链接> | rename <id> <备注> | update [id] | remove <id>")
 	}
 	input, err := json.Marshal(request)
 	if err != nil {
@@ -421,16 +422,10 @@ func (c cli) sub(args []string) error {
 		}
 	})
 	defer listen(nil)
-	before, _ := json.Marshal(c.w.body)
 	c.w.subscribe(string(input))
-	after, _ := json.Marshal(c.w.body)
-	if string(before) != string(after) {
-		// Unlike the window there is no "apply" to wait for.
-		if err := c.save(); err != nil {
-			return err
-		}
+	if strings.Contains(message, "没有保存：") || strings.HasPrefix(message, "没有删除：") || strings.HasPrefix(message, "没有改名：") {
+		return errors.New(message)
 	}
-	message = strings.ReplaceAll(message, "点「应用」生效。", "")
 	if message == "" {
 		message = "没有变化"
 	}
@@ -496,13 +491,13 @@ func (c cli) route(args []string) error {
 		rule.Disabled = args[0] == "off"
 	case "test":
 		if id == plan.LAN {
-			return errors.New("局域网规则没有可以测的网站")
+			return errors.New("本地网络规则没有可以测的网站")
 		}
-		result, err := c.w.try(id, c.w.body.Rules)
+		result, err := c.w.probeDraft(id, c.w.body.Rules)
 		if err != nil {
 			return err
 		}
-		return c.json(map[string]any{"ms": result.MS, "exit_ip": result.IP, "exit_country": result.Loc, "sites_ms": result.Sites})
+		return c.json(map[string]any{"exit_ip": result.IP, "exit_country": result.Loc, "sites_ms": result.Sites})
 	default:
 		return errors.New("用法：avm network route list | set | on | off | test")
 	}
@@ -716,14 +711,8 @@ func (c cli) create(args []string) error {
 	if _, err := os.Stat(filepath.Join(c.w.root, "Guest.vm")); err == nil {
 		return errors.New("已经有子电脑了")
 	}
-	image := ""
-	if len(args) == 1 {
-		var err error
-		if image, err = filepath.Abs(args[0]); err != nil {
-			return err
-		}
-	} else if len(args) > 1 {
-		return errors.New("用法：avm create [安装文件.ipsw]")
+	if len(args) != 0 {
+		return errors.New("用法：avm create")
 	}
 	last := ""
 	var final setupState
@@ -748,7 +737,7 @@ func (c cli) create(args []string) error {
 		}
 	})
 	defer listen(nil)
-	c.w.create(image)
+	c.w.create()
 	c.w.creation.running.Wait()
 	switch final.Step {
 	case "done":

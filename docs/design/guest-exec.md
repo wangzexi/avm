@@ -1,16 +1,14 @@
 # Guest exec
 
-The host CLI sends a JSON argv request over the private mode-0600 control
-socket. The VM process forwards it over virtio-vsock port 4050 to the AVM
-guest agent. The agent accepts the host CID, executes the absolute command
-as the logged-in guest user, and returns combined output and exit status.
-No SSH, IP route, or Tart dependency is involved.
-The Agent accepts up to four commands concurrently. If all slots are
-occupied, an additional call returns status 125 and a busy message.
-Incomplete requests time out after five seconds without input. A
-completed request can still run a long command. On macOS 15.6.1, a short
-command completed while a longer command was running. Four simultaneous
-jobs completed, the fifth was rejected, and a subsequent command worked.
+The agent carries processes and nothing else: one virtio-vsock connection
+(port 4050) is one process, as with ssh. Input and output are streamed, the
+exit status ends the session, a terminal can be asked for, and closing the
+connection ends the process. There is no limit on how many run or on how much
+they carry. The frames are described in
+`app/Sources/avm-agent/Session.swift`. A guest keeps the agent it was created
+with, so what to run is decided on the host: the VM process only joins the
+private mode-0600 `exec.sock` to the guest. No SSH or IP route is involved.
+During the MVP there is no support for older agents.
 
 The graphical IPSW flow and CLI account-provisioning flow attach the
 read-only installer on the first boot. For an existing development guest, restart AVM.app with
