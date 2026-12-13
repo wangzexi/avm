@@ -212,7 +212,7 @@ func (s *launcher) guestExists() bool {
 
 func isSettingsCommand(verb string) bool {
 	switch verb {
-	case "status", "network", "link", "advanced", "create", "stop":
+	case "status", "network", "tailnet", "link", "advanced", "create", "stop":
 		return true
 	}
 	return false

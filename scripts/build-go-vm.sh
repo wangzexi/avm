@@ -2,6 +2,7 @@
 set -eu
 cd "${0:A:h}/.."
 source scripts/dev-build-env.sh
+gateway_tags=$(<scripts/gateway-tags)
 bundle="${1:-$HOME/.avm-dev/AVM-Dev.app}"
 mode="${2:-debug}"
 variant="${3:-development}"
@@ -49,7 +50,7 @@ PLIST
 print -r -- "$version" > "$bundle/Contents/Resources/version"
 (cd vm-go && go build -mod=readonly -trimpath -ldflags "$update_flags" -o "$bundle/Contents/MacOS/avm-vm-go" .)
 install -m 755 "$bundle/Contents/MacOS/avm-vm-go" "$bundle/Contents/MacOS/avm-network"
-(cd gateway && go build -mod=readonly -trimpath -tags with_quic,with_utls -o "$bundle/Contents/MacOS/avm-gateway" .)
+(cd gateway && GOEXPERIMENT=nojsonv2 go build -mod=readonly -trimpath -tags "$gateway_tags" -o "$bundle/Contents/MacOS/avm-gateway" .)
 (cd vm-go && go build -mod=readonly -trimpath -ldflags "-X main.variant=$variant" -o "$bundle/Contents/MacOS/avm" ./cmd/avm)
 # The settings window asks Apple which macOS to download, which needs the
 # entitlement too.

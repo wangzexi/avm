@@ -42,9 +42,8 @@ func TestReloadSwitchesResetsAndKeepsOldOnFailure(t *testing.T) {
 	writeConfig(t, path, &Config{DNS: dns, Active: "one", Chains: chain("one", first)})
 
 	r := &reloader{path: path, ctx: context.Background()}
-	exit, resolver := r.initial()
+	exit, _ := r.initial()
 	g, guest := newRig(t, exit)
-	g.SetResolver(resolver)
 	r.gateway = g
 	t.Cleanup(func() {
 		if r.current != nil {

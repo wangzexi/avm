@@ -1,7 +1,7 @@
 // avm-gateway terminates the guest's network. It owns the virtual NIC (a
 // datagram socket on stdin), answers DHCP and ARP itself, and sends every
-// TCP flow and DNS query through the configured proxy chain. Nothing in this
-// process dials the host network except the first hop of that chain.
+// TCP flow and DNS query through the configured policy. The optional
+// Tailscale node shares that policy for exit traffic.
 package main
 
 import (
@@ -120,10 +120,18 @@ func run(configPath, macText string) error {
 	}
 	r.gateway = g
 	go r.watch()
+	tailnetDone := make(chan struct{})
+	go func() {
+		defer close(tailnetDone)
+		watchTailnet(ctx, tailnetProfile(configPath), mac, g)
+	}()
+	defer func() {
+		stop()
+		<-tailnetDone
+	}()
 	go func() {
 		<-ctx.Done()
 		fmt.Fprintln(os.Stderr, "avm-gateway: exiting on signal")
-		g.Close()
 		link.Close()
 	}()
 	err = g.Run()
@@ -263,7 +271,6 @@ func (r *reloader) apply() {
 		exit.Close()
 		return
 	}
-	r.gateway.SetResolver(cfg.DNS)
 	r.gateway.SwitchExit(exit)
 	if r.current != nil {
 		r.current.Close()

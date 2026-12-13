@@ -36,14 +36,17 @@ func configSnapshot(path string) (*Config, string, error) {
 
 func writeStatus(configPath string, status gatewayStatus) error {
 	status.Updated = time.Now().Unix()
-	root := filepath.Dir(configPath)
-	f, err := os.CreateTemp(root, ".gateway-status-")
+	return writePrivateJSON(filepath.Dir(configPath), "gateway-status.json", status)
+}
+
+func writePrivateJSON(root, name string, value any) error {
+	f, err := os.CreateTemp(root, "."+name+"-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err = errors.Join(json.NewEncoder(f).Encode(status), f.Close()); err != nil {
+	if err = errors.Join(json.NewEncoder(f).Encode(value), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), filepath.Join(root, "gateway-status.json"))
+	return os.Rename(f.Name(), filepath.Join(root, name))
 }

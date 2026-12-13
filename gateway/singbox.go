@@ -7,23 +7,23 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/miekg/dns"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/urltest"
-	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/service"
 )
 
-// SingExit is a running sing-box instance whose only reachable outbound is the
-// tail of the active chain.
+// SingExit is one running routing policy or legacy proxy chain.
 type SingExit struct {
 	instance *box.Box
+	ctx      context.Context
 	cancel   context.CancelFunc
 	dns      string
 	router   adapter.DNSRouter
@@ -40,7 +40,7 @@ func StartExit(parent context.Context, c *Config) (*SingExit, error) {
 			return nil, err
 		}
 	}
-	ctx, cancel := context.WithCancel(service.ContextWithDefaultRegistry(include.Context(parent)))
+	ctx, cancel := context.WithCancel(service.ContextWithDefaultRegistry(gatewayBoxContext(parent)))
 	history := urltest.NewHistoryStorage()
 	ctx = service.ContextWithPtr(ctx, history)
 	var options option.Options
@@ -58,7 +58,7 @@ func StartExit(parent context.Context, c *Config) (*SingExit, error) {
 		_ = instance.Close()
 		return nil, fmt.Errorf("sing-box start: %w", err)
 	}
-	e := &SingExit{instance: instance, cancel: cancel, dns: c.DNS, lan: c.lan}
+	e := &SingExit{instance: instance, ctx: ctx, cancel: cancel, dns: c.DNS, lan: c.lan}
 	if c.standard != nil {
 		e.router = service.FromContext[adapter.DNSRouter](ctx)
 		if e.router == nil || len(instance.Inbound().Inbounds()) != 0 {
@@ -94,11 +94,21 @@ func (e *SingExit) audit(hops int) error {
 }
 
 func (e *SingExit) DialContext(ctx context.Context, address string) (net.Conn, error) {
+	return e.dialChain(ctx, "tcp", M.ParseSocksaddr(address))
+}
+
+func (e *SingExit) dialChain(ctx context.Context, network string, address M.Socksaddr) (net.Conn, error) {
+	if err := e.ctx.Err(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.ctx, cancel)()
 	out, ok := e.instance.Outbound().Outbound("exit")
 	if !ok {
 		return nil, errors.New("exit outbound missing")
 	}
-	return out.DialContext(ctx, "tcp", M.ParseSocksaddr(address))
+	return out.DialContext(ctx, network, address)
 }
 
 func (e *SingExit) selectedRoutes() map[string]string {
@@ -111,31 +121,81 @@ func (e *SingExit) selectedRoutes() map[string]string {
 	return result
 }
 
-func (e *SingExit) route(ctx context.Context, conn net.Conn, source, target string) {
-	e.instance.Router().RouteConnectionEx(ctx, conn, adapter.InboundContext{
-		Inbound:     guestInbound,
-		Source:      M.ParseSocksaddr(source),
-		Destination: M.ParseSocksaddr(target),
-	}, func(error) { _ = conn.Close() })
+func (e *SingExit) resolve(ctx context.Context, query []byte) ([]byte, error) {
+	return resolveDNS(ctx, e, e.dns, query)
 }
 
-func (e *SingExit) resolve(ctx context.Context, query []byte) ([]byte, error) {
-	if reply, ok := answerHost(query); ok {
-		return reply, nil
+func resolveDNS(ctx context.Context, exit Exit, server string, query []byte) ([]byte, error) {
+	routed, _ := exit.(*SingExit)
+	if routed != nil {
+		if err := routed.ctx.Err(); err != nil {
+			return nil, err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(routed.ctx, cancel)()
 	}
 	var message dns.Msg
 	if err := message.Unpack(query); err != nil {
 		return nil, err
 	}
-	ctx = adapter.WithContext(ctx, &adapter.InboundContext{Inbound: guestInbound})
-	reply, err := e.router.Exchange(ctx, &message, adapter.DNSQueryOptions{})
-	if err != nil {
+	if len(message.Question) != 1 || message.Response || message.Opcode != dns.OpcodeQuery {
+		return nil, errors.New("invalid DNS query")
+	}
+	if serviceBinding(message.Question[0].Qtype) {
+		reply := new(dns.Msg).SetReply(&message)
+		reply.RecursionAvailable = true
+		return reply.Pack()
+	}
+	_, tailnet := ctx.Value(tailnetEgressKey{}).(tailnetEgress)
+	if !tailnet {
+		if reply, ok := answerHost(query); ok {
+			return reply, nil
+		}
+	}
+	var (
+		reply *dns.Msg
+		err   error
+	)
+	if routed != nil && routed.router != nil {
+		ctx = adapter.WithContext(ctx, &adapter.InboundContext{Inbound: guestInbound})
+		reply, err = routed.router.Exchange(ctx, &message, adapter.DNSQueryOptions{})
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		wire, err := resolveThroughChain(ctx, exit, server, query)
+		if err != nil {
+			return nil, err
+		}
+		reply = new(dns.Msg)
+		if err := reply.Unpack(wire); err != nil {
+			return nil, err
+		}
+	}
+	if reply == nil {
+		return nil, errors.New("DNS upstream returned no response")
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if routed != nil && routed.ctx.Err() != nil {
+		return nil, routed.ctx.Err()
+	}
+	// ANY and other queries can also carry service binding records.
+	rejectBinding := func(rr dns.RR) bool { return serviceBinding(rr.Header().Rrtype) }
+	reply.Answer = slices.DeleteFunc(reply.Answer, rejectBinding)
+	reply.Ns = slices.DeleteFunc(reply.Ns, rejectBinding)
+	reply.Extra = slices.DeleteFunc(reply.Extra, rejectBinding)
 	return reply.Pack()
 }
 
-func (e *SingExit) serveDNS(ctx context.Context, conn net.Conn) {
+func serviceBinding(qtype uint16) bool {
+	return qtype == dns.TypeHTTPS || qtype == dns.TypeSVCB
+}
+
+func serveDNSStream(ctx context.Context, conn net.Conn, resolve func(context.Context, []byte) ([]byte, error)) {
 	var size [2]byte
 	for {
 		_ = conn.SetDeadline(time.Now().Add(dnsTimeout))
@@ -147,7 +207,7 @@ func (e *SingExit) serveDNS(ctx context.Context, conn net.Conn) {
 			return
 		}
 		queryCtx, cancel := context.WithTimeout(ctx, dnsTimeout)
-		reply, err := e.resolve(queryCtx, query)
+		reply, err := resolve(queryCtx, query)
 		cancel()
 		if err != nil || len(reply) > 65535 {
 			return

@@ -189,7 +189,7 @@ func run(opts options) error {
 		if proxy == "" {
 			proxy = filepath.Join(opts.root, "singbox.json")
 		}
-		stop, err := superviseGateway(opts.gateway, proxy, s.MAC, peer)
+		stop, err := superviseGateway(opts.gateway, proxy, s.MAC, opts.root, peer)
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -392,7 +393,11 @@ func configureDNS(doc boxObject, graph map[string][]string, final string) error 
 	if err != nil || (dnsFinal != "" && !tags[dnsFinal]) {
 		return fmt.Errorf("final must name a configured DNS server")
 	}
-	if _, present := dns["reverse_mapping"]; !present {
+	if dnsFinal == "" {
+		dnsFinal, _ = readField[string](servers[0], "tag")
+	}
+	setField(dns, "final", dnsFinal)
+	if _, configured := dns["reverse_mapping"]; !configured {
 		setField(dns, "reverse_mapping", true)
 	}
 	if err := validateRules(dns, "server", func(tag string) bool { return tags[tag] }); err != nil {
@@ -408,10 +413,19 @@ func validateRules(section boxObject, target string, exists func(string) bool) e
 		return err
 	}
 	for i, rule := range rules {
-		for key := range rule {
-			if key != strings.ToLower(key) {
-				return fmt.Errorf("rules[%d]: field %q must be lowercase", i, key)
+		err := walkRule(rule, func(match boxObject) error {
+			for key := range match {
+				if key != strings.ToLower(key) {
+					return fmt.Errorf("field %q must be lowercase", key)
+				}
 			}
+			if target == "server" {
+				return validateDNSMatch(match)
+			}
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("rules[%d]: %w", i, err)
 		}
 		action, err := readField[string](rule, "action")
 		if err != nil {
@@ -430,4 +444,46 @@ func validateRules(section boxObject, target string, exists func(string) bool) e
 		}
 	}
 	return nil
+}
+
+// sing-box retries later DNS rules when an address limit rejects the answer.
+func validateDNSMatch(rule boxObject) error {
+	for key := range rule {
+		switch key {
+		case "ip_cidr", "ip_is_private", "ip_accept_any", "geoip", "rule_set_ip_cidr_accept_empty":
+			return fmt.Errorf("%s is unsupported in DNS rules with no upstream fallback", key)
+		}
+	}
+	tags, err := ruleSetTags(rule)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(tags, "avm-geoip-cn") {
+		return fmt.Errorf("avm-geoip-cn is unsupported in DNS rules with no upstream fallback")
+	}
+	return nil
+}
+
+func walkRule(rule boxObject, visit func(boxObject) error) error {
+	if err := visit(rule); err != nil {
+		return err
+	}
+	children, err := readField[[]boxObject](rule, "rules")
+	if err != nil {
+		return err
+	}
+	for _, child := range children {
+		if err := walkRule(child, visit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ruleSetTags(rule boxObject) ([]string, error) {
+	if raw, ok := rule["rule_set"]; ok && len(raw) > 0 && raw[0] == '"' {
+		tag, err := readField[string](rule, "rule_set")
+		return []string{tag}, err
+	}
+	return readField[[]string](rule, "rule_set")
 }

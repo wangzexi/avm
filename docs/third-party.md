@@ -19,6 +19,8 @@
 | github.com/sagernet/sing-box | v1.13.14 | GPL-3.0-or-later | Embedded proxy core: outbound protocols and `detour` chains |
 | github.com/miekg/dns | v1.1.72 | BSD-3-Clause | Decode and encode guest DNS messages for the embedded sing-box DNS router |
 | github.com/sagernet/sing | v0.8.11 | GPL-3.0-or-later | sing-box foundation library |
+| github.com/sagernet/tailscale | v1.92.4-sing-box-1.13-mod.7 | BSD-3-Clause | WireGuard 隧道、ACL 与 Tailscale 登录 |
+| github.com/go-json-experiment/json | v0.0.0-20260214004413-d219187c3433 | BSD-3-Clause | Tailscale 间接依赖，兼容 Go 1.27 的标准库 JSON API |
 | github.com/sagernet/gvisor | v0.0.0-20250811.0-sing-box-mod.1 | Apache-2.0 | User-space TCP/IP stack that terminates the guest's flows |
 
 Many further modules are pulled in transitively by sing-box.

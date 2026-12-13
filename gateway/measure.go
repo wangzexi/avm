@@ -8,6 +8,8 @@ import (
 	"net/http/httptrace"
 	"sync"
 	"time"
+
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 type siteResult struct {
@@ -46,7 +48,7 @@ func measureThrough(ctx context.Context, exit *SingExit, address, url string) si
 				named = address
 			}
 			ours, theirs := net.Pipe()
-			go exit.route(context.WithoutCancel(ctx), theirs, "10.77.0.2:50000", named)
+			go exit.route(ctx, theirs, M.ParseSocksaddr("10.77.0.2:50000"), M.ParseSocksaddr(named))
 			return ours, nil
 		},
 	}

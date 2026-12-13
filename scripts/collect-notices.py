@@ -5,7 +5,8 @@ import subprocess
 import sys
 
 TEMPLATE = "{{with .Module}}{{if not .Main}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}{{end}}"
-BUILDS = (("vm-go", [".", "./cmd/avm"]), ("gateway", ["-tags", "with_quic,with_utls", "."]))
+GATEWAY_TAGS = pathlib.Path(__file__).with_name("gateway-tags").read_text().strip()
+BUILDS = (("vm-go", [".", "./cmd/avm"]), ("gateway", ["-tags", GATEWAY_TAGS, "."]))
 NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT", "PATENTS")
 
 modules = set()

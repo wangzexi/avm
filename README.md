@@ -33,6 +33,10 @@ avm network route trace youtube.com
 
 线路改动立即生效。订阅链接和节点配置含密码，请勿贴到聊天、日志或版本库。
 
+在「Tailscale」设置页启用并登录，其他设备即可用 Tailscale IP 访问子电脑的端口。
+允许其他设备从这里上网时，需在后台批准出口节点，流量按子电脑线路分流。
+CLI 对应 `avm tailnet on`、`avm tailnet login-url` 和 `avm tailnet status`。
+
 ## 宿主端常用命令
 
 ```sh

@@ -26,8 +26,10 @@ func TestPlanRoutesUnmatchedAndEmptyAreBlocked(t *testing.T) {
 			}
 		}
 		DNS struct {
-			Final string
-			Rules []struct {
+			Final          string
+			DisableCache   bool `json:"disable_cache"`
+			ReverseMapping bool `json:"reverse_mapping"`
+			Rules          []struct {
 				Action string
 			}
 		}
@@ -38,6 +40,9 @@ func TestPlanRoutesUnmatchedAndEmptyAreBlocked(t *testing.T) {
 	if doc.Allow || doc.Route.Final != Block || len(doc.Route.Rules) != 5 ||
 		doc.Route.Rules[1].Outbound != Block || doc.Route.Rules[2].Outbound != Block || doc.Route.Rules[3].Outbound != Block || doc.Route.Rules[4].Outbound != Block || doc.DNS.Final != "plan-dns-block" || len(doc.DNS.Rules) != 3 {
 		t.Fatalf("an empty plan has an unblocked path: %s", b)
+	}
+	if doc.DNS.DisableCache || !doc.DNS.ReverseMapping {
+		t.Fatalf("plan must enable DNS caching and reverse mapping: %s", b)
 	}
 	for _, rule := range doc.DNS.Rules {
 		if rule.Action != "reject" {

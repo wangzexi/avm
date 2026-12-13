@@ -366,6 +366,21 @@ body.setup > nav, body.setup > .page { display:none !important; }
     </div>
   </div>
 </section>
+<section class="page" id="page-tailnet" hidden>
+  <div class="scroll">
+    <div class="card">
+      <div class="row"><div><b>加入 Tailscale 网络</b><small>其他设备可通过 Tailscale 地址访问子电脑的端口。</small></div><input type="checkbox" class="switch" id="tailnetJoin" aria-label="加入 Tailscale 网络"></div>
+      <div class="row"><div><b>允许其他设备从这里上网</b><small>使用子电脑的分流规则。出口节点需在 Tailscale 后台批准。</small></div><input type="checkbox" class="switch" id="tailnetExit" aria-label="允许其他设备从这里上网" checked></div>
+    </div>
+    <div class="card">
+      <div class="row"><div><b>状态</b><small id="tailnetProblem" class="warn" hidden></small></div><output id="tailnetState" aria-live="polite"></output><button class="primary" id="tailnetLogin" hidden>打开登录链接</button></div>
+      <div class="row" id="tailnetNameRow" hidden><div><b>节点名</b></div><output id="tailnetName" class="where"></output></div>
+      <div class="row" id="tailnetIPsRow" hidden><div><b>Tailscale IP</b><small id="tailnetIPs" class="where"></small></div></div>
+      <div class="row" id="tailnetApprovalRow" hidden><div><b>出口节点</b></div><output id="tailnetApproval"></output></div>
+      <button class="action danger" id="tailnetLogout" hidden>退出登录</button>
+    </div>
+  </div>
+</section>
 <section class="page" id="page-adv" hidden>
   <div class="scroll">
     <h2>共享</h2>
@@ -1043,7 +1058,8 @@ window.avmPlanUpdate = data => {
   if (data.action === 33) return showSetup(data.setup);
   if (data.action === 35) return showJourney(data);
   if (data.action === 29) {
-    if (data.settings) showSettings(data.settings);
+    if (data.tailnet) showTailnet(data.tailnet);
+    else if (data.settings) showSettings(data.settings);
     else $('update').disabled = false;
     if (data.message) toast(data.message);
     return;
@@ -1213,6 +1229,7 @@ $('save').onclick = () => {
 const pages = [
   ['net', '网络设置', icon('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>')],
   ['link', '电脑互通', icon('<path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/>')],
+  ['tailnet', 'Tailscale', icon('<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M8 6h8M7 8l4 8m6-8-4 8"/>')],
   ['adv', '高级设置', icon('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>')],
 ];
 function showPage(id) {
@@ -1221,6 +1238,7 @@ function showPage(id) {
     $('nav-' + key).toggleAttribute('aria-current', false);
   }
   $('nav-' + id).setAttribute('aria-current', 'page');
+  if (id === 'tailnet') sendSetting({op:'get-tailnet'});
 }
 for (const [key, label, picture] of pages) {
   const item = button('', () => showPage(key));
@@ -1231,6 +1249,44 @@ for (const [key, label, picture] of pages) {
 showPage('net');
 
 const sendSetting = request => send('settings', {request:JSON.stringify(request)});
+function showTailnet(state) {
+  $('tailnetJoin').checked = state.enabled;
+  $('tailnetExit').checked = state.exit;
+  $('tailnetState').textContent = ({
+    disabled:'已关闭', waiting_vm:'等待子电脑开机', starting:'正在启动', logout_pending:'等待子电脑开机退出登录',
+    connecting:'正在连接', login_required:'等待登录', connected:'已连接',
+    device_approval:'等待后台批准设备', disconnected:'已断开',
+  })[state.state] || '状态不可用';
+  const problem = ({
+    settings_unreadable:'无法读取 Tailscale 设置',
+    state_unavailable:'无法访问独立的 Tailscale 状态目录',
+    start_failed:'无法启动 Tailscale 节点',
+    control_unavailable:'暂时无法从 Tailscale 控制面取得状态',
+    host_addresses_unavailable:'无法读取宿主地址，已阻断 Tailscale 流量',
+    exit_update_failed:'更新出口节点申请失败',
+    logout_failed:'清除本机登录状态失败',
+    logout_local_only:'已清除本机登录。可在 Tailscale 后台移除旧节点。',
+  })[state.error];
+  $('tailnetProblem').hidden = !problem;
+  $('tailnetProblem').textContent = problem || '';
+  $('tailnetNameRow').hidden = !state.name;
+  $('tailnetName').textContent = state.name || '';
+  $('tailnetIPsRow').hidden = !state.ips?.length;
+  $('tailnetIPs').textContent = (state.ips || []).join('、');
+  $('tailnetApprovalRow').hidden = !state.exit || state.state !== 'connected';
+  $('tailnetApproval').textContent = state.waitingApproval ? '等待后台批准' : '已批准';
+  $('tailnetLogin').hidden = !state.loginAvailable;
+  $('tailnetLogout').hidden = !state.enabled && !state.savedLogin;
+}
+const tailnetAction = (name, on) => sendSetting({op:'tailnet', name, on});
+$('tailnetJoin').onchange = e => tailnetAction('join', e.target.checked);
+$('tailnetExit').onchange = e => tailnetAction('exit', e.target.checked);
+$('tailnetLogin').onclick = () => tailnetAction('open-login');
+$('tailnetLogout').onclick = () => tailnetAction('logout');
+setInterval(() => {
+  if (!$('page-tailnet').hidden && !document.hidden) sendSetting({op:'get-tailnet'});
+}, 2000);
+
 let settings;
 function showSettings(value) {
   settings = value;

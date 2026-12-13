@@ -27,6 +27,7 @@ import (
 	"github.com/sagernet/gvisor/pkg/tcpip/transport/udp"
 	"github.com/sagernet/gvisor/pkg/waiter"
 	"github.com/sagernet/sing/common"
+	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
 
@@ -223,9 +224,8 @@ func admits(exit Exit, address tcpip.Address) bool {
 
 func (g *Gateway) onSYN(r *tcp.ForwarderRequest) {
 	id := r.ID()
-	routed, _ := g.currentExit().(*SingExit)
-	standardDNS := id.LocalPort == 53 && routed != nil && routed.router != nil
-	if !standardDNS && !isHost(id.LocalAddress) && !admits(g.currentExit(), id.LocalAddress) {
+	exit, epoch := g.exitSnapshot()
+	if id.LocalPort != 53 && !isHost(id.LocalAddress) && !admits(exit, id.LocalAddress) {
 		r.Complete(false)
 		return
 	}
@@ -241,16 +241,24 @@ func (g *Gateway) onSYN(r *tcp.ForwarderRequest) {
 		r.Complete(false)
 		return
 	}
-	go g.serve(r, id)
+	go g.serve(r, id, exit, epoch)
 }
 
-func (g *Gateway) serve(r *tcp.ForwarderRequest, id stack.TransportEndpointID) {
+func (g *Gateway) serve(r *tcp.ForwarderRequest, id stack.TransportEndpointID, exit Exit, epoch uint64) {
 	defer func() {
 		g.mu.Lock()
 		delete(g.pending, id)
 		g.mu.Unlock()
 	}()
-	epoch := g.epoch.Load()
+	if g.epoch.Load() != epoch {
+		r.Complete(true)
+		return
+	}
+	routed, _ := exit.(*SingExit)
+	if id.LocalPort == 53 || (routed != nil && routed.router != nil && !isHost(id.LocalAddress)) {
+		g.serveRouted(r, id, exit, epoch)
+		return
+	}
 	ctx, cancel := context.WithTimeout(g.ctx, dialTimeout)
 	defer cancel()
 	if isHost(id.LocalAddress) {
@@ -263,11 +271,6 @@ func (g *Gateway) serve(r *tcp.ForwarderRequest, id stack.TransportEndpointID) {
 		return
 	}
 	target := net.JoinHostPort(id.LocalAddress.String(), fmt.Sprint(id.LocalPort))
-	exit := g.currentExit()
-	if routed, ok := exit.(*SingExit); ok && routed.router != nil {
-		g.serveRouted(r, id, routed, target, epoch)
-		return
-	}
 	if !allowedDestination(id.LocalAddress) {
 		r.Complete(false)
 		return
@@ -325,7 +328,7 @@ func (g *Gateway) relay(r *tcp.ForwarderRequest, upstream net.Conn, epoch uint64
 	f.guest.Close()
 }
 
-func (g *Gateway) serveRouted(r *tcp.ForwarderRequest, id stack.TransportEndpointID, exit *SingExit, target string, epoch uint64) {
+func (g *Gateway) serveRouted(r *tcp.ForwarderRequest, id stack.TransportEndpointID, exit Exit, epoch uint64) {
 	var queue waiter.Queue
 	endpoint, err := r.CreateEndpoint(&queue)
 	if err != nil {
@@ -349,28 +352,19 @@ func (g *Gateway) serveRouted(r *tcp.ForwarderRequest, id stack.TransportEndpoin
 		resetFlow(f)
 		return
 	}
-	conn := &routedGuestConn{TCPConn: f.guest, done: cancel}
-	source := net.JoinHostPort(id.RemoteAddress.String(), fmt.Sprint(id.RemotePort))
 	if id.LocalPort == 53 {
-		exit.serveDNS(ctx, conn)
+		serveDNSStream(ctx, f.guest, func(ctx context.Context, query []byte) ([]byte, error) {
+			return g.resolveAt(ctx, exit, epoch, query)
+		})
 		return
 	}
 	if !admits(exit, id.LocalAddress) {
 		resetFlow(f)
 		return
 	}
-	exit.route(ctx, conn, source, target)
-	<-ctx.Done()
-}
-
-type routedGuestConn struct {
-	*gonet.TCPConn
-	done context.CancelFunc
-}
-
-func (c *routedGuestConn) Close() error {
-	c.done()
-	return c.TCPConn.Close()
+	source := M.SocksaddrFrom(netip.AddrFrom4(id.RemoteAddress.As4()), id.RemotePort)
+	target := M.SocksaddrFrom(netip.AddrFrom4(id.LocalAddress.As4()), id.LocalPort)
+	exit.(*SingExit).route(ctx, f.guest, source, target)
 }
 
 // closeWrite relays the guest's FIN to the exit when the connection can
@@ -386,14 +380,20 @@ func closeWrite(c net.Conn) {
 // guest reconnect at once. It is used when the exit is switched on purpose.
 func (g *Gateway) ResetFlows() {
 	g.mu.Lock()
-	flows := make([]*flow, 0, len(g.flows))
-	for f := range g.flows {
-		flows = append(flows, f)
-	}
+	flows := g.activeFlows()
 	g.mu.Unlock()
 	for _, f := range flows {
 		resetFlow(f)
 	}
+}
+
+// activeFlows is read with g.mu held.
+func (g *Gateway) activeFlows() []*flow {
+	flows := make([]*flow, 0, len(g.flows))
+	for f := range g.flows {
+		flows = append(flows, f)
+	}
+	return flows
 }
 
 func resetFlow(f *flow) {
@@ -407,33 +407,30 @@ func resetFlow(f *flow) {
 	f.guest.Close()
 }
 
-// SwitchExit replaces the exit and resets all existing connections. The
-// epoch bump comes first so a dial still in flight on the old exit is dropped.
+// SwitchExit retires the old policy before new flows can take a snapshot.
 func (g *Gateway) SwitchExit(exit Exit) {
 	g.mu.Lock()
-	g.exit = exit
-	g.mu.Unlock()
+	if old, ok := g.exit.(*SingExit); ok && old != exit {
+		old.cancel()
+	}
 	g.epoch.Add(1)
-	g.ResetFlows()
-}
-
-// SetResolver changes the upstream DNS server used for guest queries.
-func (g *Gateway) SetResolver(address string) {
-	g.mu.Lock()
-	g.dns = address
+	g.exit = exit
+	flows := g.activeFlows()
 	g.mu.Unlock()
-}
-
-func (g *Gateway) resolver() string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.dns
+	for _, f := range flows {
+		resetFlow(f)
+	}
 }
 
 func (g *Gateway) currentExit() Exit {
+	exit, _ := g.exitSnapshot()
+	return exit
+}
+
+func (g *Gateway) exitSnapshot() (Exit, uint64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.exit
+	return g.exit, g.epoch.Load()
 }
 
 func (g *Gateway) onUDP(r *udp.ForwarderRequest) bool {
@@ -474,26 +471,33 @@ func (g *Gateway) onUDP(r *udp.ForwarderRequest) bool {
 	return true
 }
 
-// resolve forwards one DNS query over TCP through the exit. The upstream
-// resolver comes from the configuration, never from the guest.
+// resolve uses the active policy even when the guest sends DNS to another IP.
 func (g *Gateway) resolve(query []byte) ([]byte, error) {
-	if len(query) < 12 || len(query) > 65535 {
-		return nil, errors.New("bad query")
-	}
-	if reply, ok := answerHost(query); ok {
-		return reply, nil
-	}
 	ctx, cancel := context.WithTimeout(g.ctx, dnsTimeout)
 	defer cancel()
-	exit := g.currentExit()
-	if routed, ok := exit.(*SingExit); ok && routed.router != nil {
-		return routed.resolve(ctx, query)
+	exit, epoch := g.exitSnapshot()
+	return g.resolveAt(ctx, exit, epoch, query)
+}
+
+func (g *Gateway) resolveAt(ctx context.Context, exit Exit, epoch uint64, query []byte) ([]byte, error) {
+	server := g.dns
+	if routed, ok := exit.(*SingExit); ok {
+		server = routed.dns
 	}
-	c, err := exit.DialContext(ctx, g.resolver())
+	reply, err := resolveDNS(ctx, exit, server, query)
+	if g.epoch.Load() != epoch {
+		return nil, errors.New("gateway exit changed")
+	}
+	return reply, err
+}
+
+func resolveThroughChain(ctx context.Context, exit Exit, server string, query []byte) ([]byte, error) {
+	c, err := exit.DialContext(ctx, server)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
+	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
 	_ = c.SetDeadline(time.Now().Add(dnsTimeout))
 	msg := make([]byte, 2+len(query))
 	binary.BigEndian.PutUint16(msg, uint16(len(query)))

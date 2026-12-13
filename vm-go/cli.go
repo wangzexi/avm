@@ -26,7 +26,7 @@ import (
 // The command line does what the settings window does, through the same code,
 // so that someone's AI can set the application up without the window.
 
-const cliUsage = `命令按设置窗口的三页分组。
+const cliUsage = `命令按设置窗口分组。
 
   avm status                                  所有现状（JSON）
 
@@ -52,6 +52,13 @@ const cliUsage = `命令按设置窗口的三页分组。
   例：avm network route set ai "节点A,节点B"      # AI 流量在 A、B 里选快的
   例：avm network route set other 节点A 节点C     # 先经过 A，再经过 C
   节点用 list 里的 id 或名字指定。改动网络立即生效，不用重启子电脑。
+
+Tailscale：avm tailnet ...
+  avm tailnet on|off                          启用或暂停 Tailscale 接入
+  avm tailnet status                          节点、地址、登录与出口批准状态（JSON）
+  avm tailnet login-url                       输出当前登录链接
+  avm tailnet exit on|off                     申请或停止提供出口节点
+  avm tailnet logout                          退出登录并关闭接入
 
 电脑互通：avm link ...
   avm link folder list                         共享文件夹
@@ -105,6 +112,8 @@ func (c cli) run(args []string) error {
 		return c.status()
 	case "network":
 		return c.network(rest)
+	case "tailnet":
+		return c.tailnet(rest)
 	case "link":
 		return c.link(rest)
 	case "advanced":
@@ -116,8 +125,6 @@ func (c cli) run(args []string) error {
 	}
 	return fmt.Errorf("没有 %q 这个命令\n\n%s", verb, cliUsage)
 }
-
-// The three groups are the pages of the settings window.
 
 func (c cli) network(args []string) error {
 	if len(args) > 0 {
@@ -644,8 +651,9 @@ func (c cli) status() error {
 		}
 	}
 	p := loadPreferences(c.w.root)
+	tailnet, _ := profile.ReadTailnet(c.w.root, running)
 	return c.json(map[string]any{
-		"version": update.Version(), "profile": c.w.root,
+		"version": update.Version(), "profile": c.w.root, "tailnet": tailnet,
 		"vm":       map[string]any{"exists": state.Guest, "running": running},
 		"network":  network,
 		"link":     map[string]any{"folders": shared, "hostControl": p.HostControl, "guestControl": p.GuestControl},

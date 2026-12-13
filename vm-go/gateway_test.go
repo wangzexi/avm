@@ -20,7 +20,7 @@ func TestGatewayRestart(t *testing.T) {
 	if err := os.WriteFile(launcher, script, 0700); err != nil {
 		t.Fatal(err)
 	}
-	stop, err := superviseGateway(launcher, pidPath, "", nil)
+	stop, err := superviseGateway(launcher, pidPath, "", root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestReplacedGatewayIsRestarted(t *testing.T) {
 	}
 	defer nic.Close()
 	install("old")
-	stop, err := superviseGateway(program, "config", "mac", nic)
+	stop, err := superviseGateway(program, "config", "mac", dir, nic)
 	if err != nil {
 		t.Fatal(err)
 	}

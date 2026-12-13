@@ -1,0 +1,1 @@
+with_quic,with_utls,with_gvisor,with_tailscale,ts_omit_peerapiserver,ts_omit_portmapper,ts_omit_c2n,ts_omit_captiveportal,ts_omit_useproxy

@@ -113,3 +113,35 @@ func TestCommandLineSwitches(t *testing.T) {
 		t.Fatalf("status: %s %v", status, err)
 	}
 }
+
+func TestCommandLineTailnetSwitchesAndStatus(t *testing.T) {
+	_, run := testCLI(t)
+	for _, args := range [][]string{{"tailnet", "on"}, {"tailnet", "exit", "off"}} {
+		if _, err := run(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := run("status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Tailnet struct {
+			Enabled bool
+			Exit    bool
+			State   string
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &s); err != nil || !s.Tailnet.Enabled || s.Tailnet.Exit || s.Tailnet.State != "waiting_vm" {
+		t.Fatalf("status = %+v (%v)", s, err)
+	}
+	if _, err := run("tailnet", "login-url"); err == nil {
+		t.Fatal("returned a login URL with no gateway running")
+	}
+	if _, err := run("tailnet", "logout"); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := run("tailnet", "status"); err != nil || !strings.Contains(raw, `"state": "disabled"`) {
+		t.Fatalf("tailnet status after logout = %s (%v)", raw, err)
+	}
+}

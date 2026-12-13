@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"local.avm/vm/internal/diskgrow"
+	"local.avm/vm/internal/profile"
 	"local.avm/vm/internal/share"
 	"local.avm/vm/internal/update"
 )
@@ -143,6 +144,8 @@ func (w *routingWindow) changeSettings(input string) error {
 	switch request.Op {
 	case "get":
 		return nil
+	case "tailnet":
+		return w.tailnetAction(request.Name, request.On)
 	case "share":
 		return toggleShare(w.root, w.home, request.Path)
 	case "pref":
@@ -226,6 +229,22 @@ func (w *routingWindow) settingsAction(action int, input string) error {
 	if action == C.avmActionAddShare {
 		err = addShare(w.root, w.home, input)
 	} else {
+		var request struct {
+			Op string `json:"op"`
+		}
+		if len(input) <= 8<<10 && json.Unmarshal([]byte(input), &request) == nil &&
+			(request.Op == "tailnet" || request.Op == "get-tailnet") {
+			if request.Op == "tailnet" {
+				err = w.changeSettings(input)
+			}
+			state, _ := profile.ReadTailnet(w.root, guestPID(w.root) != 0)
+			reply := map[string]any{"action": C.avmActionSettings, "tailnet": state}
+			if err != nil {
+				reply["message"] = err.Error()
+			}
+			send(reply)
+			return nil
+		}
 		err = w.changeSettings(input)
 	}
 	state, readErr := readSettingsState(w.root, w.home)

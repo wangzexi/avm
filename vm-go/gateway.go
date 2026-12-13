@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func superviseGateway(path, config, mac string, nic *os.File) (func(), error) {
+func superviseGateway(path, config, mac, root string, nic *os.File) (func(), error) {
 	reload := make(chan os.Signal, 1)
 	signal.Notify(reload, syscall.SIGHUP)
 	stop := make(chan struct{})
@@ -20,6 +20,7 @@ func superviseGateway(path, config, mac string, nic *os.File) (func(), error) {
 	start := func() (*exec.Cmd, <-chan error, error) {
 		program, _ = os.Stat(path)
 		process := exec.Command(path, config, mac)
+		process.Env = append(os.Environ(), "AVM_PROFILE_ROOT="+root)
 		process.Stdin, process.Stdout, process.Stderr = nic, os.Stdout, os.Stderr
 		if err := process.Start(); err != nil {
 			return nil, nil, err

@@ -4,6 +4,7 @@ import (
 	"embed"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -42,14 +43,16 @@ func addRuleSets(route boxObject, sections ...boxObject) error {
 			return err
 		}
 		for _, rule := range rules {
-			tags, err := readField[[]string](rule, "rule_set")
-			if err != nil {
-				return err
-			}
-			for _, tag := range tags {
-				if _, ok := ruleSets[tag]; ok {
-					used[tag] = true
+			if err := walkRule(rule, func(match boxObject) error {
+				tags, err := ruleSetTags(match)
+				for _, tag := range tags {
+					if _, ok := ruleSets[tag]; ok {
+						used[tag] = true
+					}
 				}
+				return err
+			}); err != nil {
+				return err
 			}
 		}
 	}
@@ -60,8 +63,13 @@ func addRuleSets(route boxObject, sections ...boxObject) error {
 	if err != nil {
 		return err
 	}
-	var definitions []map[string]string
+	var tags []string
 	for tag := range used {
+		tags = append(tags, tag)
+	}
+	slices.Sort(tags)
+	var definitions []map[string]string
+	for _, tag := range tags {
 		definitions = append(definitions, map[string]string{"type": "local", "tag": tag, "format": "binary", "path": filepath.Join(directory, ruleSets[tag])})
 	}
 	setField(route, "rule_set", definitions)

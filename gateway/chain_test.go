@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// socksServer is a minimal no-auth SOCKS5 CONNECT server. It records what each
+// socksServer is a minimal no-auth SOCKS5 test server. It records what each
 // client asked for, so a test can see that hop N really went through hop N-1.
 type socksServer struct {
 	addr     string
@@ -24,16 +24,22 @@ type socksServer struct {
 	// real traffic through the chain without any real destination.
 	remap string
 	// keep is the one target that is never remapped (the DNS probe).
-	keep string
+	keep        string
+	serveTarget func(string, net.Conn)
 }
 
 func startSocks(t *testing.T) *socksServer {
+	t.Helper()
+	return startSocksWithTarget(t, nil)
+}
+
+func startSocksWithTarget(t *testing.T, serveTarget func(string, net.Conn)) *socksServer {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &socksServer{addr: l.Addr().String(), listener: l}
+	s := &socksServer{addr: l.Addr().String(), listener: l, serveTarget: serveTarget}
 	t.Cleanup(func() { l.Close() })
 	go func() {
 		for {
@@ -58,13 +64,17 @@ func (s *socksServer) serve(c net.Conn) {
 	}
 	_, _ = c.Write([]byte{5, 0})
 	req := make([]byte, 4)
-	if _, err := io.ReadFull(c, req); err != nil || req[1] != 1 {
+	if _, err := io.ReadFull(c, req); err != nil {
 		return
 	}
 	var host string
 	switch req[3] {
 	case 1:
 		ip := make([]byte, 4)
+		_, _ = io.ReadFull(c, ip)
+		host = net.IP(ip).String()
+	case 4:
+		ip := make([]byte, 16)
 		_, _ = io.ReadFull(c, ip)
 		host = net.IP(ip).String()
 	case 3:
@@ -77,11 +87,27 @@ func (s *socksServer) serve(c net.Conn) {
 		return
 	}
 	port := make([]byte, 2)
-	_, _ = io.ReadFull(c, port)
+	if _, err := io.ReadFull(c, port); err != nil {
+		return
+	}
+	switch req[1] {
+	case 3:
+		s.serveUDP(c)
+		return
+	case 1:
+	default:
+		return
+	}
 	target := net.JoinHostPort(host, fmt.Sprint(binary.BigEndian.Uint16(port)))
 	s.mu.Lock()
 	s.requests = append(s.requests, target)
 	s.mu.Unlock()
+	success := []byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	if s.serveTarget != nil {
+		_, _ = c.Write(success)
+		s.serveTarget(target, c)
+		return
+	}
 	dial := target
 	if s.remap != "" && target != s.keep {
 		dial = s.remap
@@ -92,7 +118,7 @@ func (s *socksServer) serve(c net.Conn) {
 		return
 	}
 	defer up.Close()
-	_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+	_, _ = c.Write(success)
 	go func() {
 		_, _ = io.Copy(up, c)
 		if tc, ok := up.(*net.TCPConn); ok {
@@ -100,6 +126,45 @@ func (s *socksServer) serve(c net.Conn) {
 		}
 	}()
 	_, _ = io.Copy(c, up)
+}
+
+// The fake relay echoes a UDP datagram with its original SOCKS address.
+func (s *socksServer) serveUDP(control net.Conn) {
+	relay, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		return
+	}
+	defer relay.Close()
+	port := relay.LocalAddr().(*net.UDPAddr).Port
+	if _, err := control.Write([]byte{5, 0, 0, 1, 127, 0, 0, 1, byte(port >> 8), byte(port)}); err != nil {
+		return
+	}
+	go func() {
+		_, _ = io.Copy(io.Discard, control)
+		_ = relay.Close()
+	}()
+	buf := make([]byte, 65535)
+	for {
+		n, addr, err := relay.ReadFromUDP(buf)
+		if err != nil {
+			return
+		}
+		switch {
+		case n >= 10 && buf[3] == 1:
+			ip, port := net.IP(buf[4:8]), binary.BigEndian.Uint16(buf[8:10])
+			s.mu.Lock()
+			s.requests = append(s.requests, net.JoinHostPort(ip.String(), fmt.Sprint(port)))
+			s.mu.Unlock()
+		case n >= 22 && buf[3] == 4:
+			ip, port := net.IP(buf[4:20]), binary.BigEndian.Uint16(buf[20:22])
+			s.mu.Lock()
+			s.requests = append(s.requests, net.JoinHostPort(ip.String(), fmt.Sprint(port)))
+			s.mu.Unlock()
+		default:
+			continue
+		}
+		_, _ = relay.WriteToUDP(buf[:n], addr)
+	}
 }
 
 func (s *socksServer) seen() []string {

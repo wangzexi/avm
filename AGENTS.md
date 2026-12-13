@@ -13,7 +13,7 @@
 
 ## 工程约束
 
-- 核心不变式(fail-closed):**VM 的流量只能经由已配置的出站离开。** 不允许存在任何直连、降级或自动回退的代码路径。(三个由用户明确要求的例外:线路页显式选择的「宿主直连」、「局域网」规则,以及来宾访问 `host` 到宿主回环的中继,见 `docs/design/go-gateway.md` 和 `docs/design/network-plan.md`。)每引入一条新的出站相关路径,就要有对应的测试证明失败时是阻断而不是直连。
+- 核心不变式(fail-closed):**VM 的流量只能经由已配置的出站离开。** 不允许存在任何直连、降级或自动回退的代码路径。(用户明确要求的例外:线路页显式选择的「宿主直连」、「局域网」规则,来宾访问 `host` 到宿主回环的中继,以及启用后仅 Tailscale 隧道自身的控制面、DERP、WireGuard 打洞与传输走宿主网络(出口节点的载荷仍经 AVM 分流),见 `docs/design/tailnet-integration.md`、`docs/design/go-gateway.md` 和 `docs/design/network-plan.md`。)每引入一条新的出站相关路径,就要有对应的测试证明失败时是阻断而不是直连。
 - 语言:网络核心、VM 与界面都用 Go(`gofmt`、`go vet` 通过);来宾 Agent 用 Swift(Swift Package)。
 - 不复制或改写 Tart、UTM 的源码(许可证问题);只参考行为和 Apple 的公开文档。新增依赖要在 `docs/third-party.md` 登记名称、版本和许可证;项目整体按 GPL-3.0 开源,sing-box 可以链接进 Go 网关;其他 GPL/LGPL 依赖仍需先登记再使用,Tart 必须保持为独立外部程序。
 - 每个任务带测试。注释风格保持克制:只写"为什么",不复述代码。
