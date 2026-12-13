@@ -80,6 +80,12 @@ defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser "$user"
 defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
 pmset -a sleep 0 displaysleep 0
 
+# A guest's disk is small: a macOS update is fetched only when the user asks.
+# Checking and the security data updates stay on.
+updates=/Library/Preferences/com.apple.SoftwareUpdate
+defaults write "$updates" AutomaticDownload -bool false
+defaults write "$updates" AutomaticallyInstallMacOSUpdates -bool false
+
 # The file whose place was taken to get a daemon owned by root.
 chown root:wheel /private/etc/networks
 rm -f /Library/LaunchDaemons/local.avm.firstboot.plist
