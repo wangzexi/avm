@@ -17,5 +17,7 @@ fi
 (cd app && swift build "${swift_flags[@]}")
 # The host side of the command channel is tested against the agent itself.
 (cd vm-go && AVM_AGENT="$PWD/../app/.build/debug/avm-agent" go test ./... && go vet ./...)
-(cd gateway && export GOEXPERIMENT=nojsonv2 && test -z "$(gofmt -l .)" && go vet -tags "$gateway_tags" ./... && go test -tags "$gateway_tags" -race ./...)
+(cd gateway && export GOEXPERIMENT=nojsonv2 && test -z "$(gofmt -l .)" && go vet -tags "$gateway_tags" ./... && go test -tags "$gateway_tags" ./... &&
+  # gvisor 在竞态检测下空闲时也忙等，端到端用例在少核机器上会超时，只在上面跑。
+  go test -tags "$gateway_tags" -race -skip "BothIngresses|TailnetExit|GuestBytesThroughRealChain" ./...)
 echo "check ok"
