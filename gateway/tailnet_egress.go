@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
-	"github.com/sagernet/gvisor/pkg/tcpip"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
@@ -26,10 +25,12 @@ type tailnetEgress func() ([]net.Addr, error)
 
 var errTailnetHost = errors.New("tailnet host destination refused")
 
-func (host tailnetEgress) check(ctx context.Context, addresses ...netip.Addr) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+func tailnetHost(ctx context.Context) tailnetEgress {
+	host, _ := ctx.Value(tailnetEgressKey{}).(tailnetEgress)
+	return host
+}
+
+func (host tailnetEgress) check(addresses ...netip.Addr) error {
 	local, err := hostAddresses(host)
 	if err != nil {
 		return err
@@ -62,7 +63,7 @@ type guardedDirect struct {
 }
 
 func (d *guardedDirect) needsGuard(ctx context.Context) bool {
-	if ctx.Value(tailnetEgressKey{}) != nil {
+	if tailnetHost(ctx) != nil {
 		return true
 	}
 	metadata := adapter.ContextFrom(ctx)
@@ -85,14 +86,13 @@ func (d *guardedDirect) addresses(ctx context.Context, dst M.Socksaddr, ips []ne
 		return nil, errors.New("direct route resolved to no addresses")
 	}
 	if host != nil {
-		if err := host.check(ctx, ips...); err != nil {
+		if err := host.check(ips...); err != nil {
 			return nil, err
 		}
 	}
 	if d.Tag() == hostDirect {
 		for _, ip := range ips {
-			ip = ip.Unmap()
-			if !ip.Is4() || !allowedDestination(tcpip.AddrFrom4(ip.As4())) {
+			if !allowedDestination(ip.Unmap()) {
 				return nil, errors.New("host direct requires a public IPv4 destination")
 			}
 		}
@@ -115,7 +115,7 @@ func (d *guardedDirect) DialParallel(ctx context.Context, network string, dst M.
 }
 
 func (d *guardedDirect) DialParallelNetwork(ctx context.Context, network string, dst M.Socksaddr, ips []netip.Addr, strategy *C.NetworkStrategy, types, fallback []C.InterfaceType, delay time.Duration) (net.Conn, error) {
-	host, tailnet := ctx.Value(tailnetEgressKey{}).(tailnetEgress)
+	host := tailnetHost(ctx)
 	if !d.needsGuard(ctx) {
 		return d.Outbound.DialParallelNetwork(ctx, network, dst, ips, strategy, types, fallback, delay)
 	}
@@ -124,28 +124,23 @@ func (d *guardedDirect) DialParallelNetwork(ctx context.Context, network string,
 		return nil, err
 	}
 	conn, err := d.Outbound.DialParallelNetwork(ctx, network, dst, ips, strategy, types, fallback, delay)
-	if err == nil && tailnet && network == "udp" {
-		conn = &guardedUDPConn{Conn: conn, ctx: ctx, host: host}
+	if err == nil && host != nil && network == "udp" {
+		conn = &guardedUDPConn{Conn: conn, host: host}
 	}
 	return conn, err
 }
 
 func (d *guardedDirect) ListenPacket(ctx context.Context, dst M.Socksaddr) (net.PacketConn, error) {
-	conn, _, err := d.ListenPacketWithDestination(ctx, dst)
+	if tailnetHost(ctx) == nil {
+		return d.Outbound.ListenPacket(ctx, dst)
+	}
+	conn, _, err := d.ListenSerialNetworkPacket(ctx, dst, nil, nil, nil, nil, 0)
 	return conn, err
 }
 
-func (d *guardedDirect) ListenPacketWithDestination(ctx context.Context, dst M.Socksaddr) (net.PacketConn, netip.Addr, error) {
-	if ctx.Value(tailnetEgressKey{}) == nil {
-		conn, err := d.Outbound.ListenPacket(ctx, dst)
-		return conn, netip.Addr{}, err
-	}
-	return d.ListenSerialNetworkPacket(ctx, dst, nil, nil, nil, nil, 0)
-}
-
 func (d *guardedDirect) ListenSerialNetworkPacket(ctx context.Context, dst M.Socksaddr, ips []netip.Addr, strategy *C.NetworkStrategy, types, fallback []C.InterfaceType, delay time.Duration) (net.PacketConn, netip.Addr, error) {
-	host, tailnet := ctx.Value(tailnetEgressKey{}).(tailnetEgress)
-	if !tailnet {
+	host := tailnetHost(ctx)
+	if host == nil {
 		return d.Outbound.ListenSerialNetworkPacket(ctx, dst, ips, strategy, types, fallback, delay)
 	}
 	ips, err := d.addresses(ctx, dst, ips, host)
@@ -154,19 +149,19 @@ func (d *guardedDirect) ListenSerialNetworkPacket(ctx context.Context, dst M.Soc
 	}
 	conn, address, err := d.Outbound.ListenSerialNetworkPacket(ctx, dst, ips, strategy, types, fallback, delay)
 	if err == nil {
-		conn = &guardedPacketConn{PacketConn: conn, ctx: ctx, host: host}
+		conn = &guardedPacketConn{PacketConn: conn, host: host}
 	}
 	return conn, address, err
 }
 
+// DNS transports reuse sockets after the context that opened them has ended.
 type guardedUDPConn struct {
 	net.Conn
-	ctx  context.Context
 	host tailnetEgress
 }
 
 func (c *guardedUDPConn) Write(p []byte) (int, error) {
-	if err := c.host.check(c.ctx, M.SocksaddrFromNet(c.RemoteAddr()).Addr); err != nil {
+	if err := c.host.check(M.AddrFromNet(c.RemoteAddr())); err != nil {
 		return 0, err
 	}
 	return c.Conn.Write(p)
@@ -174,13 +169,11 @@ func (c *guardedUDPConn) Write(p []byte) (int, error) {
 
 type guardedPacketConn struct {
 	net.PacketConn
-	ctx  context.Context
 	host tailnetEgress
 }
 
 func (c *guardedPacketConn) WriteTo(p []byte, to net.Addr) (int, error) {
-	address := M.SocksaddrFromNet(to).Addr
-	if err := c.host.check(c.ctx, address); err != nil {
+	if err := c.host.check(M.AddrFromNet(to)); err != nil {
 		return 0, err
 	}
 	return c.PacketConn.WriteTo(p, to)
@@ -220,8 +213,11 @@ type guardedDNS struct {
 }
 
 func (d *guardedDNS) Exchange(ctx context.Context, message *dns.Msg) (*dns.Msg, error) {
-	if host, ok := ctx.Value(tailnetEgressKey{}).(tailnetEgress); ok {
-		if err := host.check(ctx, d.server); err != nil {
+	if host := tailnetHost(ctx); host != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := host.check(d.server); err != nil {
 			return nil, err
 		}
 	}

@@ -13,21 +13,9 @@ import (
 
 func TestHostNameIsAnsweredLocally(t *testing.T) {
 	ask := func(name string, kind uint16) (*dns.Msg, bool) {
-		var q dns.Msg
-		q.SetQuestion(name, kind)
-		wire, err := q.Pack()
-		if err != nil {
-			t.Fatal(err)
-		}
-		reply, ok := answerHost(wire)
-		if !ok {
-			return nil, false
-		}
-		var m dns.Msg
-		if err := m.Unpack(reply); err != nil {
-			t.Fatal(err)
-		}
-		return &m, true
+		query := new(dns.Msg).SetQuestion(name, kind)
+		reply, err := resolveDNS(context.Background(), deadExit{}, "", query)
+		return reply, err == nil
 	}
 	if m, ok := ask("Host.", dns.TypeA); !ok || len(m.Answer) != 1 || !m.Answer[0].(*dns.A).A.Equal(net.IP(hostIP[:])) {
 		t.Fatalf("A: %v %v", ok, m)

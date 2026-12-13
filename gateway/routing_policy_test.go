@@ -59,6 +59,31 @@ func startPolicy(t *testing.T, doc string) *SingExit {
 	return exit
 }
 
+func TestBothIngressesUseIPAndDefaultWhenWebPrefaceIsUnrecognized(t *testing.T) {
+	ipRoute, fallback := startSocksWithTarget(t, func(_ string, conn net.Conn) { echo(conn) }), startSocksWithTarget(t, func(_ string, conn net.Conn) { echo(conn) })
+	exit := startPolicy(t, fmt.Sprintf(`{
+		"outbounds":[%s,%s],
+		"route":{"rules":[{"ip_cidr":["203.0.113.9/32"],"port":[80],"outbound":"ip"}],"final":"default"}
+	}`, planTestSOCKS(t, ipRoute.addr, "ip"), planTestSOCKS(t, fallback.addr, "default")))
+	_, clients := policyClients(t, exit)
+	for name, dial := range clients {
+		t.Run(name, func(t *testing.T) {
+			if err := tcpExchange(t, dial, 80, [][]byte{[]byte("BINARY payload\r\n")}, 0); err != nil {
+				t.Fatal("unknown HTTP preface:", err)
+			}
+			if err := tcpExchange(t, dial, 443, [][]byte{{22, 0, 0, 0, 0, 1}}, 0); err != nil {
+				t.Fatal("unknown TLS preface:", err)
+			}
+		})
+	}
+	for proxy, port := range map[*socksServer]uint16{ipRoute: 80, fallback: 443} {
+		want := netip.AddrPortFrom(policyTarget, port).String()
+		if got := proxy.seen(); len(got) != len(clients) || got[0] != want || got[1] != want {
+			t.Fatalf("port %d reached %v", port, got)
+		}
+	}
+}
+
 func tcpExchange(t *testing.T, dial policyClient, port uint16, fragments [][]byte, gap time.Duration) error {
 	t.Helper()
 	conn, err := dial(t, "tcp", port)

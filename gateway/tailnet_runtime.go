@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -67,7 +68,7 @@ func (r *tailnetRuntime) step(ctx context.Context, name string) tailnetStatus {
 	}
 	if cfg.Logout != "" {
 		status.Error = r.applyLogout(ctx, cfg.Logout)
-		if status.Error == "logout_failed" || !cfg.Enabled {
+		if status.Error == "logout_failed" {
 			return status
 		}
 	}
@@ -167,4 +168,44 @@ func tailnetProfile(configPath string) string {
 		return path
 	}
 	return filepath.Dir(configPath)
+}
+
+type tailnetSettings struct {
+	Enabled bool   `json:"tailnetEnabled"`
+	Exit    bool   `json:"tailnetExit"`
+	Logout  string `json:"tailnetLogout"`
+}
+
+type tailnetStatus struct {
+	Enabled         bool     `json:"enabled"`
+	Exit            bool     `json:"exit"`
+	State           string   `json:"state"`
+	Name            string   `json:"name,omitempty"`
+	IPs             []string `json:"ips,omitempty"`
+	WaitingApproval bool     `json:"waitingApproval"`
+	LoginURL        string   `json:"loginURL,omitempty"`
+	Error           string   `json:"error,omitempty"`
+	Updated         int64    `json:"updated"`
+}
+
+func readTailnetSettings(root string) (tailnetSettings, error) {
+	cfg := tailnetSettings{Exit: true}
+	err := readPrivateJSON(filepath.Join(root, "config.json"), &cfg)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return cfg, err
+}
+
+func writeTailnetStatus(root string, status tailnetStatus) error {
+	status.Updated = time.Now().Unix()
+	return writePrivateJSON(root, "tailnet-status.json", status)
+}
+
+func readPrivateJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, v)
 }

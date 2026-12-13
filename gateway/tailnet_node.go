@@ -258,7 +258,7 @@ func (n *tailnetNode) serve(ctx context.Context, conn net.Conn, network string, 
 		n.gateway.serveTailnetGuest(ctx, conn, network, dst.Port())
 		return
 	}
-	if host.check(ctx, dst.Addr()) != nil {
+	if host.check(dst.Addr()) != nil {
 		return
 	}
 	n.gateway.serveTailnetExit(ctx, exit, conn, network, src, dst)

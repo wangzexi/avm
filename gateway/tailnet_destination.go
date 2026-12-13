@@ -43,29 +43,52 @@ func hostAddresses(list func() ([]net.Addr, error)) ([]netip.Addr, error) {
 // classifyTailnetDestination needs the original destination, before any
 // endpoint rewrites its own addresses to loopback.
 func classifyTailnetDestination(destination netip.Addr, node, host []netip.Addr, allowExit bool) tailnetDestination {
-	if !destination.IsValid() || destination.Zone() != "" {
+	if destination.Zone() != "" {
 		return tailnetReject
 	}
 	destination = destination.Unmap()
-	if !destination.IsGlobalUnicast() || destination.IsLoopback() || slices.Contains(host, destination) {
+	if !destination.IsGlobalUnicast() || slices.Contains(host, destination) {
 		return tailnetReject
 	}
-	for _, address := range node {
-		if address.IsValid() && address.Unmap() == destination {
-			return tailnetGuest
-		}
+	if slices.Contains(node, destination) {
+		return tailnetGuest
 	}
-	if allowExit && !slices.ContainsFunc(tailnetForbidden, func(p netip.Prefix) bool { return p.Contains(destination) }) {
+	if allowExit && !guestSubnet.Contains(destination) && !tailnetIPv6.Contains(destination) && !containsIP(reservedHostPrefixes, destination) {
 		return tailnetExit
 	}
 	return tailnetReject
 }
 
-var tailnetForbidden = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("10.77.0.0/24"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("fd7a:115c:a1e0::/48"),
+var (
+	guestSubnet = netip.PrefixFrom(netip.AddrFrom4(gatewayIP), 24).Masked()
+	tailnetIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+	tailnetIPv4 = netip.MustParsePrefix("100.64.0.0/10")
+	lanPrefixes = []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+		tailnetIPv4,
+	}
+	reservedHostPrefixes = []netip.Prefix{
+		tailnetIPv4,
+		netip.MustParsePrefix("198.18.0.0/15"),
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("240.0.0.0/4"),
+	}
+)
+
+func containsIP(networks []netip.Prefix, ip netip.Addr) bool {
+	return slices.ContainsFunc(networks, func(network netip.Prefix) bool { return network.Contains(ip) })
+}
+
+// Without the LAN opt-in, even the configured proxy only receives public destinations.
+func allowedDestination(ip netip.Addr) bool {
+	return ip.Is4() && ip.IsGlobalUnicast() && !ip.IsPrivate() && !containsIP(reservedHostPrefixes, ip)
+}
+
+func admits(exit Exit, ip netip.Addr) bool {
+	if routed, ok := exit.(*SingExit); ok && routed.lan && !guestSubnet.Contains(ip) && containsIP(lanPrefixes, ip) {
+		return true
+	}
+	return allowedDestination(ip)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -467,7 +468,7 @@ func TestOnlyPublicDestinationsAreDialed(t *testing.T) {
 		{100, 64, 0, 1}: false, {100, 112, 108, 48}: false, {100, 127, 255, 1}: false,
 		{198, 18, 0, 1}: false, {224, 0, 0, 1}: false, {255, 255, 255, 255}: false, {0, 0, 0, 0}: false,
 	} {
-		if got := allowedDestination(tcpip.AddrFrom4(addr)); got != want {
+		if got := allowedDestination(netip.AddrFrom4(addr)); got != want {
 			t.Errorf("%v: allowed=%v, want %v", addr, got, want)
 		}
 	}

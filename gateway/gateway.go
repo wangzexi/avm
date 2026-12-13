@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/sagernet/gvisor/pkg/buffer"
 	"github.com/sagernet/gvisor/pkg/tcpip"
 	"github.com/sagernet/gvisor/pkg/tcpip/adapters/gonet"
@@ -26,9 +27,7 @@ import (
 	"github.com/sagernet/gvisor/pkg/tcpip/transport/tcp"
 	"github.com/sagernet/gvisor/pkg/tcpip/transport/udp"
 	"github.com/sagernet/gvisor/pkg/waiter"
-	"github.com/sagernet/sing/common"
 	M "github.com/sagernet/sing/common/metadata"
-	N "github.com/sagernet/sing/common/network"
 )
 
 const (
@@ -179,53 +178,10 @@ func (g *Gateway) writeLoop() {
 	}
 }
 
-// allowedDestination admits public internet addresses only. Private and
-// shared ranges are refused even though they would travel through the chain:
-// an exit node that sits on the user's LAN or tailnet would otherwise hand the
-// guest a path back to the host and its private networks.
-func allowedDestination(address tcpip.Address) bool {
-	b := address.As4()
-	switch {
-	case b[0] == 0, b[0] == 10, b[0] == 127, b[0] >= 224:
-		return false
-	case b[0] == 100 && b[1]&0xc0 == 64: // 100.64.0.0/10, CGNAT and Tailscale
-		return false
-	case b[0] == 169 && b[1] == 254, b[0] == 172 && b[1]&0xf0 == 16, b[0] == 192 && b[1] == 168:
-		return false
-	case b[0] == 198 && b[1]&0xfe == 18: // 198.18.0.0/15, benchmarking and fake-ip
-		return false
-	}
-	return true
-}
-
-// lanDestination reports an address the LAN route covers. The guest's own
-// subnet is not one: nothing on it is behind the host.
-func lanDestination(address tcpip.Address) bool {
-	ip := netip.AddrFrom4(address.As4())
-	if netip.PrefixFrom(netip.AddrFrom4(gatewayIP), 24).Masked().Contains(ip) {
-		return false
-	}
-	for _, prefix := range lanPrefixes {
-		if netip.MustParsePrefix(prefix).Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
-
-// admits is allowedDestination, widened to private networks only while the
-// running configuration routes them.
-func admits(exit Exit, address tcpip.Address) bool {
-	if routed, ok := exit.(*SingExit); ok && routed.lan && lanDestination(address) {
-		return true
-	}
-	return allowedDestination(address)
-}
-
 func (g *Gateway) onSYN(r *tcp.ForwarderRequest) {
 	id := r.ID()
 	exit, epoch := g.exitSnapshot()
-	if id.LocalPort != 53 && !isHost(id.LocalAddress) && !admits(exit, id.LocalAddress) {
+	if id.LocalPort != 53 && !isHost(id.LocalAddress) && !admits(exit, netip.AddrFrom4(id.LocalAddress.As4())) {
 		r.Complete(false)
 		return
 	}
@@ -255,13 +211,14 @@ func (g *Gateway) serve(r *tcp.ForwarderRequest, id stack.TransportEndpointID, e
 		return
 	}
 	routed, _ := exit.(*SingExit)
-	if id.LocalPort == 53 || (routed != nil && routed.router != nil && !isHost(id.LocalAddress)) {
+	host := isHost(id.LocalAddress)
+	if !host && (id.LocalPort == 53 || routed != nil && routed.router != nil) {
 		g.serveRouted(r, id, exit, epoch)
 		return
 	}
 	ctx, cancel := context.WithTimeout(g.ctx, dialTimeout)
 	defer cancel()
-	if isHost(id.LocalAddress) {
+	if host {
 		upstream, err := dialHost(ctx, id.LocalPort)
 		if err != nil {
 			r.Complete(true) // nothing listens there: refuse, as the host would
@@ -271,10 +228,6 @@ func (g *Gateway) serve(r *tcp.ForwarderRequest, id stack.TransportEndpointID, e
 		return
 	}
 	target := net.JoinHostPort(id.LocalAddress.String(), fmt.Sprint(id.LocalPort))
-	if !allowedDestination(id.LocalAddress) {
-		r.Complete(false)
-		return
-	}
 	upstream, err := exit.DialContext(ctx, target)
 	if err != nil {
 		logf("tcp %s: exit refused: %v", target, err)
@@ -311,16 +264,7 @@ func (g *Gateway) relay(r *tcp.ForwarderRequest, upstream net.Conn, epoch uint64
 	if g.epoch.Load() != epoch {
 		resetFlow(f)
 	}
-	done := make(chan struct{}, 2)
-	pipe := func(dst io.Writer, src io.Reader, closeWrite func()) {
-		_, _ = io.Copy(dst, src)
-		closeWrite()
-		done <- struct{}{}
-	}
-	go pipe(f.upstream, f.guest, func() { closeWrite(f.upstream) })
-	go pipe(f.guest, f.upstream, func() { _ = f.guest.CloseWrite() })
-	<-done
-	<-done
+	relayTCP(g.ctx, f.guest, f.upstream)
 	g.mu.Lock()
 	delete(g.flows, f)
 	g.mu.Unlock()
@@ -353,27 +297,14 @@ func (g *Gateway) serveRouted(r *tcp.ForwarderRequest, id stack.TransportEndpoin
 		return
 	}
 	if id.LocalPort == 53 {
-		serveDNSStream(ctx, f.guest, func(ctx context.Context, query []byte) ([]byte, error) {
+		serveDNSStream(ctx, f.guest, func(ctx context.Context, query *dns.Msg) (*dns.Msg, error) {
 			return g.resolveAt(ctx, exit, epoch, query)
 		})
-		return
-	}
-	if !admits(exit, id.LocalAddress) {
-		resetFlow(f)
 		return
 	}
 	source := M.SocksaddrFrom(netip.AddrFrom4(id.RemoteAddress.As4()), id.RemotePort)
 	target := M.SocksaddrFrom(netip.AddrFrom4(id.LocalAddress.As4()), id.LocalPort)
 	exit.(*SingExit).route(ctx, f.guest, source, target)
-}
-
-// closeWrite relays the guest's FIN to the exit when the connection can
-// half-close. When it cannot, the connection is left open: closing it fully
-// would cut the response the guest is still waiting for.
-func closeWrite(c net.Conn) {
-	if cw, ok := common.Cast[N.WriteCloser](c); ok {
-		_ = cw.CloseWrite()
-	}
 }
 
 // ResetFlows tears down every connection with a RST so applications in the
@@ -443,77 +374,8 @@ func (g *Gateway) onUDP(r *udp.ForwarderRequest) bool {
 	if err != nil {
 		return true
 	}
-	conn := gonet.NewUDPConn(&queue, endpoint)
-	go func() {
-		defer conn.Close()
-		buf := make([]byte, 4096)
-		for {
-			_ = conn.SetReadDeadline(time.Now().Add(udpIdleTimeout))
-			n, err := conn.Read(buf)
-			if err != nil {
-				return
-			}
-			query := append([]byte(nil), buf[:n]...)
-			select {
-			case g.dnsSlots <- struct{}{}:
-				go func() {
-					defer func() { <-g.dnsSlots }()
-					epoch := g.epoch.Load()
-					reply, err := g.resolve(query)
-					if err == nil && g.epoch.Load() == epoch {
-						_, _ = conn.Write(reply)
-					}
-				}()
-			default:
-			}
-		}
-	}()
+	go g.serveDNSDatagrams(g.ctx, gonet.NewUDPConn(&queue, endpoint), 4096, g.resolve)
 	return true
-}
-
-// resolve uses the active policy even when the guest sends DNS to another IP.
-func (g *Gateway) resolve(query []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(g.ctx, dnsTimeout)
-	defer cancel()
-	exit, epoch := g.exitSnapshot()
-	return g.resolveAt(ctx, exit, epoch, query)
-}
-
-func (g *Gateway) resolveAt(ctx context.Context, exit Exit, epoch uint64, query []byte) ([]byte, error) {
-	server := g.dns
-	if routed, ok := exit.(*SingExit); ok {
-		server = routed.dns
-	}
-	reply, err := resolveDNS(ctx, exit, server, query)
-	if g.epoch.Load() != epoch {
-		return nil, errors.New("gateway exit changed")
-	}
-	return reply, err
-}
-
-func resolveThroughChain(ctx context.Context, exit Exit, server string, query []byte) ([]byte, error) {
-	c, err := exit.DialContext(ctx, server)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Close()
-	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
-	_ = c.SetDeadline(time.Now().Add(dnsTimeout))
-	msg := make([]byte, 2+len(query))
-	binary.BigEndian.PutUint16(msg, uint16(len(query)))
-	copy(msg[2:], query)
-	if _, err := c.Write(msg); err != nil {
-		return nil, err
-	}
-	var size [2]byte
-	if _, err := io.ReadFull(c, size[:]); err != nil {
-		return nil, err
-	}
-	reply := make([]byte, binary.BigEndian.Uint16(size[:]))
-	if _, err := io.ReadFull(c, reply); err != nil {
-		return nil, err
-	}
-	return reply, nil
 }
 
 func logf(format string, args ...any) {

@@ -269,6 +269,8 @@ func TestConfigRejectsEscapes(t *testing.T) {
 		"detour":          base(`{"type":"socks","server":"192.0.2.1","server_port":1080,"detour":"direct"}`),
 		"bind interface":  base(`{"type":"socks","server":"192.0.2.1","server_port":1080,"bind_interface":"en0"}`),
 		"domain resolver": base(`{"type":"socks","server":"192.0.2.1","server_port":1080,"domain_resolver":"local"}`),
+		"uppercase field": base(`{"type":"socks","server":"192.0.2.1","server_port":1080,"BIND_INTERFACE":"en0"}`),
+		"TLS ECH lookup":  base(`{"type":"trojan","server":"192.0.2.1","server_port":443,"tls":{"enabled":true,"ech":{"enabled":true}}}`),
 		"tag":             base(`{"type":"socks","server":"192.0.2.1","server_port":1080,"tag":"exit"}`),
 		"dns by name":     `{"dns":"dns.example:53","active":"a","chains":{"a":[` + ok + `]}}`,
 		"unknown active":  `{"dns":"1.1.1.1:53","active":"x","chains":{"a":[` + ok + `]}}`,

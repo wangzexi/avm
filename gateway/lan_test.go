@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sagernet/gvisor/pkg/tcpip"
 )
 
 func TestLANIsClosedUnlessOptedIn(t *testing.T) {
@@ -33,7 +31,7 @@ func TestLANIsClosedUnlessOptedIn(t *testing.T) {
 	closed := start(`{}`)
 	alsoClosed := start(`{"avm_lan_route":""}`)
 	open := start(`{"avm_lan_route":"host"}`)
-	address := func(s string) tcpip.Address { return tcpip.AddrFrom4(netip.MustParseAddr(s).As4()) }
+	address := netip.MustParseAddr
 	for _, private := range []string{"10.0.0.8", "172.16.3.4", "192.168.1.1", "100.101.102.103"} {
 		if admits(closed, address(private)) || admits(alsoClosed, address(private)) || admits(deadExit{}, address(private)) {
 			t.Errorf("%s reachable without the opt-in", private)

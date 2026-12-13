@@ -23,12 +23,6 @@ type boxObject = map[string]json.RawMessage
 // value names a configured outbound.
 const lanViaHost = "host"
 
-// lanPrefixes are what the LAN route opens: RFC 1918 and Tailscale. Loopback,
-// link-local and the guest's own subnet stay refused.
-var lanPrefixes = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"}
-
-var reservedHostPrefixes = []string{"100.64.0.0/10", "198.18.0.0/15", "0.0.0.0/8", "240.0.0.0/4"}
-
 func readField[T any](obj boxObject, key string) (T, error) {
 	var value T
 	if raw, ok := obj[key]; ok {
@@ -145,7 +139,6 @@ func standardConfig(doc boxObject) ([]byte, error) {
 		setField(route, "rules", append([]boxObject{privateGuard, reservedGuard}, rules...))
 	}
 	setField(route, "final", final)
-	setField(doc, "route", route)
 
 	if err := configureDNS(doc, graph, final); err != nil {
 		return nil, fmt.Errorf("dns: %w", err)
@@ -275,7 +268,7 @@ func validateRemote(obj boxObject) error {
 		}
 	}
 	for _, field := range forbiddenFields {
-		if _, exists := obj[field]; exists && field != "tag" && field != "detour" {
+		if _, exists := obj[field]; exists {
 			return fmt.Errorf("field %q is not allowed", field)
 		}
 	}
@@ -378,13 +371,8 @@ func configureDNS(doc boxObject, graph map[string][]string, final string) error 
 			host, _ := readField[string](server, "server")
 			ip, _ := netip.ParseAddr(host)
 			ip = ip.Unmap()
-			if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+			if !ip.IsGlobalUnicast() || ip.IsPrivate() || containsIP(reservedHostPrefixes, ip) {
 				return fmt.Errorf("servers[%d]: host direct DNS requires a public endpoint", i)
-			}
-			for _, prefix := range reservedHostPrefixes {
-				if netip.MustParsePrefix(prefix).Contains(ip) {
-					return fmt.Errorf("servers[%d]: host direct DNS requires a public endpoint", i)
-				}
 			}
 		}
 		tags[tag] = true

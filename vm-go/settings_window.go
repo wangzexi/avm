@@ -127,22 +127,27 @@ func readSettingsState(root, home string) (settingsState, error) {
 	return state, nil
 }
 
-// changeSettings applies one request of the settings pages.
-func (w *routingWindow) changeSettings(input string) error {
-	var request struct {
-		Op     string `json:"op"`
-		Name   string `json:"name"`
-		Path   string `json:"path"`
-		On     bool   `json:"on"`
-		CPUs   int    `json:"cpus"`
-		Memory int    `json:"memory"`
-		Disk   int    `json:"disk"`
-	}
+type settingsRequest struct {
+	Op     string `json:"op"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	On     bool   `json:"on"`
+	CPUs   int    `json:"cpus"`
+	Memory int    `json:"memory"`
+	Disk   int    `json:"disk"`
+}
+
+func (w *routingWindow) changeSettings(input string) (string, error) {
+	var request settingsRequest
 	if len(input) > 8<<10 || json.Unmarshal([]byte(input), &request) != nil {
-		return errors.New("设置请求无效")
+		return "", errors.New("设置请求无效")
 	}
+	return request.Op, w.applySettings(request)
+}
+
+func (w *routingWindow) applySettings(request settingsRequest) error {
 	switch request.Op {
-	case "get":
+	case "get", "get-tailnet":
 		return nil
 	case "tailnet":
 		return w.tailnetAction(request.Name, request.On)
@@ -229,14 +234,9 @@ func (w *routingWindow) settingsAction(action int, input string) error {
 	if action == C.avmActionAddShare {
 		err = addShare(w.root, w.home, input)
 	} else {
-		var request struct {
-			Op string `json:"op"`
-		}
-		if len(input) <= 8<<10 && json.Unmarshal([]byte(input), &request) == nil &&
-			(request.Op == "tailnet" || request.Op == "get-tailnet") {
-			if request.Op == "tailnet" {
-				err = w.changeSettings(input)
-			}
+		var op string
+		op, err = w.changeSettings(input)
+		if op == "tailnet" || op == "get-tailnet" {
 			state, _ := profile.ReadTailnet(w.root, guestPID(w.root) != 0)
 			reply := map[string]any{"action": C.avmActionSettings, "tailnet": state}
 			if err != nil {
@@ -245,7 +245,6 @@ func (w *routingWindow) settingsAction(action int, input string) error {
 			send(reply)
 			return nil
 		}
-		err = w.changeSettings(input)
 	}
 	state, readErr := readSettingsState(w.root, w.home)
 	if readErr != nil {

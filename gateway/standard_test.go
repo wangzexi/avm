@@ -114,16 +114,8 @@ func TestStandardGatewayRoutingAndDNS(t *testing.T) {
 	}
 	query := new(dns.Msg)
 	query.SetQuestion("example.com.", dns.TypeA)
-	wire, err := query.Pack()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := gateway.resolve(wire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reply := new(dns.Msg)
-	if err := reply.Unpack(result); err != nil || !reply.Response || reply.Id != query.Id {
+	reply, err := gateway.resolve(context.Background(), query)
+	if err != nil || !reply.Response || reply.Id != query.Id {
 		t.Fatalf("DNS reply = %v, %v", reply, err)
 	}
 	conn, err := guest.dialTCP(within(t, patience), "203.0.113.53:53")
@@ -133,7 +125,7 @@ func TestStandardGatewayRoutingAndDNS(t *testing.T) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(patience))
 	query.SetQuestion("second.example.com.", dns.TypeA)
-	wire, err = query.Pack()
+	wire, err := query.Pack()
 	if err != nil {
 		t.Fatal(err)
 	}

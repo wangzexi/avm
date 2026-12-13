@@ -73,18 +73,22 @@ func (n *tailnetNode) resolvePeerDNS(ctx context.Context, conn net.Conn, req *ht
 	_ = conn.SetReadDeadline(time.Now().Add(dnsTimeout))
 	query, err := io.ReadAll(req.Body)
 	var message dns.Msg
-	if err != nil || len(query) != int(req.ContentLength) || message.Unpack(query) != nil || len(message.Question) != 1 {
+	if err != nil || len(query) != int(req.ContentLength) || message.Unpack(query) != nil || !validDNSQuery(&message) {
 		return nil, http.StatusBadRequest
 	}
 	nm := n.backend.NetMap()
 	if nm == nil || !allowsTailnetDNSName(message.Question[0].Name, nm.DNS.ExitNodeFilteredSet) {
 		return nil, http.StatusForbidden
 	}
-	reply, err := resolveTailnet(ctx, exit, query)
-	if err != nil || ctx.Err() != nil {
+	reply, err := resolveDNS(ctx, exit, exit.dns, &message)
+	if err != nil {
 		return nil, http.StatusServiceUnavailable
 	}
-	return reply, http.StatusOK
+	wire, err := reply.Pack()
+	if err != nil {
+		return nil, http.StatusServiceUnavailable
+	}
+	return wire, http.StatusOK
 }
 
 func allowsTailnetDNSName(name string, filtered []string) bool {

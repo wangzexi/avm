@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
-	"github.com/sagernet/gvisor/pkg/tcpip"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/urltest"
 	N "github.com/sagernet/sing/common/network"
@@ -192,7 +191,7 @@ func trace(ctx context.Context, exit *SingExit, target string) (traceResult, err
 	destination := host
 	if address.IsValid() {
 		destination = address.String()
-		if !address.Is4() || !admits(exit, tcpip.AddrFrom4(address.As4())) {
+		if !admits(exit, address) {
 			return traceResult{Address: destination}, nil
 		}
 	}
@@ -213,15 +212,8 @@ func trace(ctx context.Context, exit *SingExit, target string) (traceResult, err
 func lookup(ctx context.Context, exit *SingExit, host string) netip.Addr {
 	var query dns.Msg
 	query.SetQuestion(dns.Fqdn(host), dns.TypeA)
-	packed, err := query.Pack()
+	message, err := resolveDNS(ctx, exit, exit.dns, &query)
 	if err != nil {
-		return netip.Addr{}
-	}
-	ctx, cancel := context.WithTimeout(ctx, dnsTimeout)
-	defer cancel()
-	reply, err := exit.resolve(ctx, packed)
-	var message dns.Msg
-	if err != nil || message.Unpack(reply) != nil {
 		return netip.Addr{}
 	}
 	for _, record := range message.Answer {

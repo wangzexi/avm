@@ -31,16 +31,16 @@ func TestSettingsPagesChangeTheProfile(t *testing.T) {
 	if got := loadPreferences(root); !got.Clipboard || !got.Audio || !got.Microphone {
 		t.Fatalf("defaults %+v", got)
 	}
-	if err := w.changeSettings(`{"op":"pref","name":"clipboard","on":false}`); err != nil {
+	if _, err := w.changeSettings(`{"op":"pref","name":"clipboard","on":false}`); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.changeSettings(`{"op":"pref","name":"microphone","on":false}`); err != nil {
+	if _, err := w.changeSettings(`{"op":"pref","name":"microphone","on":false}`); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.changeSettings(`{"op":"resources","cpus":2,"memory":4}`); err != nil {
+	if _, err := w.changeSettings(`{"op":"resources","cpus":2,"memory":4}`); err != nil {
 		t.Fatal(err)
 	}
-	if w.changeSettings(`{"op":"resources","cpus":2,"memory":100000}`) == nil {
+	if _, err := w.changeSettings(`{"op":"resources","cpus":2,"memory":100000}`); err == nil {
 		t.Error("gave the guest more memory than the Mac has")
 	}
 	state, err := readSettingsState(root, w.home)
@@ -100,11 +100,11 @@ func TestSettingsShowAndOpenOnlyTheirOwnFolders(t *testing.T) {
 	revealFolder = func(path string) error { opened = append(opened, path); return nil }
 	w := &routingWindow{root: "/h/.avm", home: "/h"}
 	for _, request := range []string{`{"op":"reveal","name":"data"}`, `{"op":"reveal","name":"images"}`} {
-		if err := w.changeSettings(request); err != nil {
+		if _, err := w.changeSettings(request); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if w.changeSettings(`{"op":"reveal","name":"/etc","path":"/etc"}`) == nil {
+	if _, err := w.changeSettings(`{"op":"reveal","name":"/etc","path":"/etc"}`); err == nil {
 		t.Error("a path from the page was accepted")
 	}
 	if want := []string{"/h/.avm", "/h/Downloads"}; !slices.Equal(opened, want) {
@@ -123,10 +123,10 @@ func TestDiskTargetSavesForNextBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &routingWindow{root: root, home: root}
-	if err := w.changeSettings(`{"op":"disk","disk":8}`); err == nil {
+	if _, err := w.changeSettings(`{"op":"disk","disk":8}`); err == nil {
 		t.Fatal("accepted less than 8 GiB of growth")
 	}
-	if err := w.changeSettings(`{"op":"disk","disk":9}`); err != nil {
+	if _, err := w.changeSettings(`{"op":"disk","disk":9}`); err != nil {
 		t.Fatal(err)
 	}
 	if err := setResources(bundle, 2, 4); err != nil {
@@ -153,7 +153,7 @@ func TestDiskTargetSavesForNextBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, request := range []string{`{"op":"disk","disk":20}`, `{"op":"disk","disk":2}`} {
-		if err := w.changeSettings(request); err != nil {
+		if _, err := w.changeSettings(request); err != nil {
 			t.Fatal(err)
 		}
 	}

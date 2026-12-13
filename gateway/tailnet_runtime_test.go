@@ -69,9 +69,21 @@ func TestTailnetSettingsAndLifecycle(t *testing.T) {
 		t.Fatalf("old state survived logout: %v", err)
 	}
 	// A restart must keep the receipt and never replay the logout.
-	r = &tailnetRuntime{root: root}
+	r = &tailnetRuntime{root: root, start: r.start}
 	if s := step(); s.Error != "logout_local_only" || s.Enabled {
 		t.Fatalf("logout after restart = %+v", s)
+	}
+	node = new(fakeTailnetNode)
+	configure(`{"tailnetEnabled":true,"tailnetLogout":"logout-test"}`)
+	if s := step(); s.State != "connected" || started != 2 || node.loggedOut {
+		t.Fatalf("re-enabled = %+v, started=%d, loggedOut=%v", s, started, node.loggedOut)
+	}
+	configure(`{"tailnetEnabled":false,"tailnetLogout":"logout-test"}`)
+	if s := step(); s.State != "disabled" || !node.stopped || node.loggedOut {
+		t.Fatalf("disabled = %+v, stopped=%v, loggedOut=%v", s, node.stopped, node.loggedOut)
+	}
+	if _, err := os.Stat(filepath.Join(root, tailnetDirName, tailnetStateName)); err != nil {
+		t.Fatalf("disabling after login did not preserve the new identity: %v", err)
 	}
 }
 

@@ -33,7 +33,7 @@ var allowedTypes = map[string]bool{
 // Fields that would let a hop dial around the chain, pick a host interface,
 // or resolve names through the host.
 var forbiddenFields = []string{
-	"tag", "detour", "bind_interface", "inet4_bind_address", "inet6_bind_address",
+	"bind_interface", "inet4_bind_address", "inet6_bind_address",
 	"bind_address_no_port", "protect_path", "routing_mark", "netns",
 	"domain_resolver", "domain_strategy", "network_strategy", "network_type",
 	"fallback_network_type", "fallback_delay",
@@ -118,27 +118,26 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-func parseHop(raw json.RawMessage) (map[string]any, error) {
-	var hop map[string]any
+func parseHop(raw json.RawMessage) (boxObject, error) {
+	var hop boxObject
 	if err := json.Unmarshal(raw, &hop); err != nil {
 		return nil, err
 	}
-	kind, _ := hop["type"].(string)
-	if !allowedTypes[kind] {
+	kind, err := readField[string](hop, "type")
+	if err != nil || !allowedTypes[kind] {
 		return nil, fmt.Errorf("outbound type %q is not allowed", kind)
 	}
-	for _, field := range forbiddenFields {
+	for _, field := range []string{"tag", "detour"} {
 		if _, ok := hop[field]; ok {
 			return nil, fmt.Errorf("field %q is not allowed", field)
 		}
 	}
-	server, _ := hop["server"].(string)
-	port, _ := hop["server_port"].(float64)
-	if server == "" || port < 1 || port > 65535 {
-		return nil, errors.New("server and server_port are required")
+	port, err := readField[uint16](hop, "server_port")
+	if err != nil || port == 0 {
+		return nil, errors.New("a valid server_port is required")
 	}
-	if _, err := netip.ParseAddr(server); err != nil {
-		return nil, fmt.Errorf("server %q must be an IP address, not a name", server)
+	if err := validateRemote(hop); err != nil {
+		return nil, err
 	}
 	return hop, nil
 }
@@ -148,18 +147,19 @@ func parseHop(raw json.RawMessage) (map[string]any, error) {
 // section, no inbound, and no outbound other than the hops.
 func (c *Config) boxOptions() ([]byte, error) {
 	hops := c.Chains[c.Active]
-	outbounds := make([]map[string]any, 0, len(hops))
+	outbounds := make([]boxObject, 0, len(hops))
 	for i, raw := range hops {
 		hop, err := parseHop(raw)
 		if err != nil {
 			return nil, err
 		}
-		hop["tag"] = fmt.Sprintf("hop%d", i)
+		tag := fmt.Sprintf("hop%d", i)
 		if i == len(hops)-1 {
-			hop["tag"] = "exit"
+			tag = "exit"
 		}
+		setField(hop, "tag", tag)
 		if i > 0 {
-			hop["detour"] = fmt.Sprintf("hop%d", i-1)
+			setField(hop, "detour", fmt.Sprintf("hop%d", i-1))
 		}
 		outbounds = append(outbounds, hop)
 	}

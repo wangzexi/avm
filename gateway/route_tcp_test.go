@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +32,16 @@ func clientHello(t *testing.T, domain string) []byte {
 		t.Fatal(err)
 	}
 	return append(header, message...)
+}
+
+func TestWebPrefaceDoesNotRouteAnOversizeIncompleteHTTPRequest(t *testing.T) {
+	client, gateway := net.Pipe()
+	defer client.Close()
+	defer gateway.Close()
+	go func() { _, _ = io.WriteString(client, "GET / HTTP/1.1\r\nX-Fill: "+strings.Repeat("x", maxWebPreface)) }()
+	if _, err := readWebPreface(context.Background(), gateway, new(adapter.InboundContext), time.Second); err == nil {
+		t.Fatal("routed an incomplete request before reading its Host header")
+	}
 }
 
 func splitClientHello(hello []byte) [][]byte {

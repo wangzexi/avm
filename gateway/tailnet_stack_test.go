@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -177,6 +179,14 @@ func tailnetRequest(t *testing.T, p *tailnetTestPeer, network string, ip netip.A
 func TestTailnetPortsReachGuestThroughWireGuardHook(t *testing.T) {
 	g, guest := newRig(t, deadExit{})
 	p, s := newTailnetTestPeer(t, g)
+	var hostAddressesUnavailable atomic.Bool
+	listHostAddresses := s.host
+	s.host = func() ([]net.Addr, error) {
+		if hostAddressesUnavailable.Load() {
+			return nil, errors.New("interface enumeration failed")
+		}
+		return listHostAddresses()
+	}
 	addr := tcpip.FullAddress{NIC: nicID, Addr: tcpip.AddrFrom4(guestIP), Port: 15353}
 	tcpServer, err := gonet.ListenTCP(guest.stack, addr, ipv4.ProtocolNumber)
 	if err != nil {
@@ -224,6 +234,11 @@ func TestTailnetPortsReachGuestThroughWireGuardHook(t *testing.T) {
 			}
 		}
 	}
+	hostAddressesUnavailable.Store(true)
+	if err := tailnetRequest(t, p, "tcp", testNode6, addr.Port, msg, reply, time.Second); err == nil {
+		t.Fatal("guest forwarding opened without the host address list")
+	}
+	hostAddressesUnavailable.Store(false)
 	p.tun.SetFilter(filter.NewAllowNone(logger.Discard, &netipx.IPSet{}))
 	if err := tailnetRequest(t, p, "tcp", testNode4, addr.Port, msg, reply, time.Second); err == nil {
 		t.Fatal("guest forwarding bypassed the Tailscale ACL")

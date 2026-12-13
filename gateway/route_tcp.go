@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/sniff"
+	"github.com/sagernet/sing/common"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -57,7 +59,8 @@ func readWebPreface(ctx context.Context, conn net.Conn, metadata *adapter.Inboun
 	}
 	defer conn.SetReadDeadline(time.Time{})
 	var prefix bytes.Buffer
-	reader := bufio.NewReader(io.TeeReader(io.LimitReader(conn, maxWebPreface), &prefix))
+	limit := &io.LimitedReader{R: conn, N: maxWebPreface}
+	reader := bufio.NewReader(io.TeeReader(limit, &prefix))
 	first, err := reader.Peek(1)
 	if err != nil {
 		return nil, err
@@ -69,8 +72,14 @@ func readWebPreface(ctx context.Context, conn net.Conn, metadata *adapter.Inboun
 	case first[0] >= 'A' && first[0] <= 'Z':
 		err = sniff.HTTPHost(ctx, metadata, reader)
 	}
+	// Once data arrives, an unrecognized protocol can still use IP rules.
 	if err != nil {
-		return nil, err
+		var timeout net.Error
+		if ctx.Err() != nil || errors.As(err, &timeout) && timeout.Timeout() ||
+			limit.N == 0 && (errors.Is(err, io.EOF) || errors.Is(err, sniff.ErrNeedMoreData)) {
+			return nil, err
+		}
+		metadata.Domain = ""
 	}
 	metadata.Domain = strings.TrimSuffix(strings.ToLower(metadata.Domain), ".")
 	if _, err := netip.ParseAddr(metadata.Domain); err == nil || !M.IsDomainName(metadata.Domain) {
@@ -91,4 +100,33 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 func (c *bufferedConn) CloseWrite() error {
 	closeWrite(c.Conn)
 	return nil
+}
+
+// A successful EOF is half-closed so that the peer can still send its reply.
+func relayTCP(ctx context.Context, a, b net.Conn) {
+	closeBoth := func() { _ = a.Close(); _ = b.Close() }
+	defer context.AfterFunc(ctx, closeBoth)()
+	copyStream := func(dst, src net.Conn) {
+		if _, err := io.Copy(dst, src); err != nil {
+			closeBoth()
+			return
+		}
+		closeWrite(dst)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		copyStream(a, b)
+	}()
+	copyStream(b, a)
+	<-done
+}
+
+// closeWrite relays the guest's FIN to the exit when the connection can
+// half-close. When it cannot, the connection is left open: closing it fully
+// would cut the response the guest is still waiting for.
+func closeWrite(c net.Conn) {
+	if cw, ok := common.Cast[N.WriteCloser](c); ok {
+		_ = cw.CloseWrite()
+	}
 }
