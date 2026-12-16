@@ -24,9 +24,8 @@ const ruleFor = id => rules[id] || {stages: id === 'lan' ? [[direct]] : []};
 const api = new Function('presets', 'state', 'ruleFor', 'direct', 'toast', 'renderNodes', 'change', `
   const lan = 'lan', other = 'other';
   let rules, sites, tested;
-  const sync = () => ({rules, sites, tested});
   const load = s => ({rules, sites, tested} = s);
-  ${page.slice(from, to).replace('const cloneGroups', 'const cloneGroups')}
+  ${page.slice(from, to)}
   return {groupsNow, moveModule, moveRow, shelveModule, load, get rules() { return rules; }};
 `)(presets, null, id => api.rules[id] || {stages: id === 'lan' ? [[direct]] : []}, direct, m => notes.push(m), () => {}, () => { changes++; });
 const set = value => { rules = value; api.load({rules, sites, tested}); };
@@ -77,14 +76,14 @@ const cases = {
     api.moveModule('lan', {merge: 'claude'});
     assert.equal(notes.length, 1);
   },
-  '规则库里的不在图上；拖进来先照抄「其他」的线路': () => {
+  '目标库里的不在图上；拖进来先照抄「其他」的线路': () => {
     set({claude: {stages: [['a']]}, other: {stages: [['b']]}});
     assert.ok(!shape().join().includes('google'));
     api.moveModule('google', {at: 1});
     assert.deepEqual(shape(), ['claude+chatgpt+gemini+grok', 'google', 'cn+lan', 'other']);
     assert.deepEqual(api.rules.google.stages, [['b']]);
   },
-  '拖回规则库就从图上拿掉，内置的记在「其他」上，拖回来就清掉': () => {
+  '拖回目标库就从图上拿掉，内置的记在「其他」上，拖回来就清掉': () => {
     set({claude: {stages: [['a']]}, other: {stages: [['b']]}});
     api.moveModule('google', {merge: 'cn'});
     api.shelveModule('google');
@@ -111,4 +110,11 @@ for (const [name, run] of Object.entries(cases)) {
     throw error;
   }
 }
-console.log(`ai split ok (${Object.keys(cases).length})`);
+// 和后台 Layout 共用的用例：页面画的分行要和实际走的一致。
+const shared = JSON.parse(fs.readFileSync(path.join(__dirname, 'layout-cases.json'), 'utf8'));
+for (const {name, rules: saved, rows} of shared.cases) {
+  presets.splice(0, presets.length, ...shared.presets);
+  set(structuredClone(saved));
+  assert.deepEqual(shape(), rows.map(row => row.join('+')), name);
+}
+console.log(`ai split ok (${Object.keys(cases).length + shared.cases.length})`);

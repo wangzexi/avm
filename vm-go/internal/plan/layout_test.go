@@ -1,6 +1,11 @@
 package plan
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"testing"
+)
 
 func TestLayoutRejectsBadGroups(t *testing.T) {
 	cases := map[string]Plan{
@@ -44,5 +49,51 @@ func TestLayoutIgnoresDestinationsThatNoLongerExist(t *testing.T) {
 	}
 	if _, err := p.Compile(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The page derives the rows on its own to redraw while editing. tests/ai-split.js
+// runs the same cases against it, so what is drawn and what is routed agree.
+func TestLayoutCasesSharedWithThePage(t *testing.T) {
+	data, err := os.ReadFile("../../../tests/layout-cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type preset struct {
+		ID      string `json:"id"`
+		Follows string `json:"follows"`
+		Extra   bool   `json:"extra"`
+	}
+	var shared struct {
+		Presets []preset `json:"presets"`
+		Cases   []struct {
+			Name  string          `json:"name"`
+			Rules map[string]Rule `json:"rules"`
+			Rows  [][]string      `json:"rows"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &shared); err != nil {
+		t.Fatal(err)
+	}
+	var presets []preset
+	for _, p := range Presets {
+		presets = append(presets, preset{p.ID, p.Follows, p.Extra})
+	}
+	if !slices.Equal(presets, shared.Presets) {
+		t.Fatalf("layout-cases.json has other presets than the code: %v", presets)
+	}
+	for _, c := range shared.Cases {
+		groups, err := Plan{Rules: c.Rules}.Layout()
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+			continue
+		}
+		var rows [][]string
+		for _, group := range groups {
+			rows = append(rows, group.Modules)
+		}
+		if !slices.EqualFunc(rows, c.Rows, slices.Equal[[]string]) {
+			t.Errorf("%s: rows %v, want %v", c.Name, rows, c.Rows)
+		}
 	}
 }
