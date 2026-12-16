@@ -7,13 +7,10 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
-	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -25,8 +22,9 @@ import (
 var guestCommand string
 
 // installScript puts the avm command in the guest, and gives it what it needs
-// to reach the host or takes that away. It takes on/off, the address, the token
-// and the command itself.
+// to reach the host or takes that away. It takes on/off, the address of the
+// HTTP service (the screen), the token, the command itself and the address of
+// the service that runs commands.
 const installScript = `
 umask 077
 /bin/mkdir -p "$HOME/.config/avm" "$HOME/.local/bin" || exit 1
@@ -36,15 +34,10 @@ printf '%s\n' "$4" >"$HOME/.local/bin/avm.new" || exit 1
 	printf '\nexport PATH="$HOME/.local/bin:$PATH" # avm command\n' >>"$HOME/.zprofile" || exit 1
 config="$HOME/.config/avm/host"
 if [ "$1" = on ]; then
-	printf '%s\n%s\n' "$2" "$3" >"$config"
+	printf '%s\n%s\n%s\n' "$2" "$3" "$5" >"$config"
 else
 	/bin/rm -f "$config"
 fi`
-
-const (
-	hostCommandLimit = 10 * time.Minute
-	hostOutputLimit  = 4 << 20
-)
 
 // startHostControl lets the guest run commands on this Mac while the user has
 // that switched on. The server is on loopback, which the guest reaches by the
@@ -55,17 +48,25 @@ func startHostControl(root string, done <-chan struct{}) func() {
 		fmt.Fprintln(os.Stderr, "avm-vm-go: the guest cannot control the host:", err)
 		return func() {}
 	}
+	commands, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		listener.Close()
+		fmt.Fprintln(os.Stderr, "avm-vm-go: the guest cannot control the host:", err)
+		return func() {}
+	}
 	token := rand.Text()
 	server := &http.Server{Handler: hostControl(root, token), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = server.Serve(listener) }()
+	go serveHostExec(root, token, commands)
 	address := "http://host:" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port) + "/exec"
-	go installInGuest(root, address, token, done)
-	return func() { _ = server.Close() }
+	commandAddress := "host:" + strconv.Itoa(commands.Addr().(*net.TCPAddr).Port)
+	go installInGuest(root, address, token, commandAddress, done)
+	return func() { _ = server.Close(); _ = commands.Close() }
 }
 
 // installInGuest installs the command and follows the switch. It repeats because the guest agent only
 // answers after login.
-func installInGuest(root, address, token string, done <-chan struct{}) {
+func installInGuest(root, address, token, commandAddress string, done <-chan struct{}) {
 	var applied string
 	var last time.Time
 	for {
@@ -82,19 +83,19 @@ func installInGuest(root, address, token string, done <-chan struct{}) {
 			continue
 		}
 		reply, err := guest.Exec(root, 30*time.Second, "/bin/sh", "-c", installScript, "avm",
-			want, address, token, guestCommand)
+			want, address, token, guestCommand, commandAddress)
 		if err == nil && reply.Status == 0 {
 			applied, last = want, time.Now()
 		}
 	}
 }
 
-// hostControl runs what the guest asks. The switch is read on every request, so
+// hostControl answers what the guest asks of the screen. The switch is read on every request, so
 // turning it off takes effect at once.
 func hostControl(root, token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		given := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if r.Method != http.MethodPost || (r.URL.Path != "/exec" && r.URL.Path != "/screen") || subtle.ConstantTimeCompare([]byte(given), []byte(token)) != 1 {
+		if r.Method != http.MethodPost || (r.URL.Path != "/screen") || subtle.ConstantTimeCompare([]byte(given), []byte(token)) != 1 {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -107,15 +108,10 @@ func hostControl(root, token string) http.Handler {
 			http.Error(w, "avm: 请求无效", http.StatusBadRequest)
 			return
 		}
-		var output []byte
-		var status int
-		if r.URL.Path == "/screen" {
-			output, status = useScreen(r.Context(), r.PostForm["arg"])
-			// Lets the guest's command say that a picture is not all there is.
-			w.Header().Set("X-Avm-Screens", strconv.Itoa(len(screens())))
-		} else {
-			output, status = runOnHost(r.Context(), r.PostForm["arg"])
-		}
+		args := r.PostForm["arg"]
+		output, status := useScreen(r.Context(), args)
+		// Lets the guest's command say that a picture is not all there is.
+		w.Header().Set("X-Avm-Screens", strconv.Itoa(len(screens())))
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("X-Avm-Status", strconv.Itoa(status))
 		_, _ = w.Write(output)
@@ -151,32 +147,4 @@ func shellArgs(args []string) []string {
 		return []string{"-lc", args[0]}
 	}
 	return append([]string{"-lc", `exec "$@"`, "avm"}, args...)
-}
-
-type capped struct{ data []byte }
-
-func (c *capped) Write(p []byte) (int, error) {
-	c.data = append(c.data, p[:min(len(p), hostOutputLimit-len(c.data))]...)
-	return len(p), nil
-}
-
-func runOnHost(ctx context.Context, args []string) ([]byte, int) {
-	ctx, cancel := context.WithTimeout(ctx, hostCommandLimit)
-	defer cancel()
-	command := exec.CommandContext(ctx, "/bin/zsh", shellArgs(args)...)
-	command.Dir, _ = os.UserHomeDir()
-	var output capped
-	var both io.Writer = &output
-	command.Stdout, command.Stderr = both, both
-	// A program left running in the background must not hold the reply.
-	command.WaitDelay = 2 * time.Second
-	err := command.Run()
-	var exit *exec.ExitError
-	switch {
-	case err == nil || errors.Is(err, exec.ErrWaitDelay):
-		return output.data, 0
-	case errors.As(err, &exit) && exit.ExitCode() >= 0:
-		return output.data, exit.ExitCode()
-	}
-	return append(output.data, []byte("avm: "+err.Error()+"\n")...), 1
 }

@@ -270,7 +270,7 @@ func listShares(root, home string) ([]menuFolder, error) {
 	return items, nil
 }
 
-const guestGuide = "你运行在一台 macOS 虚拟机（子电脑）里。需要操作外面那台宿主 Mac 时，用命令 ~/.local/bin/avm host \"命令\"。它还能用 ~/.local/bin/avm screen 看宿主的屏幕、操作鼠标键盘。先运行 ~/.local/bin/avm help 看完整用法。"
+const guestGuide = "你在一台 macOS 虚拟机里。在外面的 Mac 上执行命令：~/.local/bin/avm host \"命令\"；看屏幕、点鼠标键盘：~/.local/bin/avm screen。详见 ~/.local/bin/avm help。"
 
 // hostGuide names the launcher by its full path, so nothing has to be added to
 // the user's PATH.
@@ -283,7 +283,7 @@ func hostGuide(root, home string) string {
 	if root != filepath.Join(home, ".avm") {
 		command += " -root " + quoted(root)
 	}
-	return "这台 Mac 上有一台 macOS 虚拟机（子电脑）。需要在它里面做事时，运行：" + command + " vm \"命令\"。它的网络节点、线路、共享文件夹和开关也都能用这个命令改。先运行 " + command + " help 看完整用法。"
+	return "这台 Mac 上有一台子电脑。在里面执行命令：" + command + " vm \"命令\"。详见 " + command + " help。"
 }
 
 func quoted(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

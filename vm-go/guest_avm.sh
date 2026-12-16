@@ -28,11 +28,13 @@ avm：在子电脑里操作外面那台电脑（宿主 Mac）
   avm host osascript -e 'display notification "做完了"'
 
 注意
-  命令在宿主用户的主目录里执行，没有标准输入，最长 10 分钟。
-  结束后一次性返回输出，退出码和宿主上的一致。
+  命令在宿主用户的主目录里用 zsh 执行，和在宿主上直接运行一样：
+  标准输入、输出和错误实时传递，管道、重定向、交互程序（vim、gh auth login）
+  都能用，没有时间和大小限制，Ctrl-C 和窗口大小变化也会传过去，退出码一致。
+  路径和环境不做任何转换，原样在宿主上解释。
   宿主共享的文件夹在这里的路径和宿主一样（主目录之外的在 /Users/Shared），
   读写文件直接用它，不必经过 avm host。
-  需要在宿主的「子电脑设置 → 电脑互通」里打开「子电脑操作这台电脑」。
+  需要在宿主的「子电脑设置 → 互联互通」里打开「子电脑 AI 可以操作本电脑」。
   avm screen 还需要用户在同一页开启「屏幕录制」和「辅助功能」两项权限。
 HELP
 }
@@ -60,8 +62,172 @@ fi
 
 config="$HOME/.config/avm/host"
 if [ ! -r "$config" ]; then
-	echo 'avm: 宿主没有允许子电脑操作它。请让用户在「子电脑设置 → 电脑互通」里打开。' >&2
+	echo 'avm: 宿主没有允许子电脑操作它。请让用户在「子电脑设置 → 互联互通」里打开。' >&2
 	exit 1
+fi
+if [ "$endpoint" = exec ]; then
+	# The program is read from fd 3 so that standard input stays the command's.
+	exec /usr/bin/perl /dev/fd/3 "$@" 3<<'PERL'
+use strict;
+use warnings;
+use IO::Socket::INET;
+use IO::Select;
+use JSON::PP;
+use POSIX qw(:termios_h);
+
+sub fail { print STDERR $_[0]; exit 1 }
+
+open(my $cf, '<', "$ENV{HOME}/.config/avm/host") or fail("avm: 宿主没有允许子电脑操作它。\n");
+my @lines = <$cf>;
+chomp @lines;
+my ($token, $address) = @lines[1, 2];
+fail("avm: 子电脑里的 avm 还没更新完，请几秒后再试。\n")
+	unless defined $address && $address =~ /^([A-Za-z0-9.-]+):([0-9]+)$/;
+my ($peer, $port) = ($1, $2);
+
+my $tty = (-t STDIN && -t STDOUT) ? 1 : 0;
+sub window {
+	my $size = "\0" x 8;
+	ioctl(STDIN, 0x40087468, $size) or return (24, 80);    # TIOCGWINSZ
+	my ($rows, $cols) = unpack('SS', $size);
+	return ($rows || 24, $cols || 80);
+}
+
+my $sock = IO::Socket::INET->new(PeerAddr => $peer, PeerPort => $port, Proto => 'tcp', Timeout => 10)
+	or fail("avm: 连不上宿主。请在子电脑的「系统设置 → 隐私与安全性 → 本地网络」里允许当前应用。\n");
+binmode $sock;
+
+sub write_all {
+	my ($fh, $data) = @_;
+	while (length $data) {
+		my $n = syswrite($fh, $data);
+		if (!defined $n) {
+			next if $!{EINTR} || $!{EAGAIN};
+			return 0;
+		}
+		substr($data, 0, $n, '');
+	}
+	return 1;
+}
+
+# The arguments are bytes, which the host reads as UTF-8; latin1 keeps them as they are.
+my ($rows, $cols) = $tty ? window() : (0, 0);
+my $hello = JSON::PP->new->latin1->encode({
+	token => $token,
+	argv  => [@ARGV],
+	tty   => $tty ? { rows => $rows + 0, cols => $cols + 0 } : undef,
+	term  => defined $ENV{TERM} ? $ENV{TERM} : '',
+});
+write_all($sock, pack('a1N', 'H', length $hello) . $hello)
+	or fail("avm: 连不上宿主。\n");
+$sock->blocking(0);
+
+# A terminal sends every key as it is, and the host's terminal does the rest.
+my $saved;
+if ($tty) {
+	$saved = POSIX::Termios->new;
+	$saved->getattr(0);
+	my $raw = POSIX::Termios->new;
+	$raw->getattr(0);
+	$raw->setiflag($raw->getiflag & ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON | INLCR | IGNCR));
+	$raw->setoflag($raw->getoflag & ~OPOST);
+	$raw->setlflag($raw->getlflag & ~(ECHO | ICANON | IEXTEN | ISIG));
+	$raw->setcc(VMIN, 1);
+	$raw->setcc(VTIME, 0);
+	$raw->setattr(0, TCSANOW);
+}
+sub finish {
+	$saved->setattr(0, TCSANOW) if $saved;
+	exit $_[0];
+}
+END { $saved->setattr(0, TCSANOW) if $saved }
+
+my %pending;
+$SIG{WINCH} = sub { $pending{WINCH} = 1 };
+for my $name (qw(INT TERM HUP QUIT)) {
+	$SIG{$name} = sub { $pending{$name} = 1 };
+}
+
+my $out = '';       # frames for the host that it has not taken yet
+my $in  = '';       # what has come from the host
+my $stdin_open = 1;
+my $readers = IO::Select->new($sock, \*STDIN);
+
+sub queue {
+	my ($kind, $data) = @_;
+	$out .= pack('a1N', $kind, length $data) . $data;
+}
+
+while (1) {
+	if (delete $pending{WINCH} && $tty) {
+		my ($r, $c) = window();
+		queue('W', pack('nn', $r, $c));
+	}
+	for my $name (qw(INT TERM HUP QUIT)) {
+		queue('S', $name) if delete $pending{$name};
+	}
+	my $writers = length $out ? IO::Select->new($sock) : undef;
+	# Stop reading input while a lot of it is waiting, so the host's replies
+	# are still read and a command that answers as it reads cannot jam the line.
+	$readers->remove(\*STDIN) if !$stdin_open || length($out) > (1 << 20);
+	$readers->add(\*STDIN) if $stdin_open && length($out) <= (1 << 20) && !$readers->exists(\*STDIN);
+	my ($can_read, $can_write) = IO::Select->select($readers, $writers, undef, 0.5);
+	next unless $can_read || $can_write;
+
+	if ($can_write && @$can_write && length $out) {
+		my $n = syswrite($sock, $out);
+		if (defined $n) {
+			substr($out, 0, $n, '');
+		} elsif (!$!{EINTR} && !$!{EAGAIN}) {
+			print STDERR "avm: 与宿主的连接断了\n";
+			finish(1);
+		}
+	}
+	for my $fh (@{ $can_read || [] }) {
+		if (fileno($fh) == fileno($sock)) {
+			my $n = sysread($sock, my $chunk, 65536);
+			if (!defined $n) {
+				next if $!{EINTR} || $!{EAGAIN};
+				$n = 0;
+			}
+			if ($n == 0) {
+				print STDERR "avm: 与宿主的连接断了\n";
+				finish(1);
+			}
+			$in .= $chunk;
+			while (length($in) >= 5) {
+				my ($kind, $length) = unpack('a1N', $in);
+				last if length($in) < 5 + $length;
+				my $payload = substr($in, 5, $length);
+				substr($in, 0, 5 + $length, '');
+				if ($kind eq 'O') {
+					write_all(\*STDOUT, $payload) or finish(1);
+				} elsif ($kind eq 'R') {
+					write_all(\*STDERR, $payload);
+				} elsif ($kind eq 'X') {
+					finish(unpack('N', $payload));
+				} elsif ($kind eq 'M') {
+					print STDERR $payload;
+					finish(1);
+				}
+			}
+		} else {
+			my $n = sysread(STDIN, my $data, 65536);
+			if (!defined $n) {
+				next if $!{EINTR} || $!{EAGAIN};
+				$n = 0;
+			}
+			if ($n == 0) {
+				$stdin_open = 0;
+				# A terminal has no end of input to send.
+				queue('E', '') unless $tty;
+			} else {
+				queue('I', $data);
+			}
+		}
+	}
+}
+PERL
 fi
 { read -r url; read -r token; } <"$config"
 url=${url%/exec}/$endpoint
