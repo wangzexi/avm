@@ -22,6 +22,9 @@ jobs:
         with:
           go-version-file: vm-go/go.mod
           cache: false
+      # 规则集随应用打包，发版时取上游最新；check.sh 里的规则测试是关卡。
+      - name: Refresh rule sets
+        run: zsh scripts/update-rules.sh
       - run: zsh scripts/check.sh
       - name: Build
         run: |

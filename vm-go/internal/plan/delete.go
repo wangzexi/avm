@@ -35,18 +35,23 @@ func (p *Plan) Delete(gone func(Node) bool, drafts map[string]Rule) (removed int
 		}
 		return stages, touched
 	}
-	for _, preset := range Presets {
-		rule, ok := drafts[preset.ID]
-		if !ok {
-			rule = p.Rules[preset.ID]
-		}
-		if stages, touched := prune(rule); touched && len(stages) == 0 && !rule.Disabled {
-			blocked = append(blocked, preset.Name)
+	// The drafts hold the layout on screen, groups included.
+	shown := *p
+	shown.Rules = p.Rules
+	if drafts != nil {
+		shown.Rules = drafts
+	}
+	if groups, err := shown.Layout(); err == nil {
+		for _, group := range groups {
+			if stages, touched := prune(group.Rule); touched && len(stages) == 0 && !group.Rule.Disabled {
+				blocked = append(blocked, GroupName(group.Modules))
+			}
 		}
 	}
 	for id, rule := range p.Rules {
 		if stages, touched := prune(rule); touched {
-			p.Rules[id] = Rule{Disabled: rule.Disabled, Stages: stages}
+			rule.Stages = stages
+			p.Rules[id] = rule
 		}
 	}
 	p.Nodes = slices.DeleteFunc(p.Nodes, func(n Node) bool { return dead[n.ID] })

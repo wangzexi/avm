@@ -27,7 +27,7 @@ func TestAutoFillPicksOneCountryForEachRoute(t *testing.T) {
 	}{
 		{[]string{"US-1", "SG-1", "HK-1", "SG-2", "HK-2", "JP-1"}, []string{"SG-1", "SG-2"}, []string{"HK-1", "HK-2"}},
 		{[]string{"US-1", "JP-1", "TW-1", "JP-2"}, []string{"JP-1", "JP-2"}, []string{"TW-1"}},
-		{[]string{"US-1", "US-2", "US-3", "US-4"}, []string{"US-1", "US-2", "US-3"}, []string{"US-1", "US-2", "US-3"}},
+		{[]string{"US-1", "US-2", "US-3", "US-4"}, []string{"US-1", "US-2"}, []string{"US-1", "US-2"}},
 		{[]string{"FR-1", "NL-1", "FR-2"}, []string{"FR-1", "FR-2"}, []string{"FR-1", "FR-2"}},
 		// Nodes that did not answer are never used.
 		{[]string{"-dead", "US-1"}, []string{"US-1"}, []string{"US-1"}},
@@ -48,7 +48,7 @@ func TestAutoFillPicksOneCountryForEachRoute(t *testing.T) {
 				t.Errorf("%v: %s route %v, want %v", c.nodes, id, got, want)
 			}
 		}
-		for _, id := range []string{"cn", LAN} {
+		for _, id := range []string{"cn", p.LeadOf(LAN)} {
 			if got := p.Rules[id].Stages; len(got) != 1 || !slices.Equal(got[0], []string{Direct}) {
 				t.Errorf("%s route %v", id, got)
 			}
@@ -103,7 +103,7 @@ func TestAutoFillPreservesSavedBlocksOnAddAndRefresh(t *testing.T) {
 		if !p.AutoFill(nil, map[string]string{p.Nodes[0].ID: "JP"}) {
 			t.Fatal("absent routes were not seeded")
 		}
-		for _, id := range []string{"cn", LAN} {
+		for _, id := range []string{"cn", p.LeadOf(LAN)} {
 			if rule, ok := p.Rules[id]; !ok || len(rule.Stages) != 0 {
 				t.Fatalf("refresh=%v: %s rule %+v", refresh, id, rule)
 			}
@@ -112,5 +112,24 @@ func TestAutoFillPreservesSavedBlocksOnAddAndRefresh(t *testing.T) {
 	p := Plan{Nodes: []Node{{ID: "jp"}}, Rules: map[string]Rule{"other": {}}}
 	if p.AutoFill(nil, map[string]string{"jp": "JP"}) {
 		t.Fatal("replaced a deliberate block")
+	}
+}
+
+func TestIsDefault(t *testing.T) {
+	nodes, exits := fakeNodes("JP-1", "JP-2", "HK-1")
+	p := Plan{Nodes: nodes}
+	if p.IsDefault(exits) || !p.AutoFill(nil, exits) || !p.IsDefault(exits) {
+		t.Fatalf("only the filled layout is the default: %v", p.Rules)
+	}
+	slices.Reverse(p.Rules["claude"].Stages[0])
+	if !p.IsDefault(exits) {
+		t.Error("the order within a hop does not matter")
+	}
+	if p.IsDefault(nil) {
+		t.Error("nothing to compare with when no node answers")
+	}
+	p.Rules["other"] = Rule{Stages: [][]string{{"JP-1"}}}
+	if p.IsDefault(exits) {
+		t.Error("a changed route is not the default")
 	}
 }

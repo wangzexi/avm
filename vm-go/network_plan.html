@@ -13,6 +13,7 @@
   --accent:light-dark(#2563eb,#5b8ff9); --accent-soft:light-dark(#e2eafd,#25345a); --accent-ink:light-dark(#1d4fc4,#a9c4ff);
   --good:light-dark(#1f9d57,#4fd08a); --warn:light-dark(#b86e00,#f2b04f); --warn-soft:light-dark(#fdf3e1,#3b2f17);
   --bad:light-dark(#d93b3b,#ff7b72);
+  --r-s:6px; --r-m:8px; --r-l:10px; /* 全应用只有这三档圆角：小控件、按钮和条目、卡片和面板 */
   --r-ai:light-dark(#d96c1c,#f3a160); --r-ai-soft:light-dark(#fdf0e3,#3c2c1d);
   --r-cn:light-dark(#d23f4e,#f28b94); --r-cn-soft:light-dark(#fceaec,#3d2226);
   --r-lan:light-dark(#6b7280,#a3a9b5); --r-lan-soft:light-dark(#eef0f3,#303238);
@@ -24,7 +25,7 @@ button,input { font:inherit; color:inherit; }
 .icon { width:14px; height:14px; vertical-align:-2px; }
 
 /* 按钮和开关 */
-button { min-height:28px; padding:4px 14px; background:var(--card); border:1px solid var(--line); border-radius:9px; font-weight:500; cursor:pointer; }
+button { min-height:28px; padding:4px 14px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-m); font-weight:500; cursor:pointer; }
 button:hover:not(:disabled) { border-color:var(--wire); }
 button:disabled { cursor:default; opacity:.45; }
 .primary, .primary:hover:not(:disabled) { background:var(--accent); border-color:var(--accent); color:white; }
@@ -33,7 +34,7 @@ button:disabled { cursor:default; opacity:.45; }
 .tiny { padding:2px 6px; color:var(--muted); font-size:12px; }
 .tiny:hover { color:var(--text); }
 .link { padding:0 4px 8px; color:var(--accent-ink); font-size:12px; }
-.action { display:block; width:100%; padding:12px 16px; color:var(--accent-ink); font-size:14px; text-align:left; border-radius:12px; }
+.action { display:block; width:100%; padding:12px 16px; color:var(--accent-ink); font-size:14px; text-align:left; border-radius:var(--r-l); }
 .danger, .action.danger { color:var(--bad); }
 .switch { appearance:none; -webkit-appearance:none; flex:none; position:relative; width:34px; height:20px; margin:0; border-radius:10px; background:var(--wire); cursor:pointer; transition:background .15s; }
 .switch::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:white; transition:left .15s; }
@@ -41,19 +42,16 @@ button:disabled { cursor:default; opacity:.45; }
 .switch:checked::after { left:16px; }
 
 /* 外框 */
-nav { flex:none; display:flex; justify-content:center; gap:4px; padding:8px 12px; background:var(--sidebar); border-bottom:1px solid var(--line); }
+/* 标签栏就是窗口的标题栏：红绿灯在它左边，空白处可以拖动窗口。 */
+nav { flex:none; display:flex; justify-content:center; align-items:center; gap:2px; height:52px; padding:0 12px; background:var(--sidebar); border-bottom:1px solid var(--line); }
 nav button { display:flex; align-items:center; gap:7px; padding:5px 14px; border:1px solid transparent; background:transparent; box-shadow:none; color:var(--text-2); font-size:13px; }
 nav button .icon { width:15px; height:15px; }
 nav button:hover:not([aria-current]) { background:color-mix(in srgb, var(--card) 55%, transparent); }
-nav button[aria-current=page] { background:var(--card); color:var(--text); font-weight:600; border-color:var(--line); }
+nav button[aria-current=page] { background:var(--card); color:var(--text); font-weight:600; border-color:var(--line); box-shadow:0 1px 2px rgb(0 0 0 / .08); }
 .page { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
-#try { position:sticky; top:0; z-index:4; display:flex; justify-content:center; gap:6px; padding:14px 12px 0; }
-/* 有没应用的改动时才出现。 */
-#save { position:absolute; top:14px; right:12px; }
-#save:disabled { display:none; }
-/* 试访问的结果显示在线路末端的框里；走不到任何线路时才写在输入框上。 */
-#sitebox { display:flex; align-items:center; gap:4px; width:300px; padding:0 4px 0 10px; border:1px solid var(--line); border-radius:9px; background:var(--card); }
-#sitebox:focus-within { border-color:var(--accent); }
+/* 试一个网址就在“子电脑”框里：请求本来就是从子电脑发出去的。结果显示在线路末端的框里；走不到任何线路时才写在输入框上。 */
+#sitebox { display:flex; align-items:center; gap:4px; width:250px; height:30px; padding:0 4px 0 10px; border:1px solid transparent; border-radius:var(--r-s); background:var(--soft); }
+#sitebox:focus-within { border-color:var(--accent); background:var(--card); }
 #sitebox.bad { border-color:var(--bad); box-shadow:0 0 0 1px var(--bad), 0 0 16px color-mix(in srgb, var(--bad) 55%, transparent); }
 #site { flex:1; min-width:0; padding:4px 0; border:0; outline:0; background:transparent; user-select:text; -webkit-user-select:text; }
 #journeyText { flex:none; max-width:55%; overflow:hidden; white-space:nowrap; font-size:12px; font-weight:600; }
@@ -64,30 +62,45 @@ nav button[aria-current=page] { background:var(--card); color:var(--text); font-
 /* 卡片列表 */
 h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); }
 .head { display:flex; justify-content:space-between; align-items:center; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:20px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:var(--r-l); margin-bottom:20px; }
 .row { display:flex; align-items:center; gap:12px; padding:11px 16px; min-height:48px; }
 .row + .row { border-top:1px solid var(--line); }
 .row > div { flex:1; min-width:0; }
 .row b { display:block; font-size:14px; font-weight:500; overflow:hidden; white-space:nowrap; }
 .row small { display:block; margin-top:2px; color:var(--text-2); font-size:12px; }
 .row small.warn { color:var(--warn); }
-.row.sub { padding-left:52px; background:var(--soft); }
+.row.sub { padding-left:32px; background:var(--soft); }
+.row small.warn, .row.sub small.warn { color:var(--warn); }
+#tailnetDetails > summary::after { content:"›"; margin-left:auto; }
+#tailnetDetails[open] > summary::after { transform:rotate(90deg); }
+#tailnetDetails > summary { cursor:pointer; list-style:none; border-top:1px solid var(--line); font-size:13px; color:var(--text-2); }
+#tailnetDetails > .row { border-top:1px solid var(--line); }
+#tailnetIPs { user-select:text; -webkit-user-select:text; }
 .row.sub b { font-size:13px; font-weight:400; }
-.row input[type=number] { width:76px; border:1px solid var(--line); border-radius:7px; padding:4px 8px; background:var(--soft); text-align:right; font-variant-numeric:tabular-nums; }
+.row input[type=number] { width:76px; border:1px solid var(--line); border-radius:var(--r-s); padding:4px 8px; background:var(--soft); text-align:right; font-variant-numeric:tabular-nums; }
 .row .unit { flex:none; width:24px; color:var(--text-2); }
 .row output { flex:none; font-variant-numeric:tabular-nums; }
 .granted { color:var(--good); font-size:13px; font-weight:500; }
 .where { color:var(--muted); font:12px ui-monospace,Menlo,monospace; user-select:text; -webkit-user-select:text; }
-#folders:not(:empty) + .action { border-top:1px solid var(--line); border-radius:0 0 12px 12px; }
+#folders:not(:empty) + .action { border-top:1px solid var(--line); border-radius:0 0 var(--r-l) var(--r-l); }
 
 /* 网络页：左边节点列表，右边流向图 */
-.layout { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:clamp(188px,20vw,250px) minmax(0,1fr); gap:14px; padding:14px 20px; }
+.layout { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:220px minmax(0,1fr); gap:14px; padding:14px 20px; }
 .nodes, .rules { overflow:auto; min-height:0; }
 /* 面板圆角 22，里面的东西离边 10：加号（半径 12）和节点卡片（圆角 12）都落在同一个圆心上。 */
-.nodes { position:relative; display:flex; flex-direction:column; gap:10px; overflow:hidden; padding:9px 0 0 9px; background:var(--card); border:1px solid var(--line); border-radius:22px; }
+.nodes { display:flex; flex-direction:column; gap:14px; min-height:0; }
+.shelf { position:relative; display:flex; flex-direction:column; gap:10px; min-height:0; overflow:hidden; padding:9px 0 0 9px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-l); }
+/* 节点卡片占满剩下的高度，规则卡片按内容高、贴底。 */
+#nodeShelf { flex:1; }
+#ruleShelf { flex:none; max-height:45%; }
 /* 列表一直滚到面板底边。 */
 #nodes { flex:1; min-height:0; overflow:auto; margin-right:9px; padding-bottom:9px; }
 /* 节点列表和画布的滚动条浮在内容上，不占宽度，不动就淡出。 */
+/* 目标库：还没拖到图上的目的地。 */
+#library { min-height:0; display:grid; grid-template-columns:1fr 1fr; align-content:start; gap:5px; overflow:auto; margin-top:-4px; padding:0 9px 9px 0; }
+#library .mod { min-width:0; min-height:30px; }
+#ruleShelf.drop { outline-offset:-2px; }
+.emptylib { grid-column:1 / -1; padding-left:8px; color:var(--muted); font-size:12px; }
 #nodes::-webkit-scrollbar, .rules::-webkit-scrollbar { display:none; }
 .thumb { position:absolute; width:5px; border-radius:3px; background:var(--wire); opacity:0; transition:opacity .4s; }
 .thumb.show, .thumb:hover, .thumb:active { opacity:1; transition:none; }
@@ -103,11 +116,11 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .nodes summary::-webkit-details-marker { display:none; }
 .nodes summary .icon { flex:none; width:13px; height:13px; transition:transform .15s; }
 .nodes details[open] > summary > .icon { transform:rotate(90deg); }
-#menu { position:fixed; z-index:20; min-width:120px; padding:4px; background:var(--card); border:1px solid var(--wire); border-radius:9px; }
+#menu { position:fixed; z-index:20; min-width:120px; padding:4px; background:var(--card); border:1px solid var(--wire); border-radius:var(--r-m); }
 #menu button { display:block; width:100%; border:0; background:transparent; box-shadow:none; text-align:left; color:var(--bad); }
 #menu button.plain { color:var(--text); }
 /* 鼠标移上去才出现的「⋯」，和右键打开同一个菜单。 */
-.more { display:inline-flex; flex:none; padding:2px 3px; border-radius:5px; cursor:pointer; }
+.more { display:inline-flex; flex:none; padding:2px 3px; border-radius:var(--r-s); cursor:pointer; }
 .more:hover { background:var(--line); }
 .nodes summary .more .icon { width:13px; height:13px; }
 .node .more { display:none; margin-left:auto; }
@@ -124,7 +137,7 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .node:active:not(:has(.more:active)) .more { display:none; }
 .node:active:not(:has(.more:active)) .delay { display:inline; }
 /* 左边列表里和线路上的节点是同一种卡片。 */
-.node, .chip { display:flex; align-items:center; gap:4px; min-width:0; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid var(--line); border-radius:12px; font-weight:500; cursor:grab; }
+.node, .chip { display:flex; align-items:center; gap:4px; min-width:0; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-m); font-weight:500; cursor:grab; }
 .node { width:100%; margin-bottom:5px; justify-content:flex-start; text-align:left; }
 .node.dead { opacity:.45; }
 .node .delay { flex:none; margin-left:auto; color:var(--muted); font-size:10px; font-weight:400; font-variant-numeric:tabular-nums; }
@@ -138,13 +151,17 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .blank { position:fixed; left:-9px; top:-9px; width:1px; height:1px; }
 
 /* 流向图自上而下：子电脑在最上面，每条规则一列，节点和跳数多了就往下长。连线画在一层 SVG 上。 */
-.rules { background:var(--card) radial-gradient(var(--line) 1px, transparent 1.3px) 0 0/18px 18px local; border:1px solid var(--line); border-radius:22px; }
-#canvas { padding:14px 12px 28px; }
-.flow { position:relative; display:flex; flex-direction:column; align-items:center; gap:clamp(36px,7vh,84px); }
+.rules { background:var(--card) radial-gradient(var(--line) 1px, transparent 1.3px) 0 0/18px 18px local; border:1px solid var(--line); border-radius:var(--r-l); }
+#canvas { padding:20px 12px 28px; }
+/* 方块都是固定大小，窗口变大变小不拉伸；放不下时图表区域自己滚动。 */
+/* 行式：子电脑在左上角，下面一行一个分组，每行从左到右读：访问什么 → 经过哪些节点 → 末端。 */
+.flow { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:0; min-width:max-content; padding-left:8px; }
 .wires { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
-.wires path { fill:none; stroke-width:2; stroke-linecap:round; }
-.wires path.live { stroke-dasharray:6 6; }
-.wires path.closed { stroke:var(--wire); stroke-width:1.5; stroke-dasharray:2 5; }
+.wires path { fill:none; stroke:var(--wire); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.wires path.trail { stroke-linecap:round; }
+.wires marker path { fill:var(--wire); stroke:none; }
+#rules.pannable { cursor:grab; }
+#rules.panning, #rules.panning * { cursor:grabbing !important; }
 @keyframes flowing { to { stroke-dashoffset:-12; } }
 
 /* 试一个网址：别的线路暗下去，光点沿着实际走过的路往下走，走到哪亮到哪。 */
@@ -154,34 +171,63 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .rule.hit .chip:not(.taken) { opacity:.45; }
 .wires path.trail { stroke-width:4; filter:drop-shadow(0 0 4px currentColor); }
 .packet { filter:drop-shadow(0 0 3px currentColor) drop-shadow(0 0 9px currentColor); }
-.what.lit, .target.lit, .rules .rule .chip.taken { box-shadow:0 0 0 2px var(--tint), 0 0 16px color-mix(in srgb, var(--tint) 55%, transparent); }
+.what.lit, .target.lit, .rules .rule .chip.taken { box-shadow:0 0 0 2px var(--accent), 0 0 16px color-mix(in srgb, var(--accent) 55%, transparent); }
 .source.lit { box-shadow:0 0 0 2px var(--accent), 0 0 16px color-mix(in srgb, var(--accent) 55%, transparent); }
 .source.waiting { animation:breathe .7s ease-in-out infinite alternate; }
 @keyframes breathe { to { box-shadow:0 0 0 2px var(--accent), 0 0 26px var(--accent); } }
 .what.arrived, .target.arrived { box-shadow:0 0 0 2px var(--good), 0 0 20px color-mix(in srgb, var(--good) 70%, transparent); }
 .what.broke, .target.broke, .source.broke { box-shadow:0 0 0 2px var(--bad), 0 0 20px color-mix(in srgb, var(--bad) 70%, transparent); }
-.source { position:relative; display:flex; align-items:center; gap:9px; padding:10px 20px; background:var(--card); border:1px solid var(--wire); border-radius:12px; font-size:15px; font-weight:600; }
-.source .icon { width:22px; height:22px; color:var(--text-2); }
-.lanes { display:flex; justify-content:center; align-items:flex-start; gap:clamp(8px,1.6vw,28px); width:100%; }
-.rule { --tint:var(--r-other); --tint-soft:var(--r-other-soft); flex:1 1 0; min-width:0; max-width:240px; display:flex; flex-direction:column; align-items:stretch; gap:clamp(30px,4.5vh,52px); container-type:inline-size; }
-.rule[data-rule=claude] { --tint:var(--r-ai); --tint-soft:var(--r-ai-soft); }
-.rule[data-rule=cn] { --tint:var(--r-cn); --tint-soft:var(--r-cn-soft); }
-.rule[data-rule=lan] { --tint:var(--r-lan); --tint-soft:var(--r-lan-soft); }
-.what { position:relative; display:flex; align-items:center; justify-content:flex-start; gap:4px; min-height:34px; padding:5px 10px; background:var(--card); border:1px solid color-mix(in srgb, var(--tint) 40%, var(--line)); border-radius:9px; }
-.what b { font-size:14px; font-weight:600; white-space:nowrap; }
-.what .to { flex:none; font-size:12px; color:var(--muted); }
-.path { position:relative; display:flex; flex-direction:column; gap:clamp(30px,4.5vh,52px); }
-.stage { position:relative; display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:5px; min-height:34px; border-radius:9px; }
+.source { position:relative; display:flex; align-items:center; gap:9px; padding:8px 8px 8px 16px; background:var(--card); border:1px solid var(--wire); border-radius:var(--r-m); font-size:14px; font-weight:600; }
+.source > span { margin-right:6px; }
+.source #go { min-height:30px; padding:0 12px; }
+.source .icon { width:20px; height:20px; color:var(--text-2); }
+.rows { display:flex; flex-direction:column; align-items:flex-start; }
+/* 行与行之间的空隙：拖分组或目的地时露出来，放在这里就新开一组或挪到这个位置。 */
+.rowgap { position:relative; align-self:stretch; height:36px; transition:height .18s ease; }
+/* 拖动时各行让开，落点才好瞄准。 */
+body.dragmod .rowgap { height:60px; }
+@media (prefers-reduced-motion:reduce) { .rowgap { transition:none; } }
+/* 整个空隙都能放下去，看得见的只是和「访问」框一样宽、上下居中的一条。 */
+.rowgap::before { content:''; position:absolute; left:0; top:50%; width:250px; height:30px; margin-top:-15px; opacity:0; transition:opacity .18s; box-sizing:border-box; border-radius:var(--r-s); pointer-events:none; }
+body.dragmod .rowgap::before { opacity:1; background:color-mix(in srgb, var(--accent) 8%, transparent); border:1px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
+body.dragmod .rowgap.drop::before { background:color-mix(in srgb, var(--accent) 22%, transparent); border:2px solid var(--accent); }
+.rowgap.drop, body.dragging .rowgap.drop { outline:none; }
+/* 颜色只属于规则标签；框和线都是中性色。 */
+.rule { --tint:var(--muted); --tint-soft:var(--soft); flex:none; display:flex; align-items:flex-start; gap:26px; }
+.mod { --hue:var(--r-other); }
+.mod:is([data-id=claude]) { --hue:light-dark(#d97757,#e8967a); }
+.mod[data-id=chatgpt] { --hue:light-dark(#10a37f,#2fc7a0); }
+.mod[data-id=gemini] { --hue:light-dark(#7c6df2,#a398ff); }
+.mod:is([data-id=grok],[data-id=twitter]) { --hue:light-dark(#1b1d23,#f1f2f5); }
+.mod[data-id=cn] { --hue:var(--r-cn); }
+.mod[data-id=lan] { --hue:var(--r-lan); }
+.mod[data-id=google] { --hue:light-dark(#4285f4,#6ea3f7); }
+.mod:is([data-id=youtube],[data-id=netflix]) { --hue:light-dark(#e5262a,#ff6468); }
+.mod[data-id=apple] { --hue:light-dark(#8e8e93,#b8b8be); }
+.mod[data-id=microsoft] { --hue:light-dark(#00a4ef,#3cc0ff); }
+.mod[data-id=github] { --hue:light-dark(#8250df,#b083f0); }
+.mod[data-id=telegram] { --hue:light-dark(#229ed9,#4fbdf0); }
+.what, .source, .stage:not(.group), .target { box-shadow:0 1px 3px rgba(0,0,0,.06); }
+.what[draggable=true] { cursor:grab; }
+.what { position:relative; display:flex; align-items:flex-start; justify-content:flex-start; gap:6px 5px; box-sizing:border-box; width:250px; min-height:34px; padding:5px 8px 5px 12px; background:var(--card); border:1px solid color-mix(in srgb, var(--tint) 40%, var(--line)); border-radius:var(--r-m); }
+.mods { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:6px 5px; }
+.mod { flex:none; display:inline-flex; align-items:center; gap:6px; min-height:24px; padding:0 9px; border-radius:var(--r-s); background:var(--soft); font-size:13px; font-weight:500; cursor:grab; }
+.mod::before { content:''; width:7px; height:7px; flex:none; border-radius:50%; background:var(--hue); }
+.mod.fixed { background:none; padding:0; cursor:default; }
+.mod.fixed::before { display:none; }
+.what.drop { outline:2px solid var(--accent); outline-offset:2px; }
+.what .to { flex:none; padding:5px 8px 0 0; font-size:12px; color:var(--muted); }
+.path { position:relative; display:flex; flex-direction:row; align-items:flex-start; gap:36px; }
+.stage { position:relative; display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:5px; box-sizing:border-box; width:160px; min-height:34px; border-radius:var(--r-m); }
 .chip { padding-right:4px; border-color:color-mix(in srgb, var(--tint) 40%, var(--line)); }
 .chip button { flex:none; margin-left:auto; padding:0 5px; }
-.chip .to, .identity::before { flex:none; color:var(--muted); font-size:12px; font-weight:400; }
+.chip .to { flex:none; color:var(--muted); font-size:12px; font-weight:400; }
 /* 展开的几选一里，在用的之外写“或”。 */
 .stage.group.open .chip:not(.front) .to { font-size:0; }
 .stage.group.open .chip:not(.front) .to::after { content:'或'; font-size:12px; }
-.chip.active { background:var(--tint-soft); border-color:var(--tint); }
-/* 几选一和串联要一眼分得开：几选一叠成一摞，节点间写“或”；串联的下一框写“再经过”。 */
+/* 几选一和串联要一眼分得开：几选一叠成一摞，节点间写“或”；串联的下一框写“再经”。 */
 /* 几选一的节点叠成一摞，在用的那个在最上面；点开才铺开。 */
-.stage.group { gap:4px; padding:4px; background:var(--tint-soft); border:1px dashed color-mix(in srgb, var(--tint) 55%, transparent); border-radius:12px; }
+.stage.group { gap:4px; padding:4px; background:var(--tint-soft); border:1px dashed color-mix(in srgb, var(--tint) 55%, transparent); border-radius:var(--r-m); }
 .stage.group .chip { cursor:pointer; }
 .stage.group .chip.front { order:-1; }
 .stage.group:not(.open) { padding:0 0 6px; background:none; border:0; }
@@ -193,31 +239,29 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 .stage.group.many:not(.open)::before { bottom:6px; z-index:0; }
 .stage.group.many:not(.open)::after { left:12px; right:12px; bottom:1px; z-index:-1; }
 .stage.group { isolation:isolate; }
-.rules .count { position:absolute; top:-8px; right:-6px; z-index:2; min-width:18px; min-height:18px; height:18px; padding:0 5px; background:var(--tint); border:0; border-radius:9px; color:var(--card); font-size:11px; font-weight:600; line-height:18px; }
-.stage.group .chip.active { background:var(--card); }
 /* 拖动时才出现：放在这里就是在这一组前面或后面多经过一跳。 */
 /* 上下各留 5px 正好放进 30px 的间隔；左右让开分组的数字角标。 */
-.insert { position:absolute; left:13px; right:13px; z-index:1; display:flex; align-items:center; justify-content:center; height:20px; border:1px solid transparent; border-radius:7px; background:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--tint); font-size:15px; opacity:0; pointer-events:none; }
-.insert.before { bottom:calc(100% + 5px); }
-.insert.after { top:calc(100% + 5px); }
+.insert { position:absolute; top:5px; bottom:5px; width:20px; z-index:1; display:flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:var(--r-s); background:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--tint); font-size:15px; opacity:0; pointer-events:none; }
+.insert.before { right:calc(100% + 8px); }
+.insert.after { left:calc(100% + 8px); }
 body.dragging .insert { opacity:1; pointer-events:auto; }
 body.dragging .insert.drop { outline:none; border-color:var(--tint); background:color-mix(in srgb, var(--tint) 24%, var(--card)); }
 /* 拖动时放不进去的地方都淡下去，留下能放的：节点框、插入位置和空线路。 */
-#try, .source, .what, .target, .nodes { transition:opacity .25s; }
-body.dragging :is(#try, .source, .what, .target, .nodes) { opacity:.25; }
+.source, .what, .target, .nodes { transition:opacity .25s; }
+body.dragging:not(.dragmod) :is(.source, .what, .target, .nodes) { opacity:.25; }
+body.dragmod :is(.target, #nodeShelf) { opacity:.25; }
+/* 拖行或目的地时只留行与行之间的落点，节点那一列的插入位和「拖节点到这里」不出来。 */
+body.dragmod :is(.insert, .stage.add) { display:none; }
 body.dragging .wires path { opacity:.2; }
 body.dragging .node .more { display:none; }
 .stage.add { align-items:center; border:1px solid transparent; background:color-mix(in srgb, var(--tint) 11%, var(--card)); color:var(--text-2); font-size:12px; text-align:center; }
-.drop, body.dragging .stage.drop { outline:2px solid var(--tint); outline-offset:2px; }
-.target { position:relative; display:flex; flex-direction:column; gap:3px; padding:9px 10px; background:color-mix(in srgb, var(--tint) 7%, var(--soft)); border-radius:9px; color:var(--text-2); font-size:12px; overflow-wrap:anywhere; }
+.drop, body.dragging .stage.drop { outline:2px solid var(--accent); outline-offset:2px; }
+.target { position:relative; display:flex; flex-direction:column; gap:3px; box-sizing:border-box; min-width:140px; max-width:300px; padding:8px 12px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-m); color:var(--text-2); font-size:12px; overflow-wrap:anywhere; }
 .state { font-size:12px; color:var(--muted); }
-.state:empty, .measurement:empty { display:none; }
+.state:empty { display:none; }
 .state .icon { margin-right:4px; }
 .target.testable { cursor:pointer; }
-.identity { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:4px; font-weight:600; font-variant-numeric:tabular-nums; user-select:text; -webkit-user-select:text; }
-.identity::before { content:'亮相为'; }
-.identity:empty { display:none; }
-.target.showing > :not(.outcome, .identity) { display:none; }
+.target.showing > :not(.outcome) { display:none; }
 .rule .target.showing { opacity:1; }
 .outcome { display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
 .outcome b { min-width:0; font-weight:600; }
@@ -226,28 +270,43 @@ body.dragging .node .more { display:none; }
 .outcome.bad span { color:var(--bad); }
 .target.testing { animation:testing .6s ease-in-out infinite alternate; }
 @keyframes testing { to { opacity:.45; } }
-.samples { display:flex; flex-direction:column; gap:2px; font-size:12px; font-variant-numeric:tabular-nums; }
+/* 每列一样宽：一个网站占一列，多个排两列；末端框因此只有两种宽度，测没测过都不变。 */
+.samples { display:grid; grid-template-columns:repeat(2, 116px); gap:3px 16px; font-size:12px; font-variant-numeric:tabular-nums; }
+.samples:has(> :only-child) { grid-template-columns:116px; }
 .sample { display:flex; justify-content:space-between; gap:6px; white-space:nowrap; }
 .sample.ok span:last-child { color:var(--muted); }
 .sample.failed span:last-child { color:var(--bad); }
-.measurement { user-select:text; -webkit-user-select:text; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
-.measurement.failed { color:var(--bad); }
+.summary { display:flex; align-items:center; gap:6px; white-space:nowrap; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.summary::before { content:''; width:7px; height:7px; flex:none; border-radius:50%; background:var(--wire); }
+.summary:empty { display:none; }
+.summary.ok::before { background:var(--good); }
+.summary.partial::before { background:var(--warn); }
+.summary.failed { color:var(--bad); }
+.summary.failed::before { background:var(--bad); }
+.target:not(.open) > .samples { display:none; }
+.target.open > .samples { margin-top:3px; }
 
 /* 列窄的时候，“访问”“经过”单独占一行，名字留在下面不被截掉。 */
 @container (max-width:150px) {
-  .what, .chip { flex-wrap:wrap; row-gap:0; }
-  .what .to, .chip .to { flex:0 0 100%; }
+  .chip { flex-wrap:wrap; row-gap:0; }
+  .chip .to { flex:0 0 100%; }
   /* 关闭按钮固定在节点名那一行的右端，名字再长也不会把它挤到下一行。 */
   .chip { position:relative; padding-left:8px; padding-right:18px; }
   .chip span:not(.to) { line-height:18px; }
   .chip button { position:absolute; right:2px; bottom:5px; min-height:0; height:18px; line-height:18px; }
-  .what b { font-size:13px; }
 }
 
 /* 对话框和提示 */
-#toast { position:fixed; left:50%; bottom:58px; transform:translateX(-50%); max-width:80%; padding:8px 14px; border-radius:9px; background:var(--text); color:var(--bg); font-size:12px; opacity:0; pointer-events:none; transition:opacity .2s; }
+/* 浮在流程图右上角，不占高度；离上、右和「子电脑」框离上、左一样远。 */
+#restore { position:sticky; top:20px; display:block; width:max-content; height:32px; z-index:5; margin:20px 20px -52px auto; }
+#restore { display:flex; align-items:center; gap:5px; padding:0 8px; border-color:transparent; background:none; box-shadow:none; color:var(--muted); }
+#restore:hover { background:var(--soft); color:var(--text); }
+#restore[hidden] { display:none; }
+#restore .icon { width:14px; height:14px; }
+#toast { position:fixed; left:50%; bottom:58px; transform:translateX(-50%); max-width:80%; padding:8px 14px; border-radius:var(--r-m); background:var(--text); color:var(--bg); font-size:12px; opacity:0; pointer-events:none; transition:opacity .2s; }
 #toast.show { opacity:.95; }
-dialog { width:460px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); }
+#toast button { margin-left:12px; min-height:0; padding:0; border:0; background:none; box-shadow:none; color:inherit; font-weight:600; text-decoration:underline; pointer-events:auto; }
+dialog { width:460px; padding:18px; border:1px solid var(--line); border-radius:var(--r-l); background:var(--card); color:var(--text); }
 dialog::backdrop { background:#0005; }
 dialog > b, dialog .title b { font-size:15px; font-weight:600; }
 #dialog .title { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -258,14 +317,14 @@ dialog > b, dialog .title b { font-size:15px; font-weight:600; }
 #dialog #status:empty { display:none; }
 #dialog #status { margin:8px 0 0; }
 .adding { display:flex; gap:8px; margin-top:14px; }
-.adding input { flex:1; border:1px solid var(--line); border-radius:9px; padding:6px 10px; background:var(--soft); }
+.adding input { flex:1; border:1px solid var(--line); border-radius:var(--r-m); padding:6px 10px; background:var(--soft); }
 #status { min-height:16px; margin:8px 0; color:var(--muted); font-size:12px; }
 .choices { display:flex; justify-content:flex-end; align-items:center; gap:8px; }
 #confirm, #stopSetup { width:360px; }
 #confirm p, #stopSetup p { color:var(--text-2); line-height:1.6; }
 
 /* 还没有子电脑时的引导页：整个窗口只做这一件事。 */
-body.setup { background:var(--card); }
+body.setup { padding-top:28px; background:var(--card); }
 body.setup > nav, body.setup > .page { display:none !important; }
 #setup { flex:1; display:grid; place-items:center; }
 .hero { display:flex; flex-direction:column; align-items:center; width:480px; text-align:center; }
@@ -301,7 +360,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
 @keyframes sliding { from { transform:translateX(-110%); } to { transform:translateX(350%); } }
 #progressText { min-height:18px; margin-top:10px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 @media (prefers-reduced-motion:reduce) { #art * { animation:none !important; } }
-#welcome { margin:48px auto; width:440px; padding:28px; background:var(--card); border:1px solid var(--line); border-radius:16px; text-align:center; }
+#welcome { margin:48px auto; width:440px; padding:28px; background:var(--card); border:1px solid var(--line); border-radius:var(--r-l); text-align:center; }
 #welcome > b { font-size:17px; font-weight:600; }
 #welcome .adding { margin-top:18px; }
 #welcomeStatus { min-height:16px; margin-top:12px; color:var(--muted); font-size:12px; }
@@ -340,11 +399,18 @@ body.setup > nav, body.setup > .page { display:none !important; }
 </div>
 <div class="layout" id="editor">
   <aside class="nodes">
+    <section class="shelf" id="nodeShelf">
     <div class="listhead"><span>节点</span><button class="tiny" id="manage" aria-label="添加订阅或节点" title="添加订阅或节点"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
     <div id="nodes"></div>
+    </section>
+    <section class="shelf" id="ruleShelf">
+    <div class="listhead"><span>目标</span></div>
+    <div id="library"></div>
+    </section>
   </aside>
   <main class="rules" id="rules" aria-label="分流规则">
-    <div id="try"><div id="sitebox"><input id="site" type="text" spellcheck="false" placeholder="试一个网址，比如 youtube.com" aria-label="试一个网址" autocomplete="off"><span id="journeyText" aria-live="polite"></span><button class="tiny" id="journeyClose" aria-label="结束演示" hidden>×</button></div><button id="go">试一下</button><button id="save" class="primary" disabled>应用</button></div>
+    <div id="tryHolder" hidden><div id="sitebox"><input id="site" type="text" spellcheck="false" placeholder="试一个网址，比如 youtube.com" aria-label="试一个网址" autocomplete="off"><span id="journeyText" aria-live="polite"></span><button class="tiny" id="journeyClose" aria-label="结束演示" hidden>×</button></div><button id="go">试一下</button></div>
+    <button id="restore"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>恢复默认</button>
     <div id="canvas"></div>
   </main>
 </div>
@@ -356,28 +422,24 @@ body.setup > nav, body.setup > .page { display:none !important; }
       <div id="folders"></div>
       <button id="addFolder" class="action">＋ 添加文件夹</button>
     </div>
-    <h2>让 AI 操作另一台电脑</h2>
+    <h2>AI 互相操作</h2>
     <div class="card">
-      <div class="row"><div><b>这台电脑操作子电脑</b></div><button class="tiny" id="copy-hostControl">复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="这台电脑操作子电脑"></div>
-      <div class="row"><div><b>子电脑操作这台电脑</b><small class="warn">子电脑里的 AI 能完全控制这台电脑</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑操作这台电脑"></div>
-      <div class="row sub" id="perm-shell" hidden><div><b>命令行</b></div><span class="granted">✓ 已开启</span></div>
-      <div class="row sub" id="perm-screen" hidden><div><b>屏幕录制</b></div><span class="granted" id="has-screen">✓ 已开启</span><button class="primary" id="ask-screen">去开启</button></div>
-      <div class="row sub" id="perm-input" hidden><div><b>辅助功能</b></div><span class="granted" id="has-input">✓ 已开启</span><button class="primary" id="ask-input">去开启</button></div>
+      <div class="row"><div><b>本电脑 AI 可以操作子电脑</b></div><button class="tiny" id="copy-hostControl">复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="本电脑 AI 可以操作子电脑"></div>
+      <div class="row"><div><b>子电脑 AI 可以操作本电脑</b><small class="warn">它能完全控制本电脑</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑 AI 可以操作本电脑"></div>
+      <div class="row sub" id="perm-shell" hidden><div><b>已开启的权限</b></div><span class="granted" id="grantedList"></span></div>
+      <div class="row sub" id="perm-screen" hidden><div><b>屏幕录制</b></div><button class="primary" id="ask-screen">去开启</button></div>
+      <div class="row sub" id="perm-input" hidden><div><b>辅助功能</b></div><button class="primary" id="ask-input">去开启</button></div>
     </div>
-  </div>
-</section>
-<section class="page" id="page-tailnet" hidden>
-  <div class="scroll">
+    <h2>Tailscale</h2>
     <div class="card">
-      <div class="row"><div><b>加入 Tailscale 网络</b><small>其他设备可通过 Tailscale 地址访问子电脑的端口。</small></div><input type="checkbox" class="switch" id="tailnetJoin" aria-label="加入 Tailscale 网络"></div>
-      <div class="row"><div><b>允许其他设备从这里上网</b><small>使用子电脑的分流规则。出口节点需在 Tailscale 后台批准。</small></div><input type="checkbox" class="switch" id="tailnetExit" aria-label="允许其他设备从这里上网" checked></div>
-    </div>
-    <div class="card">
-      <div class="row"><div><b>状态</b><small id="tailnetProblem" class="warn" hidden></small></div><output id="tailnetState" aria-live="polite"></output><button class="primary" id="tailnetLogin" hidden>打开登录链接</button></div>
-      <div class="row" id="tailnetNameRow" hidden><div><b>节点名</b></div><output id="tailnetName" class="where"></output></div>
-      <div class="row" id="tailnetIPsRow" hidden><div><b>Tailscale IP</b><small id="tailnetIPs" class="where"></small></div></div>
-      <div class="row" id="tailnetApprovalRow" hidden><div><b>出口节点</b></div><output id="tailnetApproval"></output></div>
-      <button class="action danger" id="tailnetLogout" hidden>退出登录</button>
+      <div class="row"><div><b>加入 Tailscale 网络</b><small id="tailnetState" aria-live="polite"></small><small id="tailnetProblem" class="warn" hidden></small></div><button class="tiny" id="tailnetLogout" hidden>退出登录</button><button class="primary" id="tailnetLogin" hidden>打开登录链接</button><input type="checkbox" class="switch" id="tailnetJoin" aria-label="加入 Tailscale 网络"></div>
+      <div class="row sub" id="tailnetExitRow" hidden><div><b>允许其他设备从这里上网</b><small id="tailnetExitNote"></small></div><input type="checkbox" class="switch" id="tailnetExit" aria-label="允许其他设备从这里上网" checked></div>
+      <details id="tailnetDetails" hidden>
+        <summary class="row sub">连接详情</summary>
+        <div class="row sub" id="tailnetNameRow" hidden><div><b>节点名</b></div><output id="tailnetName" class="where"></output></div>
+        <div class="row sub" id="tailnetIPsRow" hidden><div><b>Tailscale IP</b><small id="tailnetIPs" class="where"></small></div></div>
+        <button class="action danger" id="tailnetForget">退出登录</button>
+      </details>
     </div>
   </div>
 </section>
@@ -432,8 +494,8 @@ body.setup > nav, body.setup > .page { display:none !important; }
   </div>
   <div id="status" aria-live="polite"></div>
 </dialog>
-<dialog id="confirmControl" aria-label="允许子电脑操作这台电脑">
-  <b>让子电脑操作这台电脑？</b>
+<dialog id="confirmControl" aria-label="允许子电脑 AI 操作本电脑">
+  <b>让子电脑里的 AI 操作本电脑？</b>
   <p>子电脑里的程序能在这台电脑上做任何事，包括读取和删除你的文件，而且不走子电脑的网络线路。</p>
   <div class="choices">
     <button id="refuse">取消</button>
@@ -451,6 +513,10 @@ body.setup > nav, body.setup > .page { display:none !important; }
 <output id="toast" aria-live="polite"></output>
 <script>
 const send = (action, more = {}) => window.webkit.messageHandlers.avmPlan.postMessage({action, ...more});
+// 标题栏区域里不是控件的地方按下鼠标，就拖动窗口。
+addEventListener('mousedown', e => {
+  if (e.button === 0 && e.clientY < 52 && !e.target.closest('button,input,a,select,textarea')) send('drag');
+});
 const $ = id => document.getElementById(id);
 const make = (tag, label, cls) => {
   const el = document.createElement(tag);
@@ -464,19 +530,52 @@ const button = (label, fn, cls, description) => {
   el.onclick = fn;
   return el;
 };
-let nodes = [], presets = [], rules = {}, selected = {}, applied = false, latency = {}, exits = {}, sites = {}, tested = {}, gatewayState = '', dirty = false;
+let nodes = [], presets = [], rules = {}, selected = {}, applied = false, latency = {}, router = '', sites = {}, tested = {}, gatewayState = '', dirty = false;
 let toastTimer;
 // running 是正在量的线路和量它时的样子；again 是量到一半又改了、回来要重量的；
 // asked 是用户亲手点的，只有这些和没有结果的才显示成在忙。
 const running = new Map(), again = new Set(), asked = new Set();
 const askedNodes = new Set(), failedNodes = new Set();
-function toast(message) {
+function toast(message, undo) {
   const box = $('toast');
   box.textContent = message;
+  if (undo) box.append(button('撤销', () => { box.classList.remove('show'); box.textContent = ''; undo(); }));
   box.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => box.classList.remove('show'), 4000);
+  // 消失后撤销按钮要一起拿掉，看不见的按钮不能还点得到。
+  toastTimer = setTimeout(() => { box.classList.remove('show'); box.textContent = ''; }, undo ? 20000 : 4000);
 }
+// 图上的改动停手一秒后自动保存生效。saved 是当前生效的线路，previous 供撤销用。
+let saveTimer = 0, saved = {}, previous = null;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 1000);
+}
+function save() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  send('save', {rules:JSON.stringify(rules)});
+}
+function undoSave(before) {
+  rules = structuredClone(before);
+  sites = {}; tested = {};
+  previous = null;
+  renderNodes();
+  change(true);
+}
+// 不用确认：会盖掉手工配的线路，但提示里能撤销。
+$('restore').onclick = () => {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  previous = saved;
+  sites = {}; tested = {};
+  endJourney();
+  send('save', {rules:'default'});
+};
+// 离开窗口时不等那一秒。
+addEventListener('blur', save);
+addEventListener('pagehide', save);
 // 几条线路同时量；同一条不重复发。
 function start(id) {
   if (running.has(id)) {
@@ -484,7 +583,7 @@ function start(id) {
     return;
   }
   running.set(id, routeOf(id));
-  // 有未应用的改动时带上页面上的线路，由宿主机试测。
+  // 改动还没保存出去时带上页面上的线路，由宿主机试测。
   send('probe', {rule:JSON.stringify({id, rules:dirty ? rules : undefined})});
 }
 // 图标取自 Lucide（ISC 许可），内联是因为页面不能联网加载。
@@ -502,14 +601,128 @@ function test(id) {
 }
 function measure() {
   if (dirty) return;
-  presets.map(p => p.id).filter(id => ruleFor(id).stages.length && (id !== lan || lanDirect())).forEach(start);
+  groupsNow().map(g => g.lead).filter(id => ruleFor(id).stages.length && (id !== lan || lanDirect())).forEach(start);
   updateBadges();
 }
-function change() {
+// undoing 时保存完不再给撤销。
+function change(undoing) {
   dirty = true;
-  $('save').disabled = false;
+  previous = undoing ? null : saved;
+  $('restore').hidden = false;
   endJourney();
   renderRules();
+  scheduleSave();
+}
+// 目的地按分组摆成行：同一行的目的地共用一条线路。规则存在每组的第一个目的地名下，
+// members 是组里的其余目的地，row 是第几行。没被放置的目的地（比如旧布局里的
+// ChatGPT、Gemini）默认跟着 Claude 那一组；extra 的和用户拿下去的留在目标库里，
+// 它们的流量跟「其他」走。这套推导和 Go 里的 Layout 一致。
+function groupsNow() {
+  const at = id => presets.findIndex(p => p.id === id);
+  const placed = {}, members = {}, leads = Object.keys(rules).filter(id => at(id) >= 0).sort((x, y) => at(x) - at(y));
+  for (const id of leads) placed[id] = id;
+  for (const lead of leads) {
+    for (const id of rules[lead].members || []) {
+      if (at(id) >= 0 && !placed[id]) { placed[id] = lead; (members[lead] ||= []).push(id); }
+    }
+  }
+  const off = rules[other]?.off || [];
+  for (const preset of presets) {
+    if (placed[preset.id]) continue;
+    if (preset.extra || preset.id !== lan && preset.id !== other && off.includes(preset.id)) continue;
+    const lead = preset.follows && placed[preset.follows];
+    if (lead) { placed[preset.id] = lead; (members[lead] ||= []).push(preset.id); }
+    else { placed[preset.id] = preset.id; leads.push(preset.id); }
+  }
+  const rank = lead => lead === other ? 1e9 : rules[lead]?.row || 1000 + at(lead);
+  return leads.map(lead => ({lead, modules: [lead, ...(members[lead] || [])], rule: ruleFor(lead)}))
+    .sort((x, y) => rank(x.lead) - rank(y.lead));
+}
+const moduleName = id => presets.find(p => p.id === id).name;
+const samplesOf = group => group.modules.flatMap(id => presets.find(p => p.id === id).samples || []);
+// 把分组写回规则：每组的规则放在第一个目的地名下。
+function writeGroups(groups) {
+  const next = {};
+  groups.forEach((g, i) => {
+    const rule = {...g.rule, row: i + 1};
+    delete rule.members;
+    if (g.modules.length > 1) rule.members = g.modules.slice(1);
+    next[g.modules[0]] = rule;
+  });
+  rules = next;
+  // 组长变了，旧的测速读数对不上。
+  sites = {}; tested = {};
+  renderNodes();
+  change();
+}
+const cloneGroups = () => groupsNow().map(g => ({modules: [...g.modules], rule: structuredClone(g.rule)}));
+// to 是 {merge: 组长} 或 {at: 第几行之前}。「其他」永远自己一行、排在最后。
+function moveModule(id, to) {
+  if (id === other) return;
+  const groups = cloneGroups(), from = groups.findIndex(g => g.modules.includes(id)), source = groups[from];
+  if (!source) return placeModule(groups, id, to);
+  if (to.merge) {
+    const target = groups.find(g => g.modules[0] === to.merge);
+    if (!target || target === source || target.modules[0] === other) return;
+    source.modules = source.modules.filter(m => m !== id);
+    target.modules.push(id);
+    if (id === lan || target.modules.includes(lan)) {
+      if (target.rule.stages.some(stage => !stage.includes(direct))) toast('本地网络会和这一行走同一条线路。');
+    }
+  } else {
+    if (source.modules.length === 1 && (to.at === from || to.at === from + 1)) return;
+    const moved = {modules: [id], rule: structuredClone(source.rule)};
+    source.modules = source.modules.filter(m => m !== id);
+    groups.splice(Math.min(to.at, groups.length - 1), 0, moved);
+  }
+  writeGroups(groups.filter(g => g.modules.length));
+}
+// 从目标库拖进来。单独成行时先照抄「其他」的线路：拖进来本身不改变流量走向，
+// 之后换节点才改。
+function placeModule(groups, id, to) {
+  const rest = groups[groups.length - 1].rule;
+  if (rest.off) rest.off = rest.off.filter(x => x !== id);
+  if (to.merge) {
+    const target = groups.find(g => g.modules[0] === to.merge);
+    if (!target || target.modules[0] === other) return;
+    target.modules.push(id);
+  } else {
+    const rule = {stages: structuredClone(rest.stages || [])};
+    if (rest.disabled) rule.disabled = true;
+    groups.splice(Math.min(to.at, groups.length - 1), 0, {modules: [id], rule});
+  }
+  writeGroups(groups);
+}
+// 拖回目标库。本地网络和「其他」一直在图上。
+function shelveModule(id) {
+  if (id === other || id === lan) return toast('这一条不能从图上拿下去');
+  const groups = cloneGroups(), source = groups.find(g => g.modules.includes(id));
+  if (!source) return;
+  source.modules = source.modules.filter(m => m !== id);
+  const rest = groups[groups.length - 1].rule;
+  if (!presets.find(p => p.id === id).extra) rest.off = [...new Set([...(rest.off || []), id])];
+  writeGroups(groups.filter(g => g.modules.length));
+}
+function renderLibrary() {
+  const shown = new Set(groupsNow().flatMap(g => g.modules));
+  const waiting = presets.filter(p => !shown.has(p.id));
+  $('library').replaceChildren(...waiting.map(preset => {
+    const mod = make('span', preset.name, 'mod');
+    mod.dataset.id = preset.id;
+    mod.draggable = true;
+    mod.title = '拖到图上单独成行，或拖到某一行里';
+    mod.ondragstart = e => { dragged = preset.id; e.dataTransfer.setData(modDrag, preset.id); e.dataTransfer.effectAllowed = 'move'; spread(); };
+    return mod;
+  }));
+  if (!waiting.length) $('library').append(make('span', '都在图上了', 'emptylib'));
+}
+function moveRow(lead, at) {
+  if (lead === other) return;
+  const groups = cloneGroups(), from = groups.findIndex(g => g.modules[0] === lead);
+  if (at === from || at === from + 1) return;
+  const [row] = groups.splice(from, 1);
+  groups.splice(Math.min(at > from ? at - 1 : at, groups.length - 1), 0, row);
+  writeGroups(groups);
 }
 function ruleFor(id) {
   // 局域网从未设置过时默认走宿主机。
@@ -519,7 +732,7 @@ function nodeFor(id) {
   return nodes.find(n => n.id === id);
 }
 const direct = 'avm-host-direct';
-const lan = 'lan';
+const lan = 'lan', other = 'other';
 // 局域网直连时量到路由器的延迟；经节点时没有固定目标可量。
 const lanDirect = () => ruleFor(lan).stages[0]?.[0] === direct;
 // 台湾用中国国旗。
@@ -556,7 +769,7 @@ function put(preset, id, at, from, insert) {
   } else if (paths(stages) > 16) {
     toast('节点组合超过 16 条，请减少某一跳的节点。');
   } else {
-    rules[preset] = {stages};
+    rules[preset] = {...rule, stages};
     renderNodes();
     change();
   }
@@ -597,7 +810,7 @@ function activePath(id) {
 }
 function updateBadges() {
   for (const preset of presets) {
-    const badge = $('state-' + preset.id), reading = $('ms-' + preset.id);
+    const badge = $('state-' + preset.id), summary = $('ms-' + preset.id);
     if (!badge) continue;
     const used = activePath(preset.id);
     for (const chip of document.querySelectorAll('[data-rule="' + preset.id + '"] .chip')) {
@@ -613,11 +826,18 @@ function updateBadges() {
     if (target) target.classList.toggle('testing', testing);
     // 出口显示在线路末尾，标题行只放测速状态和各网站的延迟。
     const samples = $('samples-' + preset.id);
-    const times = (current && ruleFor(preset.id).stages.length && sites[preset.id]) || [];
-    reading.textContent = ms > 0 && !samples ? ms + ' ms' : ms < 0 && !times.length ? '- ms' : '';
-    const exit = $('exit-' + preset.id);
-    if (exit) exit.textContent = current ? exits[preset.id] || '' : '';
-    reading.classList.toggle('failed', ms < 0);
+    // 本地网络单独成行时量的是路由器，只有一个耗时。
+    const times = current && ruleFor(preset.id).stages.length && (preset.id === lan ? ms && [ms] : sites[preset.id]) || [];
+    // 默认只说通不通和一个耗时；几个网站时取最慢的，点开看每一个。
+    // 本地网络走代理时连不到路由器，什么也不写。
+    if (preset.id === lan && !lanDirect()) {
+      summary.textContent = '';
+    } else if (ruleFor(preset.id).stages.length) {
+      const seen = times.length ? times : ms ? [ms] : [];
+      const down = seen.filter(t => !(t > 0)).length;
+      summary.textContent = !seen.length ? '未测' : down === seen.length ? '不通' : down ? (seen.length - down) + '/' + seen.length + ' 通' : (seen.length > 1 ? '最慢 ' : '') + Math.max(...seen) + ' ms';
+      summary.className = 'summary' + (!seen.length ? '' : down === seen.length ? ' failed' : down ? ' partial' : ' ok');
+    }
     if (!samples) continue;
     [...samples.children].forEach((item, i) => {
       item.lastChild.textContent = !times.length ? '' : times[i] > 0 ? times[i] + ' ms' : '- ms';
@@ -627,38 +847,65 @@ function updateBadges() {
   markFront();
 }
 const computerIcon = icon('<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>');
-// 没有测速网站的规则，用一句话说明去哪。
-const destinations = {lan: '路由器'};
 function drawWires() {
   const flow = document.querySelector('.flow');
   if (!flow || !flow.offsetWidth) return;
   const svg = flow.querySelector('.wires'), origin = flow.getBoundingClientRect();
   const place = el => {
     const box = el.getBoundingClientRect();
-    return {center:box.left + box.width / 2 - origin.left, top:box.top - origin.top, bottom:box.bottom - origin.top};
+    // 连线接在方块第一行的正中，方块长高了也不会跟着歪。
+    return {left:box.left - origin.left, right:box.right - origin.left, top:box.top - origin.top, bottom:box.bottom - origin.top, mid:box.top - origin.top + 17};
   };
   svg.replaceChildren();
-  const wire = (from, to, tint, kind, rule) => {
-    const a = place(from), b = place(to), bend = (b.top - a.bottom) * .55;
-    const d = 'M' + a.center + ' ' + a.bottom + 'C' + a.center + ' ' + (a.bottom + bend) + ' ' + b.center + ' ' + (b.top - bend) + ' ' + b.center + ' ' + b.top;
+  svg.insertAdjacentHTML('afterbegin', '<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1L7 4L1 7z"/></marker></defs>');
+  const draw = (d, tint, kind, rule) => {
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     line.setAttribute('d', d);
     line.setAttribute('class', kind);
     line.dataset.rule = rule;
-    if (kind !== 'closed') line.style.stroke = tint;
+    if (kind !== 'trunk') line.setAttribute('marker-end', 'url(#arrow)');
     svg.append(line);
     return d;
   };
-  const source = flow.querySelector('.source');
+  const source = flow.querySelector('.source'), from = place(source), trunk = from.left + 24;
   for (const lane of flow.querySelectorAll('.rule')) {
     const rule = ruleFor(lane.dataset.rule), tint = getComputedStyle(lane).getPropertyValue('--tint');
-    const open = rule.stages.length, kind = open ? 'live' : 'closed';
+    const kind = 'wire';
     const stops = [source, lane.querySelector('.what'), ...lane.querySelectorAll('.stage')];
     if (rule.stages.length) stops.push(lane.querySelector('.target'));
     lane.segments = [];
-    for (let i = 1; i < stops.length; i++) lane.segments.push(wire(stops[i - 1], stops[i], tint, kind, lane.dataset.rule));
+    // 从子电脑往下的干线，在每一行拐进去；干线是实线，各行的支线按线路着色。
+    const first = place(stops[1]);
+    lane.segments.push(draw('M' + trunk + ' ' + from.bottom + 'V' + (first.mid - 14) + 'Q' + trunk + ' ' + first.mid + ' ' + (trunk + 14) + ' ' + first.mid + 'H' + first.left, tint, 'trunk', lane.dataset.rule));
+    for (let i = 2; i < stops.length; i++) {
+      const a = place(stops[i - 1]), b = place(stops[i]);
+      lane.segments.push(draw('M' + a.right + ' ' + a.mid + 'H' + b.left, tint, kind, lane.dataset.rule));
+    }
   }
   paintJourney();
+}
+
+// 空白处按住拖动，整张图跟着平移；方块、节点和按钮上照常拖拽或点击。
+{
+  const pane = document.getElementById('rules');
+  let pan = null;
+  // 图比窗口大才拖得动。光标只在鼠标移动时看得到，这时现算就够了。
+  const pannable = () => pane.classList.toggle('pannable', pane.scrollWidth > pane.clientWidth || pane.scrollHeight > pane.clientHeight);
+  pane.addEventListener('pointerover', pannable);
+  pane.addEventListener('pointerdown', e => {
+    if (!pannable() || e.button !== 0 || e.target.closest('.source, .what, .stage, .target, .insert, .rowgap, button, input, a, [draggable=true]')) return;
+    pan = {x: e.clientX, y: e.clientY, left: pane.scrollLeft, top: pane.scrollTop};
+    pane.setPointerCapture(e.pointerId);
+    pane.classList.add('panning');
+  });
+  pane.addEventListener('pointermove', e => {
+    if (!pan) return void pannable();
+    pane.scrollLeft = pan.left - (e.clientX - pan.x);
+    pane.scrollTop = pan.top - (e.clientY - pan.y);
+  });
+  const stop = () => { pan = null; pane.classList.remove('panning'); };
+  pane.addEventListener('pointerup', stop);
+  pane.addEventListener('pointercancel', stop);
 }
 
 // 正在演示的访问。result 是网关实际走出来的结果，step 是光点走完了几段。
@@ -675,7 +922,7 @@ function route() {
   const stops = [flow.querySelector('.source'), lane.querySelector('.what'), ...lane.querySelectorAll('.stage')];
   if (ruleFor(result.rule).stages.length) stops.push(lane.querySelector('.target'));
   // 被阻断的请求到规则这里就停了。
-  return {flow, lane, stops, legs: result.blocked ? 1 : stops.length - 1, tint: getComputedStyle(lane).getPropertyValue('--tint')};
+  return {flow, lane, stops, legs: result.blocked ? 1 : stops.length - 1, tint: 'var(--accent)'};
 }
 function paintJourney() {
   paintRoute();
@@ -795,33 +1042,102 @@ function markFront() {
     for (const chip of chips) chip.classList.toggle('front', chip === front);
   }
 }
+const modDrag = 'application/x-avm-module', rowDrag = 'application/x-avm-row';
+// 空隙和「访问」框接受拖来的目的地或整行。
+// 行格子只收目的地（合并进来）；行与行之间的空隙目的地和整行都收。
+// dragged 是正在拖的目的地，拖到它自己那一行上什么也不做，也就不高亮。
+let dragged = null;
+// 版面要变，得等拖动真正开始：在 dragstart 里直接改，WebKit 会取消这次拖动。
+const spread = () => setTimeout(() => document.body.classList.add('dragmod'));
+function acceptsGroups(box, onDrop, modulesOnly, holds) {
+  const accepts = e => !(holds && e.dataTransfer.types.includes(modDrag) && holds(dragged)) && e.dataTransfer.types.includes(modDrag) || !modulesOnly && e.dataTransfer.types.includes(rowDrag);
+  box.ondragover = e => { if (accepts(e)) { e.preventDefault(); e.stopPropagation(); box.classList.add('drop'); } };
+  box.ondragleave = e => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop'); };
+  box.ondrop = e => {
+    if (!accepts(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    box.classList.remove('drop');
+    const dropped = e.dataTransfer.types.includes(modDrag) ? ['module', e.dataTransfer.getData(modDrag)] : ['row', e.dataTransfer.getData(rowDrag)];
+    const before = rowTops();
+    document.body.classList.remove('dragging', 'dragmod');
+    onDrop(dropped);
+    settle(before);
+  };
+}
+// 每个目的地所在行的位置。放下后整张图重画了，按目的地认出是哪一行。
+function rowTops() {
+  return new Map([...document.querySelectorAll('.rule .mod[data-id]')].map(mod => [mod.dataset.id, mod.closest('.rule').getBoundingClientRect().top]));
+}
+// 让各行从放下前的位置滑过去，人才跟得上哪一行去了哪里。
+function settle(before) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const lane of document.querySelectorAll('.rule')) {
+    const known = [...lane.querySelectorAll('.mod[data-id]')].find(mod => before.has(mod.dataset.id));
+    const from = known ? before.get(known.dataset.id) - lane.getBoundingClientRect().top : 0;
+    lane.animate(known ? [{transform: 'translateY(' + from + 'px)'}, {transform: 'none'}] : [{opacity: 0}, {opacity: 1}], {duration: 320, easing: 'ease'});
+  }
+  // 连线按终点画好了，等行到位再显出来；途中若重画过会量歪，结束时再画一次。
+  document.querySelector('.wires')?.animate([{opacity: 0}, {opacity: 0, offset: .6}, {opacity: 1}], {duration: 420}).finished.then(drawWires, () => {});
+}
 function renderRules() {
-  const flow = make('div', '', 'flow'), source = make('div', '', 'source'), lanes = make('div', '', 'lanes');
+  // 输入框和按钮是同一份，重画前先放回，不然会跟着旧的图一起丢掉。
+  $('tryHolder').append($('sitebox'), $('go'));
+  const flow = make('div', '', 'flow'), source = make('div', '', 'source'), rows = make('div', '', 'rows');
   source.innerHTML = computerIcon + '<span>子电脑</span>';
+  source.append($('sitebox'), $('go'));
   const wires = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   wires.setAttribute('class', 'wires');
   wires.setAttribute('aria-hidden', 'true');
-  flow.append(wires, source, lanes);
+  flow.append(wires, source, rows);
   $('canvas').replaceChildren(flow);
-  for (const preset of presets) {
-    const rule = ruleFor(preset.id);
+  const groups = groupsNow();
+  const gap = at => {
+    const slot = make('div', '', 'rowgap');
+    acceptsGroups(slot, ([kind, id]) => kind === 'module' ? moveModule(id, {at}) : moveRow(id, at));
+    return slot;
+  };
+  rows.append(gap(0));
+  groups.forEach((group, row) => {
+    const preset = presets.find(p => p.id === group.lead), lead = group.lead, rule = group.rule;
+    const fixed = lead === other;
     const lane = make('section', '', 'rule');
-    lane.dataset.rule = preset.id;
-    if (preset.suffix || preset.exact) lane.title = [...(preset.exact || []), ...(preset.suffix || [])].join('、');
+    lane.dataset.rule = lead;
     const what = make('div', '', 'what');
-    what.append(make('span', '访问', 'to'), make('b', preset.name));
+    if (!fixed) {
+      // 没有专门的手柄：按住格子里的空白处就能拖整行，标签仍然各自可拖。
+      what.draggable = true;
+      what.title = '拖动这一行换位置';
+      what.ondragstart = e => {
+        if (e.target !== what) return;
+        e.dataTransfer.setData(rowDrag, lead);
+        e.dataTransfer.effectAllowed = 'move';
+        spread();
+      };
+    }
+    what.append(make('span', '访问', 'to'));
+    const mods = make('div', '', 'mods');
+    what.append(mods);
+    for (const id of group.modules) {
+      const mod = make('span', fixed ? '其它' : moduleName(id), fixed ? 'mod fixed' : 'mod');
+      mod.dataset.id = id;
+      if (!fixed) {
+        mod.draggable = true;
+        mod.title = '拖到别的行合并，拖到行与行之间单独成行';
+        mod.ondragstart = e => { dragged = id; e.dataTransfer.setData(modDrag, id); e.dataTransfer.effectAllowed = 'move'; spread(); };
+      }
+      mods.append(mod);
+    }
+    if (!fixed) acceptsGroups(what, ([kind, id]) => { if (kind === 'module') moveModule(id, {merge: lead}); }, true, id => group.modules.includes(id));
     const path = make('div', '', 'path');
     rule.stages.forEach((stage, i) => {
       const box = make('div', '', stage.length > 1 ? 'stage group' : 'stage');
-      const key = preset.id + ':' + i, open = unfolded.has(key);
+      const key = lead + ':' + i, open = unfolded.has(key);
       const unfold = () => { unfolded.has(key) ? unfolded.delete(key) : unfolded.add(key); renderRules(); };
       if (stage.length > 1) {
         box.classList.toggle('open', open);
         box.classList.toggle('many', stage.length > 2);
-        box.title = stage.length + ' 个节点里自动用最快的';
-        const count = button(String(stage.length), unfold, 'count', (open ? '收起' : '展开') + ' ' + stage.length + ' 个节点');
-        count.setAttribute('aria-expanded', String(open));
-        box.append(count);
+        box.title = stage.length + ' 个节点里自动用最快的，点一下' + (open ? '收起' : '展开');
       }
       for (const id of stage) {
         const chip = make('span','','chip');
@@ -829,19 +1145,19 @@ function renderRules() {
         chip.dataset.stage = i;
         chip.dataset.id = id;
         chip.ondragstart = e => {
-          e.dataTransfer.setData(moveDrag, JSON.stringify([preset.id,i,id]));
+          e.dataTransfer.setData(moveDrag, JSON.stringify([lead,i,id]));
           e.dataTransfer.effectAllowed = 'move';
         };
         const name = labelled(id);
         const label = make('span', name, 'name'); label.title = name;
-        chip.append(make('span', i ? '再经过' : '经过', 'to'), label, button('×',() => {
+        chip.append(make('span', i ? '再经' : '经过', 'to'), label, button('×',() => {
           const stages = rule.stages.map((s, at) => at === i ? s.filter(x => x !== id) : s);
-          rules[preset.id] = {stages: stages.filter(s => s.length)};
+          rules[lead] = {...rule, stages: stages.filter(s => s.length)};
           change();
         },'tiny','移除 '+name));
         box.append(chip);
       }
-      addTarget(box, preset.id, i);
+      addTarget(box, lead, i);
       if (stage.length > 1) {
         box.onclick = e => { if (!e.target.closest('button, .insert')) unfold(); };
       }
@@ -851,7 +1167,7 @@ function renderRules() {
         if (i === rule.stages.length - 1) places.push(['after', i + 1]);
         for (const [side, at] of places) {
           const slot = make('div', '＋', 'insert ' + side);
-          addTarget(slot, preset.id, at, true);
+          addTarget(slot, lead, at, true);
           box.append(slot);
         }
       }
@@ -859,42 +1175,49 @@ function renderRules() {
     });
     if (!rule.stages.length) {
       const add = make('div', '拖节点到这里', 'stage add');
-      addTarget(add, preset.id, 0);
+      addTarget(add, lead, 0);
       path.append(add);
     }
     const target = make('div', '', 'target');
-    const badge = make('span', '', 'state'); badge.id = 'state-' + preset.id;
-    const reading = make('span', '', 'measurement'); reading.id = 'ms-' + preset.id;
-    if (preset.samples) {
-      const samples = make('div', '', 'samples'); samples.id = 'samples-' + preset.id;
-      for (const sample of preset.samples) {
-        const item = make('span', '', 'sample');
-        item.append(make('span', sample.name), make('span'));
-        samples.append(item);
-      }
-      target.append(samples);
-    } else {
-      // 没有测速网站的，延迟和去处写在一行。
-      const row = make('span', '', 'sample');
-      row.append(make('span', destinations[preset.id] || preset.name), reading);
-      target.append(row);
-    }
-    // 目标看到的身份排在末端框最上面。
-    const exit = make('span', '', 'identity'); exit.id = 'exit-' + preset.id;
-    target.prepend(exit);
+    const badge = make('span', '', 'state'); badge.id = 'state-' + lead;
+    const summary = make('span', '', 'summary'); summary.id = 'ms-' + lead;
+    // 本地网络并在别的行里、且这一行直连时，路由器也是这一行的一个测试对象。
+    const routerHere = group.modules.includes(lan) && lead !== lan && rule.stages.length === 1 && rule.stages[0].length === 1 && rule.stages[0][0] === direct && !rule.disabled;
+    const samplesHere = [...samplesOf(group), ...(routerHere || lead === lan && lanDirect() ? [{name: router || '路由器'}] : [])];
     target.append(badge);
-    if (preset.samples) target.append(reading);
-    if ((preset.samples || preset.id === lan && lanDirect()) && rule.stages.length) {
+    // 阻断的行没有可测的东西，末端框只写「阻断」。
+    target.append(summary);
+    if (rule.stages.length) {
+      if (samplesHere.length) {
+        const samples = make('div', '', 'samples'); samples.id = 'samples-' + lead;
+        for (const sample of samplesHere) {
+          const item = make('span', '', 'sample');
+          item.append(make('span', sample.name), make('span'));
+          samples.append(item);
+        }
+        target.append(samples);
+      }
+    }
+    if (samplesHere.length && rule.stages.length) {
+      const key = 'result:' + lead, open = unfolded.has(key);
       target.classList.add('testable');
-      target.title = '点一下重新测速';
-      target.onclick = () => test(preset.id);
+      target.classList.toggle('open', open);
+      target.title = open ? '收起' : '看详细结果，并重新测速';
+      target.onclick = () => {
+        open ? unfolded.delete(key) : unfolded.add(key);
+        renderRules();
+        if (!open) test(lead);
+      };
     }
     lane.append(what, path, target);
-    lanes.append(lane);
-  }
+    rows.append(lane);
+    if (row < groups.length - 1) rows.append(gap(row + 1));
+  });
   updateBadges();
+  renderLibrary();
   drawWires();
 }
+// 「访问」格默认只占一行：放不下的目的地收进「+N」，点开才全部摊开。
 const speedTest = node => ['测速', () => {
   askedNodes.add(node.id);
   send('probe', {rule:JSON.stringify({node:node.id})});
@@ -1086,9 +1409,8 @@ window.avmPlanUpdate = data => {
     running.delete(id);
     asked.delete(id);
     // 网关正在换线路时什么也量不到，留着上一次的结果。
-    if (data.ms || data.ip || data.sites) {
+    if (data.ms || data.sites) {
       latency[id] = data.ms; sites[id] = data.sites; tested[id] = route;
-      exits[id] = data.ip ? (data.loc ? flag(data.loc) + ' ' : '') + data.ip : '';
     }
     if (data.message) toast(data.message);
     if (again.delete(id)) start(id);
@@ -1121,28 +1443,32 @@ window.avmPlanUpdate = data => {
   if (data.action === 26) { updateBadges(); return; }
   nodes = data.nodes || [];
   places = data.exits || {};
+  router = data.router || '';
   delays = data.delays || {};
   checking = data.pending || {};
   presets = data.presets || [];
-  // 节点列表的改动直接生效；图上还没应用的线路保留着。
-  if (data.action !== 28 || !dirty) rules = data.rules || {};
-  else dropMissing();
+  // 图上还有没保存出去的改动时，别让后台发来的旧线路盖掉它。
+  if (saveTimer || data.action === 28 && dirty) dropMissing();
+  else rules = data.rules || {};
   // 页面没有开关，命令行停用的规则显示为没有节点。
-  for (const [id, rule] of Object.entries(rules)) if (rule.disabled) rules[id] = {stages:[]};
-  if (data.action === 25) {
-    dirty = !data.message.startsWith('线路已保存');
-    $('save').disabled = !dirty;
-  }
-  if (data.stale) { dirty = true; $('save').disabled = false; }
+  for (const [id, rule] of Object.entries(rules)) if (rule.disabled) rules[id] = {...rule, stages:[], disabled:false};
+  // 保存失败时后台发回的还是原来生效的线路，图跟着退回去。
+  const applying = data.action === 25, ok = applying && data.message.startsWith('线路已保存');
+  if (!saveTimer && (data.action !== 28 || !dirty)) { dirty = false; saved = structuredClone(rules); }
+  if (data.stale) { dirty = true; previous = null; scheduleSave(); }
   // 订阅操作的结果显示在订阅窗口里。
-  if (data.message && data.action !== 28) toast(data.message);
+  if (ok) {
+    const before = previous;
+    if (!saveTimer) toast('已生效', before && JSON.stringify(before) !== JSON.stringify(saved) ? () => undoSave(before) : null);
+  } else if (data.message && data.action !== 28) toast(applying ? '没有生效：' + data.message : data.message);
   renderNodes(); renderRules();
   const first = !subscriptions.length && !nodes.some(n => n.id !== direct);
   $('welcome').hidden = !first;
-  $('try').hidden = first;
+  $('sitebox').hidden = $('go').hidden = first;
   $('editor').hidden = first;
+  // 已经是默认就没什么可恢复的。
+  $('restore').hidden = first || !dirty && !!data.atDefault;
   $('manage').hidden = first;
-  $('save').hidden = first;
   if (data.action === 23) measure();
 };
 // 删掉的节点从页面上的线路里拿掉。某一跳空了就整条清空（阻断），不能只跳过这一跳。
@@ -1216,20 +1542,16 @@ new ResizeObserver(drawWires).observe($('canvas'));
 }
 // 等拖动真正开始再改样式，否则 WebKit 会取消这次拖动。
 addEventListener('dragstart', () => setTimeout(() => document.body.classList.add('dragging')));
-addEventListener('dragend', () => document.body.classList.remove('dragging'));
+addEventListener('dragend', () => document.body.classList.remove('dragging', 'dragmod'));
+// 把图上的标签拖回目标库就是拿下去。
+acceptsGroups($('ruleShelf'), ([, id]) => shelveModule(id), true);
 $('manage').onclick = () => openDialog();
 $('done').onclick = () => $('dialog').close();
 $('subscribe').onclick = addLink;
 $('link').onkeydown = $('alias').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && !busy) addLink(); };
-$('save').onclick = () => {
-  $('save').disabled = true;
-  toast('正在校验线路…');
-  send('save',{rules:JSON.stringify(rules)});
-};
 const pages = [
   ['net', '网络设置', icon('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>')],
-  ['link', '电脑互通', icon('<path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/>')],
-  ['tailnet', 'Tailscale', icon('<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M8 6h8M7 8l4 8m6-8-4 8"/>')],
+  ['link', '互联互通', icon('<path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/>')],
   ['adv', '高级设置', icon('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>')],
 ];
 function showPage(id) {
@@ -1238,7 +1560,7 @@ function showPage(id) {
     $('nav-' + key).toggleAttribute('aria-current', false);
   }
   $('nav-' + id).setAttribute('aria-current', 'page');
-  if (id === 'tailnet') sendSetting({op:'get-tailnet'});
+  if (id === 'link') sendSetting({op:'get-tailnet'});
 }
 for (const [key, label, picture] of pages) {
   const item = button('', () => showPage(key));
@@ -1252,10 +1574,11 @@ const sendSetting = request => send('settings', {request:JSON.stringify(request)
 function showTailnet(state) {
   $('tailnetJoin').checked = state.enabled;
   $('tailnetExit').checked = state.exit;
-  $('tailnetState').textContent = ({
-    disabled:'已关闭', waiting_vm:'等待子电脑开机', starting:'正在启动', logout_pending:'等待子电脑开机退出登录',
-    connecting:'正在连接', login_required:'等待登录', connected:'已连接',
-    device_approval:'等待后台批准设备', disconnected:'已断开',
+  // 关着的时候说明用途，开着的时候只说当前状态。
+  $('tailnetState').textContent = !state.enabled && state.state !== 'logout_pending' ? '其他设备可通过 Tailscale 地址访问子电脑的端口。' : ({
+    waiting_vm:'等待子电脑开机', starting:'正在启动', logout_pending:'等待子电脑开机退出登录',
+    connecting:'正在连接', login_required:'需要登录', connected:'已连接',
+    device_approval:'等待管理员批准此设备', disconnected:'已断开',
   })[state.state] || '状态不可用';
   const problem = ({
     settings_unreadable:'无法读取 Tailscale 设置',
@@ -1269,22 +1592,27 @@ function showTailnet(state) {
   })[state.error];
   $('tailnetProblem').hidden = !problem;
   $('tailnetProblem').textContent = problem || '';
+  const connected = state.enabled && state.state === 'connected';
+  const loggedIn = state.enabled || !!state.savedLogin;
+  $('tailnetExitRow').hidden = !connected;
+  const waiting = state.exit && state.waitingApproval;
+  $('tailnetExitNote').textContent = waiting ? '等待管理员在 Tailscale 后台批准出口节点' : '使用子电脑的分流规则。出口节点需在 Tailscale 后台批准。';
+  $('tailnetExitNote').classList.toggle('warn', !!waiting);
+  $('tailnetDetails').hidden = !connected;
   $('tailnetNameRow').hidden = !state.name;
   $('tailnetName').textContent = state.name || '';
   $('tailnetIPsRow').hidden = !state.ips?.length;
   $('tailnetIPs').textContent = (state.ips || []).join('、');
-  $('tailnetApprovalRow').hidden = !state.exit || state.state !== 'connected';
-  $('tailnetApproval').textContent = state.waitingApproval ? '等待后台批准' : '已批准';
-  $('tailnetLogin').hidden = !state.loginAvailable;
-  $('tailnetLogout').hidden = !state.enabled && !state.savedLogin;
+  $('tailnetLogin').hidden = !state.enabled || !state.loginAvailable;
+  $('tailnetLogout').hidden = connected || !loggedIn;
 }
 const tailnetAction = (name, on) => sendSetting({op:'tailnet', name, on});
 $('tailnetJoin').onchange = e => tailnetAction('join', e.target.checked);
 $('tailnetExit').onchange = e => tailnetAction('exit', e.target.checked);
 $('tailnetLogin').onclick = () => tailnetAction('open-login');
-$('tailnetLogout').onclick = () => tailnetAction('logout');
+$('tailnetLogout').onclick = $('tailnetForget').onclick = () => tailnetAction('logout');
 setInterval(() => {
-  if (!$('page-tailnet').hidden && !document.hidden) sendSetting({op:'get-tailnet'});
+  if (!$('page-link').hidden && !document.hidden) sendSetting({op:'get-tailnet'});
 }, 2000);
 
 let settings;
@@ -1313,12 +1641,13 @@ function showSettings(value) {
     $('copy-' + name).hidden = !value[name];
   }
   $('perm-shell').hidden = !value.guestControl;
-  for (const name of ['screen', 'input']) {
-    $('perm-' + name).hidden = !value.permissions;
-    const granted = !!(value.permissions && value.permissions[name]);
-    $('has-' + name).hidden = !granted;
-    $('ask-' + name).hidden = granted;
+  const granted = ['命令行'];
+  for (const [name, label] of [['screen', '屏幕录制'], ['input', '辅助功能']]) {
+    const has = !!value.permissions?.[name];
+    if (has) granted.push(label);
+    $('perm-' + name).hidden = !value.permissions || has;
   }
+  $('grantedList').textContent = '✓ ' + granted.join('、');
   $('machine').hidden = $('danger').hidden = !value.guest;
   $('version').textContent = value.updatable ? value.version : '开发版';
   $('update').hidden = !value.updatable;

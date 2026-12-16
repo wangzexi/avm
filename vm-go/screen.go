@@ -247,8 +247,8 @@ func parseKey(name string) (keyPress, error) {
 }
 
 const (
-	noScreenPermission = "avm: 这台电脑还没允许 avm 录制屏幕。请让用户在「子电脑设置 → 电脑互通」里开启「屏幕录制」。"
-	noInputPermission  = "avm: 这台电脑还没允许 avm 控制鼠标和键盘。请让用户在「子电脑设置 → 电脑互通」里开启「辅助功能」。"
+	noScreenPermission = "avm: 这台电脑还没允许 avm 录制屏幕。请让用户在「子电脑设置 → 互联互通」里开启「屏幕录制」。"
+	noInputPermission  = "avm: 这台电脑还没允许 avm 控制鼠标和键盘。请让用户在「子电脑设置 → 互联互通」里开启「辅助功能」。"
 )
 
 // screen is one display, in the coordinates that clicking takes. The main one

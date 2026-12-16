@@ -15,7 +15,7 @@ var (
 )
 
 // Enough that one failing node does not matter, few enough to remove by hand.
-const autoFillNodes = 3
+const autoFillNodes = 2
 
 // AutoFill routes a layout whose AI and other traffic nobody has set up yet,
 // so that adding a subscription is enough to get online. exits maps a node to
@@ -26,7 +26,9 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	rules := map[string]Rule{}
 	maps.Copy(rules, p.Rules)
 	maps.Copy(rules, drafts)
-	if _, ai := rules["claude"]; ai {
+	// The AI route belongs to whichever group holds Claude.
+	aiLead := Plan{Rules: rules}.LeadOf("claude")
+	if _, ai := rules[aiLead]; ai {
 		return false
 	}
 	if _, other := rules["other"]; other {
@@ -68,14 +70,38 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	}
 	// With nowhere suitable to go, AI traffic stays blocked.
 	if ai := best(forAI, refusedByAI); len(ai) > 0 {
-		rules["claude"] = Rule{Stages: [][]string{ai}}
+		rules[aiLead] = Rule{Stages: [][]string{ai}}
 	}
 	rules["other"] = Rule{Stages: [][]string{best(forOthers, nil)}}
 	for _, id := range []string{"cn", LAN} {
-		if _, saved := rules[id]; !saved {
+		if _, saved := rules[id]; !saved && (Plan{Rules: rules}).LeadOf(id) == id {
 			rules[id] = Rule{Stages: [][]string{{Direct}}}
 		}
 	}
 	p.Rules = rules
 	return true
+}
+
+// IsDefault reports that restoring the default would change nothing on the
+// page. Without a node that answers there is no default to compare with.
+func (p Plan) IsDefault(exits map[string]string) bool {
+	trial := Plan{Nodes: p.Nodes}
+	if !trial.AutoFill(nil, exits) {
+		return false
+	}
+	want, err := trial.Layout()
+	got, gotErr := p.Layout()
+	return err == nil && gotErr == nil && slices.EqualFunc(want, got, sameRow)
+}
+
+// The nodes of a hop are picked from by speed, so their order says nothing.
+func sameRow(want, got Group) bool {
+	same := func(a, b []string) bool {
+		a, b = slices.Clone(a), slices.Clone(b)
+		slices.Sort(a)
+		slices.Sort(b)
+		return slices.Equal(a, b)
+	}
+	return !got.Rule.Disabled && len(got.Rule.Chains) == 0 && same(want.Modules, got.Modules) &&
+		slices.EqualFunc(want.Rule.Stages, got.Rule.Stages, same)
 }

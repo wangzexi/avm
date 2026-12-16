@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 func (p Plan) Compile() ([]byte, error) {
@@ -23,19 +24,52 @@ func (p Plan) Compile() ([]byte, error) {
 	dnsRules := []map[string]any{}
 	final, dnsFinal := Block, "plan-dns-block"
 	direct, lan := false, ""
-	for _, preset := range Presets {
-		rule, saved := p.Rules[preset.ID]
-		if preset.ID == LAN && !saved {
+	groups, err := p.Layout()
+	if err != nil {
+		return nil, err
+	}
+	targets, resolvers := map[string]string{}, map[string]string{}
+	for _, group := range groups {
+		rule := group.Rule
+		if group.Lead == LAN && !group.Saved {
 			rule = Rule{Stages: [][]string{{Direct}}}
 		}
 		target := Block
 		if !rule.Disabled {
-			var err error
-			target, err = compileRule(preset.ID, rule, nodes, &outbounds)
+			target, err = compileRule(group.Lead, rule, nodes, &outbounds)
 			if err != nil {
-				return nil, fmt.Errorf("%s：%w", preset.Name, err)
+				return nil, fmt.Errorf("%s：%w", GroupName(group.Modules), err)
 			}
 		}
+		targets[group.Lead] = target
+		// Private addresses are routed by the gateway itself; a group of nothing
+		// else needs neither a resolver nor the host's direct outbound.
+		if len(group.Modules) == 1 && group.Lead == LAN {
+			continue
+		}
+		direct = direct || target == Direct
+		resolver := "plan-dns-block"
+		if target != Block {
+			resolver = "plan-dns-" + group.Lead
+			// A domestic exit gets nearby CDN answers only from a domestic resolver.
+			server := "1.1.1.1"
+			if slices.Contains(group.Modules, "cn") && target == Direct {
+				server = "223.5.5.5"
+			}
+			dnsServers = append(dnsServers, map[string]any{
+				"type": "https", "tag": resolver, "server": server, "path": "/dns-query", "detour": target,
+			})
+		}
+		resolvers[group.Lead] = resolver
+	}
+	lead := map[string]string{}
+	for _, group := range groups {
+		for _, id := range group.Modules {
+			lead[id] = group.Lead
+		}
+	}
+	for _, preset := range p.compileOrder(groups) {
+		target, resolver := targets[lead[preset.ID]], resolvers[lead[preset.ID]]
 		if preset.ID == LAN {
 			// The gateway writes the private-address route itself; the layout
 			// only names where it goes.
@@ -47,19 +81,6 @@ func (p Plan) Compile() ([]byte, error) {
 				lan = target
 			}
 			continue
-		}
-		direct = direct || target == Direct
-		resolver := "plan-dns-block"
-		if target != Block {
-			resolver = "plan-dns-" + preset.ID
-			// A domestic exit gets nearby CDN answers only from a domestic resolver.
-			server := "1.1.1.1"
-			if preset.ID == "cn" && target == Direct {
-				server = "223.5.5.5"
-			}
-			dnsServers = append(dnsServers, map[string]any{
-				"type": "https", "tag": resolver, "server": server, "path": "/dns-query", "detour": target,
-			})
 		}
 		if preset.ID == "other" {
 			final, dnsFinal = target, resolver
@@ -111,6 +132,35 @@ func (p Plan) Compile() ([]byte, error) {
 		document["avm_lan_route"] = lan
 	}
 	return json.MarshalIndent(document, "", "  ")
+}
+
+// compileOrder lists the presets in the order their routes are written, which
+// is the order the page shows them. The first matching route wins, so a preset
+// whose list also holds the sites of others goes after them wherever the user
+// put it.
+func (p Plan) compileOrder(groups []Group) []Preset {
+	var order []Preset
+	for _, group := range groups {
+		for _, id := range group.Modules {
+			order = append(order, Presets[presetIndex(id)])
+		}
+	}
+	for moved := true; moved; {
+		moved = false
+		for i, preset := range order {
+			for _, before := range preset.After {
+				if at := slices.IndexFunc(order, func(o Preset) bool { return o.ID == before }); at > i {
+					order = slices.Insert(slices.Delete(order, i, i+1), at, preset)
+					moved = true
+					break
+				}
+			}
+			if moved {
+				break
+			}
+		}
+	}
+	return order
 }
 
 const maxPlanPaths = 16

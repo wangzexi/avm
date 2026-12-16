@@ -16,9 +16,8 @@ import (
 func routerDelay() reading {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	table, err := exec.CommandContext(ctx, "/usr/sbin/netstat", "-rn", "-f", "inet").Output()
-	router := defaultRouter(string(table))
-	if err != nil || router == "" {
+	router := routerAddress(ctx)
+	if router == "" {
 		return reading{MS: -1}
 	}
 	out, err := exec.CommandContext(ctx, "/sbin/ping", "-c", "1", "-t", "2", router).Output()
@@ -26,6 +25,16 @@ func routerDelay() reading {
 		return reading{MS: -1}
 	}
 	return reading{MS: pingMS(string(out))}
+}
+
+// routerAddress is this Mac's router, empty if it has none. It only reads the
+// routing table.
+func routerAddress(ctx context.Context) string {
+	table, err := exec.CommandContext(ctx, "/usr/sbin/netstat", "-rn", "-f", "inet").Output()
+	if err != nil {
+		return ""
+	}
+	return defaultRouter(string(table))
 }
 
 // defaultRouter is the first default route with an address for a gateway.

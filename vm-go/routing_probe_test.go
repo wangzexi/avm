@@ -49,15 +49,18 @@ func TestProbeRunsOnlyWhileTheSavedConfigurationIsApplied(t *testing.T) {
 	}
 }
 
-func TestParseAddress(t *testing.T) {
-	for body, want := range map[string]exitAddress{
-		"fl=1\nip=203.0.113.7\nloc=BE\n": {IP: "203.0.113.7", Loc: "BE"},
-		"198.51.100.4\n":                 {IP: "198.51.100.4"},
-		"<html>\nloc=<b>":                {},
-		"garbage":                        {},
+func TestParseCountry(t *testing.T) {
+	for body, want := range map[string]string{
+		"fl=1\nip=203.0.113.7\nloc=BE\n": "BE",
+		"198.51.100.4\n":                 "",
+		"<html>\nloc=<b>":                "",
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["中国","北京","北京","","电信"]}}`: "CN",
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["中国","香港","","",""]}}`:     "HK",
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["比利时","","","",""]}}`:      "BE",
+		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["局域网","","","",""]}}`:      "",
 	} {
-		if got := parseAddress(body); got != want {
-			t.Errorf("%q: got %+v, want %+v", body, got, want)
+		if got := parseCountry(body); got != want {
+			t.Errorf("%q: got %q, want %q", body, got, want)
 		}
 	}
 }
@@ -81,13 +84,13 @@ func TestTryRunsTheUnappliedLayoutAndLeavesNothingBehind(t *testing.T) {
 	root := t.TempDir()
 	gateway := filepath.Join(root, "gateway")
 	script := "#!/bin/sh\ncp \"$2\" '" + filepath.Join(root, "seen") + "'\n" +
-		`echo '[{"code":200,"seconds":0.5,"body":"ip=203.0.113.7\\nloc=BE"},{"code":403,"seconds":0.25},{"code":0},{"code":200,"seconds":0.1}]'` + "\n"
+		`echo '[{"code":403,"seconds":0.25},{"code":0},{"code":200,"seconds":0.1},{"code":200,"seconds":0.2}]'` + "\n"
 	if err := os.WriteFile(gateway, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	w := &routingWindow{gateway: gateway, config: filepath.Join(root, "singbox.json")}
 	got, err := w.probeDraft("claude", map[string]plan.Rule{"claude": {Stages: [][]string{{plan.Direct}}}})
-	want := reading{exitAddress: exitAddress{IP: "203.0.113.7", Loc: "BE"}, Sites: []int{250, -1, 100}}
+	want := reading{Sites: []int{250, -1, 100, 200}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -97,31 +100,6 @@ func TestTryRunsTheUnappliedLayoutAndLeavesNothingBehind(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(root, "trial-*"))
 	if _, err := os.Stat(w.config); !os.IsNotExist(err) || len(left) != 0 {
 		t.Fatal("trying a layout saved it or left a file behind", left)
-	}
-}
-
-func TestDirectRoutesAskADomesticService(t *testing.T) {
-	direct := plan.Rule{Stages: [][]string{{plan.Direct}}}
-	node := plan.Rule{Stages: [][]string{{"a"}}}
-	off := plan.Rule{Disabled: true, Stages: [][]string{{plan.Direct}}}
-	for _, x := range []struct {
-		own, cn  plan.Rule
-		domestic bool
-	}{{direct, direct, true}, {node, direct, false}, {direct, node, false}, {direct, off, false}} {
-		got, _ := exitTarget("other", map[string]plan.Rule{"other": x.own, "cn": x.cn})
-		if (got == domesticLookup) != x.domestic {
-			t.Errorf("%+v: asks %s", x, got)
-		}
-	}
-	for body, want := range map[string]exitAddress{
-		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["中国","北京","北京","","电信"]}}`: {IP: "203.0.113.7", Loc: "CN"},
-		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["中国","香港","","",""]}}`:     {IP: "203.0.113.7", Loc: "HK"},
-		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["比利时","","","",""]}}`:      {IP: "203.0.113.7", Loc: "BE"},
-		`{"ret":"ok","data":{"ip":"203.0.113.7","location":["局域网","","","",""]}}`:      {IP: "203.0.113.7"},
-	} {
-		if got := parseAddress(body); got != want {
-			t.Errorf("%s: got %+v", body, got)
-		}
 	}
 }
 
@@ -143,7 +121,7 @@ func TestDomesticLookupFollowsTheDomesticRule(t *testing.T) {
 	if err != nil || results[0].Code != 200 || results[1].Code != 0 {
 		t.Fatalf("%+v %v", results, err)
 	}
-	t.Logf("%+v", parseAddress(results[0].Body))
+	t.Log(parseCountry(results[0].Body))
 }
 
 // The direct node is asked about through the real gateway, from this line.

@@ -60,11 +60,11 @@ Tailscale：avm tailnet ...
   avm tailnet exit on|off                     申请或停止提供出口节点
   avm tailnet logout                          退出登录并关闭接入
 
-电脑互通：avm link ...
+互联互通：avm link ...
   avm link folder list                         共享文件夹
   avm link folder add|on|off <文件夹路径>
-  avm link hostControl on|off                  这台电脑操作子电脑
-  avm link guestControl on|off                 子电脑操作这台电脑
+  avm link hostControl on|off                  本电脑 AI 可以操作子电脑
+  avm link guestControl on|off                 子电脑 AI 可以操作本电脑
 
 高级设置：avm advanced ...
   avm advanced clipboard|audio|microphone on|off
@@ -79,7 +79,8 @@ Tailscale：avm tailnet ...
   avm start                                    启动
   avm stop                                     关机`
 
-var ruleNames = map[string]string{"ai": "claude", "claude": "claude", "AI": "claude", "cn": "cn", "中国大陆": "cn", "国内": "cn", "lan": plan.LAN, "本地网络": plan.LAN, "局域网": plan.LAN, "other": "other", "其他": "other"}
+var ruleNames = map[string]string{"ai": "claude", "claude": "claude", "AI": "claude", "cn": "cn", "中国大陆": "cn", "国内": "cn", "lan": plan.LAN, "本地网络": plan.LAN, "局域网": plan.LAN, "other": "other", "其他": "other", "chatgpt": plan.ChatGPT, "ChatGPT": plan.ChatGPT, "gemini": plan.Gemini, "Gemini": plan.Gemini, "grok": plan.Grok, "Grok": plan.Grok,
+	"google": "google", "youtube": "youtube", "apple": "apple", "microsoft": "microsoft", "github": "github", "telegram": "telegram", "x": "twitter", "X": "twitter", "netflix": "netflix"}
 
 type cli struct {
 	w   *routingWindow
@@ -449,9 +450,13 @@ func (c cli) route(args []string) error {
 			known[n.ID] = n
 		}
 		list := []map[string]any{}
-		for _, preset := range plan.Presets {
-			rule, saved := c.w.body.Rules[preset.ID]
-			if preset.ID == plan.LAN && !saved {
+		groups, err := c.w.body.Layout()
+		if err != nil {
+			return err
+		}
+		for _, group := range groups {
+			rule := group.Rule
+			if group.Lead == plan.LAN && !group.Saved {
 				rule = plan.Rule{Stages: [][]string{{plan.Direct}}}
 			}
 			hops := [][]string{}
@@ -462,11 +467,11 @@ func (c cli) route(args []string) error {
 				}
 				hops = append(hops, names)
 			}
-			id := preset.ID
+			id := group.Lead
 			if id == "claude" {
 				id = "ai"
 			}
-			list = append(list, map[string]any{"rule": id, "name": preset.Name, "on": !rule.Disabled, "hops": hops})
+			list = append(list, map[string]any{"rule": id, "name": plan.GroupName(group.Modules), "destinations": group.Modules, "on": !rule.Disabled, "hops": hops})
 		}
 		return c.json(list)
 	}
@@ -474,10 +479,17 @@ func (c cli) route(args []string) error {
 		return c.trace(args[1])
 	}
 	if len(args) < 2 || ruleNames[args[1]] == "" || (args[0] == "set" && len(args) < 3) || (args[0] != "set" && len(args) != 2) {
-		return errors.New("用法：avm network route list | set <ai|cn|lan|other> <跳>... | on|off|test <规则> | trace <网址>")
+		return errors.New("用法：avm network route list | set <ai|chatgpt|gemini|grok|cn|lan|google|youtube|apple|microsoft|github|telegram|x|netflix|other> <跳>... | on|off|test <规则> | trace <网址>")
 	}
-	id := ruleNames[args[1]]
+	// A destination is routed by its group's rule.
+	id := c.w.body.LeadOf(ruleNames[args[1]])
 	rule, saved := c.w.body.Rules[id]
+	// One still in the library has no route to switch or measure; set places it.
+	if args[0] != "set" {
+		if groups, err := c.w.body.Layout(); err == nil && !slices.ContainsFunc(groups, func(g plan.Group) bool { return slices.Contains(g.Modules, id) }) {
+			return errors.New("这条规则还没有放进画布，它的流量跟「其他」走；用 route set 给它单独的线路")
+		}
+	}
 	if id == plan.LAN && !saved {
 		rule = plan.Rule{Stages: [][]string{{plan.Direct}}}
 	}
@@ -495,7 +507,7 @@ func (c cli) route(args []string) error {
 			}
 			stages = append(stages, stage)
 		}
-		rule = plan.Rule{Stages: stages, Disabled: rule.Disabled}
+		rule.Stages, rule.Mode, rule.Selected, rule.Chains = stages, "", 0, nil
 	case "on", "off":
 		rule.Disabled = args[0] == "off"
 	case "test":
@@ -506,7 +518,7 @@ func (c cli) route(args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.json(map[string]any{"exit_ip": result.IP, "exit_country": result.Loc, "sites_ms": result.Sites})
+		return c.json(map[string]any{"sites_ms": result.Sites})
 	default:
 		return errors.New("用法：avm network route list | set | on | off | test")
 	}

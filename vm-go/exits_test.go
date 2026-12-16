@@ -53,3 +53,32 @@ printf '[{"code":200,"seconds":0.1,"body":"ip=192.0.2.1\\nloc=JP\\n"}]'
 		t.Error("asking about one node tried another")
 	}
 }
+
+func TestRestoreDefault(t *testing.T) {
+	root := t.TempDir()
+	gateway := filepath.Join(root, "gateway")
+	if err := os.WriteFile(gateway, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	mine := map[string]plan.Rule{"cn": {}, "claude": {Stages: [][]string{{"n1"}, {"n1"}}}}
+	w := &routingWindow{root: root, gateway: gateway, config: filepath.Join(root, "singbox.json"),
+		body: plan.Plan{Nodes: []plan.Node{{ID: "n1", Name: "JP", Kind: "socks",
+			Dial: map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": 1}}}, Rules: mine}}
+	w.hash, _ = savedHash(w.config)
+	// No node has answered: the routes someone set up stay as they are.
+	w.save("default")
+	if len(w.body.Rules["claude"].Stages) != 2 {
+		t.Errorf("routes changed without a node to use: %v", w.body.Rules)
+	}
+	w.exits = map[string]string{"n1": "JP"}
+	if message := w.save("default"); message != "线路已保存，等待网关加载" {
+		t.Fatal(message)
+	}
+	cn := w.body.Rules["cn"].Stages
+	if len(cn) != 1 || cn[0][0] != plan.Direct || w.body.LeadOf(plan.LAN) != "cn" {
+		t.Errorf("大陆和本地网络应同一行直连: %v", w.body.Rules)
+	}
+	if len(w.body.Rules["claude"].Stages) != 1 {
+		t.Errorf("claude %v", w.body.Rules["claude"])
+	}
+}

@@ -18,13 +18,13 @@ func TestFollowNamesTheRuleAndNodes(t *testing.T) {
 		matched, tag, where string
 		want                Journey
 	}{
-		{true, "rule_set=avm-geosite-ai => route(plan-auto-claude)", "plan-claude-2-2", "", Journey{Rule: "claude", Path: []string{"b", "c"}}},
+		{true, "rule_set=avm-geosite-anthropic => route(plan-auto-claude)", "plan-claude-2-2", "", Journey{Rule: "claude", Path: []string{"b", "c"}}},
 		{true, "domain_suffix=[claude.ai claude.com] => route(plan-auto-claude)", "plan-claude-1-2", "", Journey{Rule: "claude", Path: []string{"a", "c"}}},
 		{true, "", "plan-other-1-1", "", Journey{Rule: "other", Path: []string{"a"}}},
 		{true, "rule_set=avm-geoip-cn => route(avm-host-direct)", Direct, "", Journey{Rule: "cn", Path: []string{Direct}}},
-		{true, "ip_cidr=[10.0.0.0/8 172.16.0.0/12] => route(avm-host-lan)", "avm-host-lan", "192.168.1.1", Journey{Rule: LAN, Path: []string{Direct}}},
+		{true, "ip_cidr=[10.0.0.0/8 172.16.0.0/12] => route(avm-host-lan)", "avm-host-lan", "192.168.1.1", Journey{Rule: "cn", Path: []string{Direct}}},
 		{true, "rule_set=avm-geosite-cn => route(avm-block)", Block, "", Journey{Rule: "cn", Blocked: true}},
-		{false, "", "", "192.168.1.1", Journey{Rule: LAN, Blocked: true}},
+		{false, "", "", "192.168.1.1", Journey{Rule: "cn", Blocked: true}},
 		{false, "", "", "127.0.0.1", Journey{Blocked: true}},
 	} {
 		got := p.Follow(test.routed, test.matched, test.tag, test.where)

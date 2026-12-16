@@ -15,6 +15,10 @@ gh release edit v1.0.0 --prerelease=false --latest
 
 之后用户在设置里点「检查更新」就装上它。应用不会自己更新。
 
+## 分流规则集
+
+发版时流水线会先从 SagerNet 的 sing-geosite / sing-geoip 拉最新的规则集，再跑检查，规则集随应用打包，用户端不联网下载。上游改坏了（例如 `claude.ai` 不再匹配 Claude），`scripts/check.sh` 里的规则测试会失败，发版随之停下。本地想手动更新，运行 `scripts/update-rules.sh`。
+
 ## 只需配一次
 
 更新包用你自己的密钥签名，应用只接受这把密钥签过的版本。

@@ -11,14 +11,8 @@ import (
 	"local.avm/vm/internal/plan"
 )
 
-// Where traffic appears from: the services asked and how their answers read.
-// How long anything takes is measured apart from this.
-
-// exitAddress is what a lookup service saw.
-type exitAddress struct {
-	IP  string
-	Loc string
-}
+// Where a node comes out: the services asked and how their answers read, used
+// to group nodes by country.
 
 // domesticLookup answers with the address it sees and where that is. The
 // gateway reaches it by the domestic rule.
@@ -27,49 +21,26 @@ const domesticLookup = "https://myip.ipip.net/json"
 // domesticPing is what the delay of this Mac's own line is measured against.
 const domesticPing = "https://www.baidu.com/favicon.ico"
 
-// exitTargets answer with the address they see, one per measurable rule.
-var exitTargets = map[string]string{
-	"claude": "https://claude.ai/cdn-cgi/trace",
-	"cn":     domesticLookup,
-	"other":  "https://www.cloudflare.com/cdn-cgi/trace",
-}
+// traceLookup answers with the country it sees, for any node but the direct one.
+const traceLookup = "https://www.cloudflare.com/cdn-cgi/trace"
 
 func isDirect(rule plan.Rule) bool {
 	return !rule.Disabled && len(rule.Stages) == 1 && len(rule.Stages[0]) == 1 && rule.Stages[0][0] == plan.Direct
 }
 
-// exitTarget is where to ask for a rule's exit address. A direct route is this
-// Mac's own line, which a home router may split, sending foreign sites out
-// elsewhere; a domestic service tells which line this is. It only measures the
-// rule while the domestic one is direct too.
-func exitTarget(id string, rules map[string]plan.Rule) (string, bool) {
-	target, ok := exitTargets[id]
-	if ok && isDirect(rules[id]) && isDirect(rules["cn"]) {
-		target = domesticLookup
+// parseCountry reads the country code out of a Cloudflare trace or the domestic
+// lookup's answer; empty if neither names one.
+func parseCountry(body string) string {
+	if place, ok := parseDomestic(body); ok {
+		return place
 	}
-	return target, ok
-}
-
-// parseAddress accepts a Cloudflare trace, the domestic lookup's answer or a
-// bare address.
-func parseAddress(body string) exitAddress {
-	if address, place, ok := parseDomestic(body); ok {
-		return exitAddress{IP: address, Loc: place}
-	}
-	var result exitAddress
 	for _, line := range strings.Split(body, "\n") {
-		line = strings.TrimSpace(line)
-		if value, ok := strings.CutPrefix(line, "loc="); ok {
-			if len(value) == 2 && value[0] >= 'A' && value[0] <= 'Z' && value[1] >= 'A' && value[1] <= 'Z' {
-				result.Loc = value
-			}
-			continue
-		}
-		if address, err := netip.ParseAddr(strings.TrimPrefix(line, "ip=")); err == nil {
-			result.IP = address.String()
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "loc="); ok &&
+			len(value) == 2 && value[0] >= 'A' && value[0] <= 'Z' && value[1] >= 'A' && value[1] <= 'Z' {
+			return value
 		}
 	}
-	return result
+	return ""
 }
 
 // placeCodes are the codes of the places the domestic lookup names, for those
@@ -85,7 +56,7 @@ var placeCodes = map[string]string{
 
 // parseDomestic reads {"data":{"ip":…,"location":[country, province, …]}},
 // naming places in Chinese. Hong Kong, Macau and Taiwan come under China.
-func parseDomestic(body string) (address, place string, ok bool) {
+func parseDomestic(body string) (place string, ok bool) {
 	var answer struct {
 		Data struct {
 			IP       string   `json:"ip"`
@@ -93,16 +64,15 @@ func parseDomestic(body string) (address, place string, ok bool) {
 		} `json:"data"`
 	}
 	if json.Unmarshal([]byte(body), &answer) != nil {
-		return "", "", false
+		return "", false
 	}
-	parsed, err := netip.ParseAddr(answer.Data.IP)
-	if err != nil {
-		return "", "", false
+	if _, err := netip.ParseAddr(answer.Data.IP); err != nil {
+		return "", false
 	}
 	if l := answer.Data.Location; len(l) > 1 && l[0] == "中国" {
 		place = cmp.Or(placeCodes[l[1]], "CN")
 	} else if len(l) > 0 {
 		place = placeCodes[l[0]]
 	}
-	return parsed.String(), place, true
+	return place, true
 }

@@ -80,7 +80,7 @@ func Load(path string) (Plan, error) {
 	}
 	for _, preset := range Presets {
 		// Private addresses keep their own default, not the imported route.
-		if preset.ID != LAN {
+		if preset.ID != LAN && preset.Follows == "" && !preset.Extra {
 			add(preset.ID, config.Route.Final)
 		}
 	}

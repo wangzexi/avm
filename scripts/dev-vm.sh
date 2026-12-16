@@ -15,4 +15,6 @@ mkdir -p "$dev"
 chmod 700 "$dev"
 # Lets tests see the guest screen and click in it, e.g. through setup prompts.
 export AVM_DEV_INPUT=1
+# 设置页直接读源文件，改完页面关掉再打开设置窗口即可，不用重启。
+export AVM_DEV_PAGE="$PWD/vm-go/network_plan.html"
 exec "$app/Contents/MacOS/avm" -root "$dev"

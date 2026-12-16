@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -37,9 +38,17 @@ func TestPlanRoutesUnmatchedAndEmptyAreBlocked(t *testing.T) {
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Allow || doc.Route.Final != Block || len(doc.Route.Rules) != 5 ||
-		doc.Route.Rules[1].Outbound != Block || doc.Route.Rules[2].Outbound != Block || doc.Route.Rules[3].Outbound != Block || doc.Route.Rules[4].Outbound != Block || doc.DNS.Final != "plan-dns-block" || len(doc.DNS.Rules) != 3 {
+	// The sniff rule, then two routes for Claude (domains and its list), one each
+	// for ChatGPT, Gemini and Grok, and two for China (sites and
+	// addresses). Each destination has its own route now, all of them blocked.
+	if doc.Allow || doc.Route.Final != Block || len(doc.Route.Rules) != 8 ||
+		doc.DNS.Final != "plan-dns-block" || len(doc.DNS.Rules) != 6 {
 		t.Fatalf("an empty plan has an unblocked path: %s", b)
+	}
+	for _, rule := range doc.Route.Rules[1:] {
+		if rule.Outbound != Block {
+			t.Fatalf("an empty plan has an unblocked path: %s", b)
+		}
 	}
 	if doc.DNS.DisableCache || !doc.DNS.ReverseMapping {
 		t.Fatalf("plan must enable DNS caching and reverse mapping: %s", b)
@@ -243,8 +252,13 @@ func TestPlanLANDefaultsToHostAndCanBeBlockedOrProxied(t *testing.T) {
 		}
 		return doc.LAN
 	}
-	if got := route(nil); got != HostLAN {
-		t.Fatalf("an untouched LAN rule goes to %q", got)
+	// By default the local network shares China's row, so it follows that
+	// row's route and blocks while the row has none.
+	if got := route(nil); got != "" {
+		t.Fatalf("an unrouted LAN goes to %q", got)
+	}
+	if got := route(map[string]Rule{"cn": {Stages: [][]string{{Direct}}}}); got != HostLAN {
+		t.Fatalf("LAN in a direct row goes to %q", got)
 	}
 	// Switched off, or emptied by removing its node, it blocks.
 	if route(map[string]Rule{LAN: {Disabled: true, Stages: [][]string{{Direct}}}}) != "" || route(map[string]Rule{LAN: {}}) != "" {
@@ -252,5 +266,168 @@ func TestPlanLANDefaultsToHostAndCanBeBlockedOrProxied(t *testing.T) {
 	}
 	if got := route(map[string]Rule{LAN: {Stages: [][]string{{"a"}}}}); got != "plan-lan-1-1" {
 		t.Fatalf("a proxied LAN rule goes to %q", got)
+	}
+}
+
+type compiledRoutes struct {
+	Route struct {
+		Final string
+		Rules []struct {
+			Outbound string
+			RuleSet  []string `json:"rule_set"`
+		}
+	}
+}
+
+func compileRoutes(t *testing.T, p Plan) compiledRoutes {
+	t.Helper()
+	data, err := p.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc compiledRoutes
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+// setOutbound is where the first route using the bundled list sends traffic.
+func (c compiledRoutes) setOutbound(set string) (string, bool) {
+	for _, rule := range c.Route.Rules {
+		if len(rule.RuleSet) == 1 && rule.RuleSet[0] == set {
+			return rule.Outbound, true
+		}
+	}
+	return "", false
+}
+
+func (c compiledRoutes) position(set string) int {
+	for i, rule := range c.Route.Rules {
+		if len(rule.RuleSet) == 1 && rule.RuleSet[0] == set {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestPlanGroupedAIDestinationsShareTheClaudeRoute(t *testing.T) {
+	nodes := []Node{{ID: "a", Dial: map[string]any{"type": "socks", "server": "192.0.2.1"}}}
+	merged := compileRoutes(t, Plan{Nodes: nodes, Rules: map[string]Rule{"claude": {Stages: [][]string{{"a"}}}}})
+	for _, set := range []string{"avm-geosite-anthropic", "avm-geosite-openai", "avm-geosite-gemini", "avm-geosite-xai"} {
+		if got, found := merged.setOutbound(set); !found || got != "plan-claude-1-1" {
+			t.Fatalf("%s goes to %q (found %v), want the claude route", set, got, found)
+		}
+	}
+}
+
+func TestPlanSplitGroupsGetTheirOwnRoute(t *testing.T) {
+	nodes := []Node{{ID: "a", Dial: map[string]any{"type": "socks", "server": "192.0.2.1"}}}
+	// Gemini has its own group with a direct route. ChatGPT has its own group
+	// but no route, so it blocks rather than falling back to Claude's route.
+	split := compileRoutes(t, Plan{Nodes: nodes, Rules: map[string]Rule{
+		"claude": {Stages: [][]string{{"a"}}}, ChatGPT: {}, Gemini: {Stages: [][]string{{Direct}}},
+		Grok: {Stages: [][]string{{Direct}}},
+	}})
+	want := map[string]string{
+		"avm-geosite-anthropic": "plan-claude-1-1",
+		"avm-geosite-openai":    Block,
+		"avm-geosite-gemini":    Direct,
+		"avm-geosite-xai":       Direct,
+	}
+	for set, outbound := range want {
+		if got, found := split.setOutbound(set); !found || got != outbound {
+			t.Fatalf("%s goes to %q (found %v), want %q", set, got, found, outbound)
+		}
+	}
+}
+
+func TestPlanCNAndLANInOneGroupShareARoute(t *testing.T) {
+	nodes := []Node{{ID: "a", Dial: map[string]any{"type": "socks", "server": "192.0.2.1"}}}
+	p := Plan{Nodes: nodes, Rules: map[string]Rule{"cn": {Members: []string{LAN}, Stages: [][]string{{"a"}}}}}
+	if got := p.LeadOf(LAN); got != "cn" {
+		t.Fatalf("LAN is grouped under %q, want cn", got)
+	}
+	routes := compileRoutes(t, p)
+	for _, set := range []string{"avm-geosite-cn", "avm-geoip-cn"} {
+		if got, found := routes.setOutbound(set); !found || got != "plan-cn-1-1" {
+			t.Fatalf("%s goes to %q (found %v), want the cn group's route", set, got, found)
+		}
+	}
+	data, err := p.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		LAN string `json:"avm_lan_route"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.LAN != "plan-cn-1-1" {
+		t.Fatalf("private addresses go to %q, want the shared group route", doc.LAN)
+	}
+}
+
+func TestFollowAttributesSplitOffSitesToTheirOwnRule(t *testing.T) {
+	p := Plan{Rules: map[string]Rule{"claude": {}, ChatGPT: {}}}
+	own := "match[rule_set=avm-geosite-openai]"
+	if got := p.Follow(true, own, Block, "").Rule; got != ChatGPT {
+		t.Fatalf("a ChatGPT match is reported as %q", got)
+	}
+	parent := "match[rule_set=avm-geosite-anthropic]"
+	if got := p.Follow(true, parent, Block, "").Rule; got != "claude" {
+		t.Fatalf("a match of the parent is reported as %q", got)
+	}
+	merged := Plan{Rules: map[string]Rule{"claude": {}}}
+	if got := merged.Follow(true, parent, Block, "").Rule; got != "claude" {
+		t.Fatalf("unsplit ChatGPT traffic is reported as %q", got)
+	}
+}
+
+// A destination merged into another's group is reported as that group's lead,
+// and the journey follows the lead's route.
+func TestFollowReportsTheLeadOfAMergedGroup(t *testing.T) {
+	nodes := []Node{{ID: "a", Dial: map[string]any{"type": "socks", "server": "192.0.2.1"}}}
+	p := Plan{Nodes: nodes, Rules: map[string]Rule{"cn": {Members: []string{ChatGPT}, Stages: [][]string{{"a"}}}}}
+	journey := p.Follow(true, "match[rule_set=avm-geosite-openai]", "plan-cn-1-1", "")
+	if journey.Rule != "cn" || journey.Blocked || fmt.Sprint(journey.Path) != "[a]" {
+		t.Fatalf("a ChatGPT match in the cn group is reported as %+v", journey)
+	}
+}
+
+func TestDeleteAndUnsubscribeNameTheGroupsTheyBlock(t *testing.T) {
+	// Delete edits the node list in place, so each case gets its own.
+	nodes := func() []Node {
+		return []Node{
+			{ID: "a", Dial: map[string]any{"type": "socks", "server": "192.0.2.1"}},
+			{ID: "b", Dial: map[string]any{"type": "socks", "server": "192.0.2.2"}},
+		}
+	}
+	gone := func(n Node) bool { return n.ID == "a" }
+	p := Plan{Nodes: nodes(), Rules: map[string]Rule{
+		ChatGPT: {Stages: [][]string{{"a"}}},
+		// Switched off, a group is not blocked by the removal.
+		"cn":    {Disabled: true, Stages: [][]string{{"a"}}},
+		"other": {Stages: [][]string{{"a"}}},
+	}}
+	removed, blocked := p.Delete(gone, nil)
+	if removed != 1 || !slices.Equal(blocked, []string{"ChatGPT", "其他"}) || len(p.Nodes) != 1 || len(p.Rules[ChatGPT].Stages) != 0 {
+		t.Fatalf("%d %v %+v", removed, blocked, p.Rules)
+	}
+
+	// The layout on screen decides, not the saved one.
+	drafts := Plan{Nodes: nodes()}
+	removed, blocked = drafts.Delete(gone, map[string]Rule{ChatGPT: {Stages: [][]string{{"a"}}}})
+	if removed != 1 || !slices.Equal(blocked, []string{"ChatGPT"}) {
+		t.Fatalf("drafts: %d %v", removed, blocked)
+	}
+
+	var sub Plan
+	sub.Merge("https://c.example/s", []Node{{Name: "HK", Kind: "socks", Dial: map[string]any{"type": "socks", "server": "192.0.2.3"}}})
+	sub.Rules = map[string]Rule{ChatGPT: {Stages: [][]string{{sub.Nodes[0].ID}}}}
+	removed, blocked = sub.Unsubscribe(sub.Listed()[0].ID, nil)
+	if removed != 1 || !slices.Equal(blocked, []string{"ChatGPT"}) {
+		t.Fatalf("unsubscribe: %d %v", removed, blocked)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"local.avm/vm/internal/guest"
@@ -14,10 +13,8 @@ import (
 	"local.avm/vm/internal/profile"
 )
 
-// reading is what one route shows: where it comes out and how long its sites
-// take.
+// reading is how long the sites of one route take.
 type reading struct {
-	exitAddress
 	// Sites holds one delay per sample of the rule, -1 where unreachable.
 	Sites []int
 	// MS is the delay to the router, for the local network, which has no sites;
@@ -30,20 +27,24 @@ func millis(seconds float64) int {
 	return max(1, int(seconds*1000))
 }
 
-func samplesOf(id string) []plan.Sample {
-	for _, preset := range plan.Presets {
-		if preset.ID == id {
-			return preset.Samples
+// samplesOf are the sites a group is measured with: those of all its destinations.
+func samplesOf(id string, rules map[string]plan.Rule) []plan.Sample {
+	var samples []plan.Sample
+	for _, member := range (plan.Plan{Rules: rules}).GroupOf(id) {
+		for _, preset := range plan.Presets {
+			if preset.ID == member {
+				samples = append(samples, preset.Samples...)
+			}
 		}
 	}
-	return nil
+	return samples
 }
 
 // probeDraft measures a route that has not been applied: the gateway binary runs
 // it on the side, from the host, leaving the guest's network as it is.
 func (w *routingWindow) probeDraft(id string, rules map[string]plan.Rule) (reading, error) {
-	target, ok := exitTarget(id, rules)
-	if !ok || w.gateway == "" {
+	samples := samplesOf(id, rules)
+	if len(samples) == 0 || w.gateway == "" {
 		return reading{}, nil
 	}
 	w.mu.Lock()
@@ -54,8 +55,8 @@ func (w *routingWindow) probeDraft(id string, rules map[string]plan.Rule) (readi
 	if err != nil {
 		return reading{}, err
 	}
-	urls := []string{target}
-	for _, sample := range samplesOf(id) {
+	urls := []string{}
+	for _, sample := range samples {
 		urls = append(urls, sample.URL)
 	}
 	results, err := w.fetchThrough(data, urls)
@@ -63,10 +64,7 @@ func (w *routingWindow) probeDraft(id string, rules map[string]plan.Rule) (readi
 		return reading{}, err
 	}
 	var result reading
-	if results[0].Code == 200 {
-		result.exitAddress = parseAddress(results[0].Body)
-	}
-	for _, site := range results[1:] {
+	for _, site := range results {
 		ms := -1
 		if site.Code > 0 {
 			ms = millis(site.Seconds)
@@ -80,31 +78,18 @@ func (w *routingWindow) probeDraft(id string, rules map[string]plan.Rule) (readi
 func (w *routingWindow) probeApplied(id string) reading {
 	var result reading
 	w.mu.Lock()
-	target, ok := exitTarget(id, w.body.Rules)
+	samples := samplesOf(id, w.body.Rules)
 	w.mu.Unlock()
-	if !ok {
+	if len(samples) == 0 {
 		return result
 	}
-	samples := samplesOf(id)
 	if !w.whileApplied(func() {
-		// The address and the sites are asked for at once; neither needs the other.
-		var lookup sync.WaitGroup
-		lookup.Add(1)
-		go func() {
-			defer lookup.Done()
-			reply, err := guest.Exec(w.root, 16*time.Second,
-				"/usr/bin/curl", "-q", "--noproxy", "*", "-4", "-sSf", "--max-time", "8", target)
-			if err == nil && reply.Status == 0 {
-				result.exitAddress = parseAddress(string(reply.Output))
-			}
-		}()
 		// curl exits non-zero if any sample fails, so only the output counts.
 		reply, err := guest.Exec(w.root, 16*time.Second, sampleCommand(samples)...)
 		if err != nil {
 			reply.Output = nil
 		}
 		result.Sites = parseSamples(string(reply.Output), len(samples))
-		lookup.Wait()
 	}) {
 		return reading{}
 	}

@@ -50,6 +50,32 @@ func TestBundledRuleSetsCoverDomesticTraffic(t *testing.T) {
 			t.Errorf("%s: ai=%v, want %v", domain, got, want)
 		}
 	}
+	// The split-off rules come from their own maintained lists, and the AI list
+	// contains both, which is why they must be matched first.
+	for set, domains := range map[string]map[string]bool{
+		"geosite-openai.srs":          {"chatgpt.com": true, "cdn.oaistatic.com": true, "api.openai.com": true, "claude.ai": false, "gemini.google.com": false},
+		"geosite-anthropic.srs":       {"claude.ai": true, "api.anthropic.com": true, "chatgpt.com": false, "gemini.google.com": false},
+		"geosite-xai.srs":             {"x.ai": true, "grok.com": true, "chatgpt.com": false, "claude.ai": false},
+		"geosite-google-deepmind.srs": {"gemini.google.com": true, "aistudio.google.com": true, "generativelanguage.googleapis.com": true, "chatgpt.com": false, "www.google.com": false},
+	} {
+		for domain, want := range domains {
+			if got := match(set, adapter.InboundContext{Domain: domain}); got != want {
+				t.Errorf("%s in %s: %v, want %v", domain, set, got, want)
+			}
+			if want && !match("geosite-category-ai-!cn.srs", adapter.InboundContext{Domain: domain}) {
+				t.Errorf("%s is in %s but not in the AI list", domain, set)
+			}
+		}
+	}
+	// The rules the user can drag in; each must hold the site it is measured with.
+	for set, domain := range map[string]string{"google": "www.google.com", "youtube": "www.youtube.com", "apple": "www.apple.com", "microsoft": "www.microsoft.com", "github": "github.com", "telegram": "telegram.org", "twitter": "x.com", "netflix": "www.netflix.com"} {
+		if !match("geosite-"+set+".srs", adapter.InboundContext{Domain: domain}) {
+			t.Errorf("%s is not in %s", domain, set)
+		}
+		if match("geosite-"+set+".srs", adapter.InboundContext{Domain: "claude.ai"}) {
+			t.Errorf("claude.ai is in %s", set)
+		}
+	}
 	for address, want := range map[string]bool{"223.5.5.5": true, "1.1.1.1": false, "192.168.1.1": false} {
 		metadata := adapter.InboundContext{}
 		metadata.Destination.Addr = netip.MustParseAddr(address)

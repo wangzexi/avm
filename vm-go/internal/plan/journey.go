@@ -26,22 +26,21 @@ func (p Plan) Follow(routed bool, matched, tag, address string) Journey {
 	if !routed {
 		journey := Journey{Blocked: true}
 		if ip, err := netip.ParseAddr(address); err == nil && (ip.IsPrivate() || tailscale.Contains(ip)) {
-			journey.Rule = LAN
+			journey.Rule = p.LeadOf(LAN)
 		}
 		return journey
 	}
-	journey := Journey{Rule: "other"}
+	module := "other"
 	switch {
 	case matched == "":
-	case strings.Contains(matched, "avm-geosite-ai"):
-		journey.Rule = "claude"
-	case strings.Contains(matched, "avm-geosite-cn"), strings.Contains(matched, "avm-geoip-cn"):
-		journey.Rule = "cn"
+	case listed(matched) != "":
+		module = listed(matched)
 	case strings.Contains(matched, "ip_cidr="):
-		journey.Rule = LAN
+		module = LAN
 	case strings.Contains(matched, "domain"):
-		journey.Rule = "claude"
+		module = "claude"
 	}
+	journey := Journey{Rule: p.LeadOf(module)}
 	if tag == Block {
 		journey.Blocked = true
 		return journey
@@ -65,4 +64,16 @@ func (p Plan) Follow(routed bool, matched, tag, address string) Journey {
 		journey.Path = paths[index-1]
 	}
 	return journey
+}
+
+// listed is the preset whose bundled list the router matched.
+func listed(matched string) string {
+	for _, preset := range Presets {
+		for _, set := range []string{preset.Sites, preset.Addresses} {
+			if set != "" && strings.Contains(matched, set) {
+				return preset.ID
+			}
+		}
+	}
+	return ""
 }

@@ -36,11 +36,12 @@ func loadExits(root string) map[string]string {
 // measureNode asks one address service through one node, or directly, and
 // nothing else: it gives the country the node comes out in and how long that
 // visit took. A node that does not answer has neither. Direct is this Mac's own
-// line, asked of a domestic service for the reason given at exitTarget.
+// line, asked of a domestic service because a home router may
+// send foreign sites out elsewhere.
 func (w *routingWindow) measureNode(node plan.Node) (string, int) {
 	// The local network, which otherwise starts out direct, is switched off so
 	// the trial has no way out but the one asked about.
-	rule, target := "other", exitTargets["other"]
+	rule, target := "other", traceLookup
 	if node.ID == plan.Direct {
 		rule, target = "cn", domesticLookup
 	}
@@ -69,7 +70,7 @@ func (w *routingWindow) measureNode(node plan.Node) (string, int) {
 	if timed.Code != 0 {
 		ms = millis(timed.Seconds)
 	}
-	return parseAddress(results[0].Body).Loc, ms
+	return parseCountry(results[0].Body), ms
 }
 
 // measureNodes finds where nodes come out and how long they take: those named in only, or else those not

@@ -28,6 +28,17 @@ import (
 //go:embed network_plan.html
 var planHTML string
 
+// pageHTML lets a development build show the page from disk, so editing the
+// page only needs the settings window reopened, not a rebuild.
+func pageHTML() string {
+	if path := os.Getenv("AVM_DEV_PAGE"); path != "" {
+		if data, err := os.ReadFile(path); err == nil {
+			return string(data)
+		}
+	}
+	return planHTML
+}
+
 // routingWindow is the state of the avm-network process: the layout being
 // edited and the hash of the saved configuration it was loaded from.
 type routingWindow struct {
@@ -121,7 +132,19 @@ func (w *routingWindow) probe(input string) {
 	} else {
 		result = tried
 	}
-	send(map[string]any{"action": C.avmActionProbe, "probe": request.ID, "ms": result.MS, "ip": result.IP, "loc": result.Loc, "sites": result.Sites, "message": message})
+	if request.ID != plan.LAN && result.Sites != nil {
+		w.mu.Lock()
+		rules := w.body.Rules
+		w.mu.Unlock()
+		if request.Rules != nil {
+			rules = request.Rules
+		}
+		// Local network sharing this row is measured with it, last among the sites.
+		if lead := (plan.Plan{Rules: rules}).LeadOf(plan.LAN); lead == request.ID && isDirect(rules[lead]) {
+			result.Sites = append(result.Sites, routerDelay().MS)
+		}
+	}
+	send(map[string]any{"action": C.avmActionProbe, "probe": request.ID, "ms": result.MS, "sites": result.Sites, "message": message})
 }
 
 // savedHash identifies the saved configuration; a missing one hashes as empty
@@ -148,7 +171,7 @@ func (w *routingWindow) open() error {
 	}
 	w.body, w.hash = body, before
 	w.exits = loadExits(w.root)
-	page := C.CString(planHTML)
+	page := C.CString(pageHTML())
 	defer C.free(unsafe.Pointer(page))
 	C.avmDesktopPlanOpen(page)
 	return nil
@@ -157,6 +180,9 @@ func (w *routingWindow) open() error {
 func (w *routingWindow) save(input string) string {
 	if len(input) > 64<<10 {
 		return "线路配置太长"
+	}
+	if input == "default" {
+		return w.restoreDefault()
 	}
 	var rules map[string]plan.Rule
 	if json.Unmarshal([]byte(input), &rules) != nil || rules == nil {
@@ -168,10 +194,28 @@ func (w *routingWindow) save(input string) string {
 	return "线路已保存，等待网关加载"
 }
 
+// restoreDefault routes as a first subscription would. Without a node that
+// answers there is nothing to route through, so the plan is left as it was.
+func (w *routingWindow) restoreDefault() string {
+	if trial := (plan.Plan{Nodes: w.body.Nodes}); !trial.AutoFill(nil, w.exits) {
+		return "节点都还没连上，暂时没法恢复默认"
+	}
+	// Filled again inside, as the nodes may have been read anew.
+	if err := w.change(func() {
+		next := plan.Plan{Nodes: w.body.Nodes}
+		if next.AutoFill(nil, w.exits) {
+			w.body.Rules = next.Rules
+		}
+	}); err != nil {
+		return err.Error()
+	}
+	return "线路已保存，等待网关加载"
+}
+
 // change edits the plan and saves it, or leaves it as it was. What the node
-// list does takes effect at once; w.body.Rules are the applied routes, so what
-// is only drawn on screen still waits for "应用". The file may have moved on
-// since it was read, by the daily refresh or the command line, so it is read
+// list does takes effect at once; w.body.Rules are the applied routes, which
+// the page saves shortly after the user stops editing. The file may have moved
+// on since it was read, by the daily refresh or the command line, so it is read
 // again before editing.
 func (w *routingWindow) change(edit func()) error {
 	if current, err := savedHash(w.config); err == nil && current != w.hash {
@@ -384,14 +428,18 @@ func (w *routingWindow) publish(action int, message string) {
 		}
 		rules := map[string]plan.Rule{}
 		for id, rule := range w.body.Rules {
-			rules[id] = plan.Rule{Stages: rule.Hops(known), Disabled: rule.Disabled}
+			rules[id] = plan.Rule{Stages: rule.Hops(known), Disabled: rule.Disabled, Members: rule.Members, Row: rule.Row, Off: rule.Off}
 		}
 		payload["nodes"], payload["rules"], payload["presets"] = nodes, rules, plan.Presets
 		payload["exits"], payload["pending"], payload["delays"] = w.exits, w.pending, w.delays
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		payload["router"] = routerAddress(ctx)
+		payload["atDefault"] = w.body.IsDefault(w.exits)
 		// The links themselves never reach the page.
 		payload["subscriptions"] = w.body.Listed()
 		if action == C.avmActionReady && w.body.Outdated(w.config) {
-			payload["stale"], payload["message"] = true, "分流名单已更新，点「应用」生效。"
+			payload["stale"], payload["message"] = true, "分流名单已更新"
 		}
 	}
 	send(payload)

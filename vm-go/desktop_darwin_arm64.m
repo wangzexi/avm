@@ -31,6 +31,7 @@ extern void avmDesktopAction(uintptr_t callback, int action, char *path);
 @property (strong) NSView *guestView;
 @property (strong) NSPanel *networkPlanPanel;
 @property (strong) WKWebView *networkPlanView;
+@property (strong) NSEvent *settingsMouseDown;
 @property uintptr_t callback;
 @end
 
@@ -255,6 +256,10 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
     } else if ([action isEqual:@"settings"]) {
         NSString *request = message.body[@"request"];
         if ([request isKindOfClass:NSString.class]) avmDesktopAction(self.callback, avmActionSettings, (char *)request.UTF8String);
+    } else if ([action isEqual:@"drag"]) {
+        // 网页的消息到得比鼠标事件晚，这时 currentEvent 常常已经是后面的移动事件，所以用监视器记下的那次按下。
+        NSEvent *event = self.settingsMouseDown;
+        if (event && (NSEvent.pressedMouseButtons & 1)) [self.networkPlanPanel performWindowDragWithEvent:event];
     } else if ([action isEqual:@"pickFolder"]) {
         [self addShare:nil];
     } else if ([action isEqual:@"setup"]) {
@@ -397,9 +402,16 @@ void avmDesktopPlanOpen(const char *html) {
         [configuration.userContentController addScriptMessageHandler:owner name:@"avmPlan"];
         NSRect frame = NSMakeRect(0, 0, 1060, 640);
         NSPanel *panel = [[NSPanel alloc] initWithContentRect:frame
-            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
+            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable |
+                NSWindowStyleMaskFullSizeContentView
             backing:NSBackingStoreBuffered defer:NO];
         panel.title = @"子电脑设置";
+        // The page draws its own tab bar in the title bar, next to the window buttons.
+        // An empty toolbar gives the bar its tall form, so the buttons sit in the middle of it.
+        panel.titlebarAppearsTransparent = YES;
+        panel.titleVisibility = NSWindowTitleHidden;
+        panel.toolbar = [[NSToolbar alloc] initWithIdentifier:@"avmSettings"];
+        panel.toolbarStyle = NSWindowToolbarStyleUnified;
         panel.contentMinSize = NSMakeSize(860, 560);
         panel.delegate = owner;
         panel.releasedWhenClosed = NO;
@@ -408,6 +420,11 @@ void avmDesktopPlanOpen(const char *html) {
         web.navigationDelegate = owner;
         panel.contentView = web;
         owner.networkPlanPanel = panel;
+        __weak AVMDesktop *weakOwner = owner;
+        [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event) {
+            if (event.window == weakOwner.networkPlanPanel) weakOwner.settingsMouseDown = event;
+            return event;
+        }];
         owner.networkPlanView = web;
         [panel center];
         // 用户拖过的大小和位置下次照旧。
