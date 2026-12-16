@@ -28,7 +28,7 @@ func TestStandardConfigRejectsUnsafePaths(t *testing.T) {
 		`{"outbounds":[{"type":"socks","tag":"a","server":"192.0.2.1","server_port":1080,"domain_resolver":"local"}]}`,
 		`{"route":{"rules":[{"action":"bypass"}]}}`,
 		`{"route":{"final":"direct"}}`,
-		`{"route":{"rules":[{"type":"logical","mode":"or","rules":[{"Rule_Set":"avm-geosite-ai"}],"outbound":"avm-block"}]}}`,
+		`{"route":{"rules":[{"type":"logical","mode":"or","rules":[{"Rule_Set":"avm-geosite-openai"}],"outbound":"avm-block"}]}}`,
 		`{"dns":{"servers":[{"type":"local","tag":"local","detour":"avm-block"}]}}`,
 		`{"dns":{"servers":[{"type":"tcp","tag":"a","server":"192.0.2.53"}]}}`,
 		`{"dns":{"rules":[{"domain_suffix":"example.com","ip_cidr":"203.0.113.0/24","server":"avm-dns"}]}}`,

@@ -45,13 +45,7 @@ func TestBundledRuleSetsCoverDomesticTraffic(t *testing.T) {
 			t.Errorf("%s: not domestic", domain)
 		}
 	}
-	for domain, want := range map[string]bool{"chatgpt.com": true, "gemini.google.com": true, "www.google.com": false, "github.com": false, "www.youtube.com": false} {
-		if got := match("geosite-category-ai-!cn.srs", adapter.InboundContext{Domain: domain}); got != want {
-			t.Errorf("%s: ai=%v, want %v", domain, got, want)
-		}
-	}
-	// The split-off rules come from their own maintained lists, and the AI list
-	// contains both, which is why they must be matched first.
+	// Each AI service has its own maintained list.
 	for set, domains := range map[string]map[string]bool{
 		"geosite-openai.srs":          {"chatgpt.com": true, "cdn.oaistatic.com": true, "api.openai.com": true, "claude.ai": false, "gemini.google.com": false},
 		"geosite-anthropic.srs":       {"claude.ai": true, "api.anthropic.com": true, "chatgpt.com": false, "gemini.google.com": false},
@@ -61,9 +55,6 @@ func TestBundledRuleSetsCoverDomesticTraffic(t *testing.T) {
 		for domain, want := range domains {
 			if got := match(set, adapter.InboundContext{Domain: domain}); got != want {
 				t.Errorf("%s in %s: %v, want %v", domain, set, got, want)
-			}
-			if want && !match("geosite-category-ai-!cn.srs", adapter.InboundContext{Domain: domain}) {
-				t.Errorf("%s is in %s but not in the AI list", domain, set)
 			}
 		}
 	}

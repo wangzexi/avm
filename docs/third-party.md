@@ -66,7 +66,6 @@ These dependencies are used by the separate Go development build.
 | Bundled data | Source commit (rule-set branch) | License | Use |
 | --- | --- | --- | --- |
 | geosite-cn.srs | SagerNet/sing-geosite 2e7430fc | GPL-3.0; built from v2fly/domain-list-community (MIT) | Domestic domain matching |
-| geosite-category-ai-!cn.srs | SagerNet/sing-geosite rule-set branch, fetched 2026-12-08 | GPL-3.0; built from v2fly/domain-list-community (MIT) | AI service domain matching |
 | geosite-openai.srs, geosite-google-deepmind.srs, geosite-anthropic.srs, geosite-xai.srs | SagerNet/sing-geosite rule-set branch, fetched 2026-12-15 | GPL-3.0; built from v2fly/domain-list-community (MIT) | ChatGPT and Gemini domain matching, once split off the AI rule |
 | geosite-google.srs, geosite-youtube.srs, geosite-apple.srs, geosite-microsoft.srs, geosite-github.srs, geosite-telegram.srs, geosite-twitter.srs, geosite-netflix.srs | SagerNet/sing-geosite rule-set branch, fetched 2026-12-16 | GPL-3.0; built from v2fly/domain-list-community (MIT) | Rules the user can drag onto the routing page |
 | geoip-cn.srs | SagerNet/sing-geoip 66c864fc | GPL-3.0 build scripts; MaxMind GeoLite2 data (CC BY-SA 4.0, attribution required) | Domestic address matching |

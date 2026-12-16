@@ -14,9 +14,7 @@ import (
 //go:embed rules/*.srs
 var ruleFiles embed.FS
 
-// avm-geosite-ai is no longer generated, but configs saved by v0.3.1 and before
-// name it, and without it the gateway would not load them after an update.
-var ruleSets = map[string]string{"avm-geosite-cn": "geosite-cn.srs", "avm-geoip-cn": "geoip-cn.srs", "avm-geosite-ai": "geosite-category-ai-!cn.srs",
+var ruleSets = map[string]string{"avm-geosite-cn": "geosite-cn.srs", "avm-geoip-cn": "geoip-cn.srs",
 	"avm-geosite-openai": "geosite-openai.srs", "avm-geosite-anthropic": "geosite-anthropic.srs", "avm-geosite-gemini": "geosite-google-deepmind.srs", "avm-geosite-xai": "geosite-xai.srs",
 	"avm-geosite-google": "geosite-google.srs", "avm-geosite-youtube": "geosite-youtube.srs", "avm-geosite-apple": "geosite-apple.srs", "avm-geosite-microsoft": "geosite-microsoft.srs", "avm-geosite-github": "geosite-github.srs", "avm-geosite-telegram": "geosite-telegram.srs", "avm-geosite-twitter": "geosite-twitter.srs", "avm-geosite-netflix": "geosite-netflix.srs"}
 

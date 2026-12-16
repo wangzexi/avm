@@ -9,5 +9,4 @@ for name in google youtube apple microsoft github telegram twitter netflix; do
 done
 curl -sSfLO https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-anthropic.srs
 curl -sSfLO https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-google-deepmind.srs
-curl -sSfLO 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ai-!cn.srs'
 curl -sSfLO https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs
