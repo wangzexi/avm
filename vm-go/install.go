@@ -31,6 +31,10 @@ func installationSpaceBytes(needsDownload bool) int64 {
 }
 
 func installGuest(opts options, bundle string) error {
+	password, err := readPassword(os.Stdin)
+	if err != nil {
+		return err
+	}
 	if _, err := os.Lstat(bundle); err == nil {
 		return errors.New("a guest already exists")
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -137,7 +141,7 @@ func installGuest(opts options, bundle string) error {
 	}
 	// The installer still holds the disk, so the account is set up when the
 	// guest is first started.
-	if err := os.WriteFile(filepath.Join(staging, setupMarker), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(staging, setupMarker), []byte(password), 0600); err != nil {
 		return err
 	}
 	if err := os.Rename(staging, bundle); err != nil {

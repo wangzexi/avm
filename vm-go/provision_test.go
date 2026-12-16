@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -26,6 +27,12 @@ func TestOnlyTheAttachedImageIsEverModified(t *testing.T) {
 	}
 }
 
+func TestFirstBootDoesNotTracePassword(t *testing.T) {
+	if strings.Contains(string(firstbootScript), "set -x") {
+		t.Fatal("first boot must not trace commands containing the password")
+	}
+}
+
 func TestFirstBootFilesAreWritten(t *testing.T) {
 	volume := t.TempDir()
 	for _, dir := range []string{"private/etc", "private/var/db", "Library/LaunchDaemons"} {
@@ -38,7 +45,7 @@ func TestFirstBootFilesAreWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := os.Stat(list)
-	if err := writeFirstBoot(volume, []byte("agent"), account{"a&b", "1111"}); err != nil {
+	if err := writeFirstBoot(volume, []byte("agent"), account{"a&b"}, "fake'<&>pass"); err != nil {
 		t.Fatal(err)
 	}
 	daemon := filepath.Join(volume, daemonPath)
@@ -46,6 +53,9 @@ func TestFirstBootFilesAreWritten(t *testing.T) {
 	// The daemon has to be the very file that was root's.
 	if err != nil || after.Sys().(*syscall.Stat_t).Ino != before.Sys().(*syscall.Stat_t).Ino {
 		t.Fatalf("the daemon is a new file: %v", err)
+	}
+	if after.Mode().Perm() != 0600 {
+		t.Fatal("the daemon contains a password and must be private")
 	}
 	if out, err := exec.Command("/usr/bin/plutil", "-lint", daemon).CombinedOutput(); err != nil {
 		t.Fatalf("%s", out)
@@ -57,7 +67,12 @@ func TestFirstBootFilesAreWritten(t *testing.T) {
 	if kept, _ := os.ReadFile(list); string(kept) != "loopback 127\n" {
 		t.Errorf("the borrowed file was not put back: %q", kept)
 	}
-	if out, err := exec.Command("/bin/sh", "-n", "guest_firstboot.sh").CombinedOutput(); err != nil {
+}
+
+func TestFirstBootShellSyntax(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-n")
+	cmd.Stdin = bytes.NewReader(firstbootScript)
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%s", out)
 	}
 }

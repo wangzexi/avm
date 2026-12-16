@@ -19,6 +19,8 @@ const usage = `avm：在这台电脑上操作子电脑
   avm vm "命令"            在子电脑里用 zsh 执行一行命令，支持管道和重定向
   avm vm 程序 参数...       在子电脑里直接运行一个程序，参数原样传递
   avm exec -- /路径 参数... 同上，但不经过 shell
+  avm ssh [SSH 选项...] [-- 命令 参数...]  用系统 SSH 连接子电脑
+  avm ssh-config           输出可粘贴到 SSH 配置里的 Host avm
   avm start                启动子电脑
   avm help                 显示全部命令（网络设置、互联互通、高级设置见后半部分）
 
@@ -30,6 +32,8 @@ const usage = `avm：在这台电脑上操作子电脑
 注意
   子电脑要开着并且已经登录。和 ssh 一样：输出实时返回，管道和重定向的输入会传给命令，Ctrl-C 结束命令。
   需要「子电脑设置 → 互联互通」里的「本电脑 AI 可以操作子电脑」开着（默认开）。`
+
+var errHostControlOff = errors.New("avm: 「本电脑 AI 可以操作子电脑」已经关掉。在「子电脑设置 → 互联互通」里打开。")
 
 // allowed reads a switch of the settings window; it is on until the user turns
 // it off.
@@ -59,7 +63,7 @@ func runInGuest(root string, args []string) (int, error) {
 		return 2, err
 	}
 	if !allowed(root, "hostControl") {
-		return 1, errors.New("avm: 「本电脑 AI 可以操作子电脑」已经关掉。在「子电脑设置 → 互联互通」里打开。")
+		return 1, errHostControlOff
 	}
 	// As with ssh, what is piped or redirected in goes to the command. A
 	// terminal is left alone, so that "avm vm" can be put in the background.

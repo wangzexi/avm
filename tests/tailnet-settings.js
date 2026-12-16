@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const page = fs.readFileSync(path.join(__dirname, '../vm-go/network_plan.html'), 'utf8');
+assert.doesNotThrow(() => new Function(page.split('<script>')[1].split('</script>')[0]));
 const start = page.indexOf('function showTailnet(state) {');
 const end = page.indexOf('const tailnetAction', start);
 assert.ok(start >= 0 && end > start);
@@ -38,4 +39,40 @@ assert.match(page, /if \(id === 'link'\) sendSetting\(\{op:'get-tailnet'\}\)/);
 assert.match(page, /if \(!\$\('page-link'\)\.hidden && !document\.hidden\) sendSetting\(\{op:'get-tailnet'\}\)/);
 assert.match(page, /if \(missing && !\$\('page-link'\)\.hidden && !document\.hidden\) sendSetting\(\{op:'get'\}\)/);
 assert.doesNotMatch(page, /page-tailnet|nav-tailnet/);
+
+const setupStart = page.indexOf('const setupOp =');
+const setupEnd = page.indexOf("$('keepGoing').onclick", setupStart);
+assert.ok(setupStart >= 0 && setupEnd > setupStart);
+const sent = [];
+const send = (action, {request}) => sent.push([action, JSON.parse(request)]);
+get('setup').dataset = {};
+get('stopSetup').close = () => {};
+get('steps').children = [];
+const document = {body: {classList: {add() {}}}, querySelectorAll: () => []};
+const {showSetup, passwordValid} = new Function('$', 'send', 'document',
+  `${page.slice(setupStart, setupEnd)}; return {showSetup, passwordValid};`)(get, send, document);
+for (const state of [{step: 'welcome'}, {step: 'failed', failed: 'installing'}, {step: 'failed', failed: 'downloading'}]) {
+  showSetup({...state, user: 'guest-user'});
+  assert.equal(get('setupLogin').hidden, false);
+  assert.equal(get('setupUser').value, 'guest-user');
+  assert.equal(get('setupPassword').value, '');
+  assert.equal(get('setupGo').disabled, true);
+  get('setupGo').onclick();
+  get('setupPassword').value = '111';
+  get('setupPassword').oninput();
+  assert.equal(get('setupGo').disabled, true);
+  get('setupPassword').value = '1111';
+  get('setupPassword').oninput();
+  assert.equal(get('setupGo').disabled, false);
+  get('showSetupPassword').onclick();
+  assert.equal(get('setupPassword').type, 'text');
+  get('setupGo').onclick();
+  assert.deepEqual(sent.splice(0), [['setup', {op: 'create', password: '1111'}]]);
+  assert.equal(get('setupPassword').value, '');
+  assert.equal(get('setupPassword').type, 'password');
+}
+showSetup({step: 'done'});
+assert.equal(get('setupLogin').hidden, true);
+assert.equal(get('setupGo').disabled, false);
+
 console.log('tailnet settings ok');

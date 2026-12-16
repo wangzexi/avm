@@ -24,14 +24,18 @@ scripts/build-go-vm.sh "$R/AVM-Go.app"
 
 ## 2. 安装一台 VM
 
+打开 avm，在创建页确认用户名、输入至少 4 位的密码（macOS 的要求），再开始安装。下载或安装中断后，重试时重新输入密码。也可以在终端运行 `"$A/avm" -root "$P" create`，它会提示输入并关闭回显。通过管道传入时，命令会读取标准输入的第一行。
+
+已经有 IPSW 时可以用底层安装命令，需从标准输入提供一行密码：
+
 ```sh
 mkdir -p -m 700 "$P"
-"$A/avm-vm-go" -root "$P" -install /path/to/UniversalMac_xx_Restore.ipsw   # 可加 -disk-gib 32
+提供密码的命令 | "$A/avm-vm-go" -root "$P" -install /path/to/UniversalMac_xx_Restore.ipsw
 ```
 
 默认使用 50 GiB 的稀疏虚拟磁盘，推荐 4 核和 8 GiB 内存，宿主资源较少时会下调。已有安装包时需要 30 GB 空闲空间，需要下载安装包时需要 50 GB。
 
-首次开机要带上 Guest Agent 安装器:
+新创建的子电脑首次启动会创建账号、安装 Agent、打开自动登录以及 macOS 自带的「远程登录」和「屏幕共享」。屏幕共享还需要录屏和模拟输入两项权限，在首次自动重启时写入；重启完成前连上会看到黑屏。旧的手动安装流程仍可用，需要安装 Agent 的子电脑可以用以下方式启动：
 
 ```sh
 "$A/avm-vm-go" -root "$P" -bootstrap-agent
@@ -44,6 +48,12 @@ bash "/Volumes/My Shared Files/avm Guest Agent/install-guest-agent.sh"
 ```
 
 装好后,宿主机执行 `"$A/avm" -root "$P" exec -- /usr/bin/sw_vers` 能返回版本号,就说明 Agent 可用。
+
+### 屏幕共享和 SSH
+
+在「互联互通」里启用并登录 Tailscale。在同一个 tailnet 上有访问权限的手机或电脑，可以用屏幕共享客户端或 SSH 连接子电脑的 Tailscale 节点名或地址。另一台 Mac 可在「屏幕共享」里输入该地址。登录用本机的用户名和安装时设置的密码。AVM 不保存这个密码：要改就在子电脑的系统设置里改，忘了只能重装子电脑。以前创建的子电脑可在来宾的「系统设置 → 通用 → 共享」里自行打开这两项服务。
+
+在宿主机上可直接运行 `avm ssh`，或用 `avm ssh -t -- top` 传 SSH 选项和远程命令。子电脑需已开机并登录，且「本电脑 AI 可以操作子电脑」需打开。AVM 自动生成密钥并给子电脑授权，不用输密码。需要给其他 SSH 工具使用时，运行 `avm ssh-config` 并把打印的 `Host avm` 段放在 `~/.ssh/config` 的通配规则之前，然后用 `ssh avm`。
 
 ### 免登录、不锁屏
 

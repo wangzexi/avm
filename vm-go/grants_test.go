@@ -31,8 +31,20 @@ func TestNewGuestIsAllowedToReadSharedFolders(t *testing.T) {
 	if out, err := exec.Command("/usr/bin/sqlite3", record, refused).CombinedOutput(); err != nil {
 		t.Fatalf("%s", out)
 	}
+	system := filepath.Join(volume, "Library/Application Support/com.apple.TCC")
+	if err := os.MkdirAll(system, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("/usr/bin/sqlite3", filepath.Join(system, "TCC.db"), accessTable).CombinedOutput(); err != nil {
+		t.Fatalf("%s", out)
+	}
 	if err := writeGrants(volume, "someone"); err != nil {
 		t.Fatal(err)
+	}
+	screen, err := exec.Command("/usr/bin/sqlite3", filepath.Join(system, "TCC.db"), "SELECT count(*), sum(auth_value = 2), count(DISTINCT service), count(DISTINCT client) FROM access").Output()
+	// Screen Sharing's two programs may see the screen and send input.
+	if err != nil || strings.TrimSpace(string(screen)) != "4|4|2|2" {
+		t.Fatalf("granted to screen sharing:\n%s", screen)
 	}
 	out, err := exec.Command("/usr/bin/sqlite3", record, "SELECT count(*), sum(auth_value = 2), count(DISTINCT service), count(DISTINCT client) FROM access").Output()
 	// Every service for both programs, the earlier refusal overwritten.

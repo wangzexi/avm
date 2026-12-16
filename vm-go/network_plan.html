@@ -315,7 +315,9 @@ dialog > b, dialog .title b { font-size:15px; font-weight:600; }
 #dialog #status:empty { display:none; }
 #dialog #status { margin:8px 0 0; }
 .adding { display:flex; gap:8px; margin-top:14px; }
-.adding input { flex:1; border:1px solid var(--line); border-radius:var(--r-m); padding:6px 10px; background:var(--soft); }
+.adding input, .passwordFields input { flex:1; min-width:0; border:1px solid var(--line); border-radius:var(--r-m); padding:6px 10px; background:var(--soft); }
+.passwordFields { display:grid; gap:8px; margin:14px 0; text-align:left; }
+.passwordFields label { display:flex; align-items:center; gap:8px; }
 #status { min-height:16px; margin:8px 0; color:var(--muted); font-size:12px; }
 .choices { display:flex; justify-content:flex-end; align-items:center; gap:8px; }
 #confirm, #stopSetup { width:360px; }
@@ -379,6 +381,11 @@ body.setup > nav, body.setup > .page { display:none !important; }
     <ol id="steps"><li data-step="downloading">下载</li><li data-step="installing">安装</li><li data-step="done">完成</li></ol>
     <h1 id="setupTitle"></h1>
     <p id="setupText"></p>
+    <div id="setupLogin" class="passwordFields" hidden>
+      <label>用户名 <input id="setupUser" type="text" readonly></label>
+      <label>密码 <input id="setupPassword" type="password" placeholder="至少 4 位" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <button id="showSetupPassword" type="button">显示密码</button>
+    </div>
     <div id="progress" role="progressbar" aria-label="进度"><i></i></div>
     <div id="progressText"></div>
     <button id="setupGo" class="primary"></button>
@@ -450,13 +457,6 @@ body.setup > nav, body.setup > .page { display:none !important; }
       <div class="row"><div><b>麦克风</b></div><input type="checkbox" class="switch" id="microphone" aria-label="麦克风"></div>
     </div>
     <div id="machine">
-      <div id="account" hidden>
-        <h2>子电脑登录</h2>
-        <div class="card">
-          <div class="row"><div><b>用户名</b></div><output id="accountUser"></output></div>
-          <div class="row"><div><b>密码</b></div><output id="accountPassword"></output></div>
-        </div>
-      </div>
       <div class="head"><h2>性能</h2></div>
       <div class="card">
         <div class="row"><div><b>处理器</b></div><input type="number" id="cpus" step="1" aria-label="处理器（核）"><span class="unit">核</span></div>
@@ -1323,7 +1323,27 @@ function renderNodes() {
   }
 }
 // 引导页每个状态的文字和两个按钮。按钮是 [文字, 点击后做什么]。
-const setupOp = op => send('setup', {request: JSON.stringify({op})});
+const setupOp = (op, more = {}) => send('setup', {request: JSON.stringify({op, ...more})});
+// macOS 自己的要求。
+const passwordValid = value => [...value].length >= 4;
+const clearSetupPassword = () => {
+  $('setupPassword').value = '';
+  $('setupPassword').type = 'password';
+  $('showSetupPassword').textContent = '显示密码';
+};
+const submitSetupPassword = () => {
+  const password = $('setupPassword').value;
+  if (!passwordValid(password)) return;
+  clearSetupPassword();
+  $('setupGo').disabled = true;
+  setupOp('create', {password});
+};
+$('setupPassword').oninput = () => { $('setupGo').disabled = !passwordValid($('setupPassword').value); };
+$('showSetupPassword').onclick = () => {
+  const show = $('setupPassword').type === 'password';
+  $('setupPassword').type = show ? 'text' : 'password';
+  $('showSetupPassword').textContent = show ? '隐藏密码' : '显示密码';
+};
 const gigabytes = bytes => (bytes / 1e9).toFixed(1);
 const remaining = seconds => seconds ? '还要约 ' + Math.max(1, Math.round(seconds / 60)) + ' 分钟' : '';
 const leaveSetup = () => { document.body.classList.remove('setup'); $('setup').hidden = true; showPage('net'); };
@@ -1334,9 +1354,9 @@ function setupView(s) {
     case 'installing': return {title:'正在安装', text:'别关这个窗口。', progress: s.percent ? s.percent / 100 : -1, detail: remaining(s.seconds)};
     case 'done': return {title:'子电脑准备好了', text:'打开后它会自己完成设置，大约两分钟。', go:['打开子电脑', () => send('close')], other:['先设置网络', leaveSetup]};
     case 'failed': return s.failed === 'downloading'
-      ? {title:'下载中断了', text:'检查网络，以及是否允许 avm 访问「下载」文件夹。已下载的部分会保留。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]}
-      : {title:'安装没成功', text:'已下载的安装文件在「下载」里，重试会接着用。', go:['重试', () => setupOp('create')], other:['复制错误信息', () => setupOp('copy')]};
-    default: return {title:'先建一台子电脑', text:'一台独立的 Mac，上网只走你选的线路。\n全程自动，大约 30 分钟。', go:['开始创建', () => setupOp('create')]};
+      ? {title:'下载中断了', text:'检查网络，以及是否允许 avm 访问「下载」文件夹。已下载的部分会保留。', go:['重试', submitSetupPassword], other:['复制错误信息', () => setupOp('copy')]}
+      : {title:'安装没成功', text:'已下载的安装文件在「下载」里，重试会接着用。', go:['重试', submitSetupPassword], other:['复制错误信息', () => setupOp('copy')]};
+    default: return {title:'先建一台子电脑', text:'一台独立的 Mac，上网只走你选的线路。\n全程自动，大约 30 分钟。', go:['开始创建', submitSetupPassword]};
   }
 }
 function showSetup(s) {
@@ -1345,6 +1365,11 @@ function showSetup(s) {
   $('setup').dataset.step = s.step;
   if (s.step !== 'downloading') $('stopSetup').close();
   const view = setupView(s);
+  const needsPassword = view.go?.[1] === submitSetupPassword;
+  clearSetupPassword();
+  $('setupLogin').hidden = !needsPassword;
+  $('setupUser').value = s.user || '';
+  $('setupGo').disabled = needsPassword;
   $('setupTitle').textContent = view.title;
   $('setupText').textContent = view.text;
   for (const [id, action] of [['setupGo', view.go], ['setupOther', view.other]]) {
@@ -1649,11 +1674,6 @@ function showSettings(value) {
   $('machine').hidden = $('danger').hidden = !value.guest;
   $('version').textContent = value.updatable ? value.version : '开发版';
   $('update').hidden = !value.updatable;
-  $('account').hidden = !value.account;
-  if (value.account) {
-    $('accountUser').textContent = value.account.user;
-    $('accountPassword').textContent = value.account.password;
-  }
   for (const [id, now, min, max] of [['cpus', value.cpus, value.minCpus, value.maxCpus], ['memory', value.memory, value.minMemory, value.maxMemory]]) {
     Object.assign($(id), {min, max});
     $(id).value = now;

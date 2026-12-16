@@ -78,14 +78,41 @@ func grantShareAccess(bundle string) error {
 	return err
 }
 
-// writeGrants adds the two permissions to the user's record on the mounted data
-// volume.
+// screenSharingClients need both services. macOS does not ask for them: Screen
+// Sharing turned on by a command shows a black screen and takes no input until
+// they are allowed.
+var screenSharingClients = []string{"com.apple.screensharing.agent", "com.apple.screensharing.daemon"}
+
+// writeGrants adds the permissions to the user's and the system's record on the
+// mounted data volume.
 func writeGrants(volume, user string) error {
 	volume, err := filepath.EvalSymlinks(volume)
 	if err != nil {
 		return err
 	}
-	record := filepath.Join(volume, "Users", user, "Library", "Application Support", "com.apple.TCC", "TCC.db")
+	// client_type 1 is a path, 0 a bundle identifier.
+	agent := "/Users/" + user + "/Library/Application Support/avm/avm-agent"
+	var shares []tccEntry
+	for _, service := range grantedServices {
+		shares = append(shares, tccEntry{service, agent, 1}, tccEntry{service, "com.apple.Terminal", 0})
+	}
+	var screen []tccEntry
+	for _, client := range screenSharingClients {
+		screen = append(screen, tccEntry{"kTCCServiceScreenCapture", client, 0}, tccEntry{"kTCCServicePostEvent", client, 0})
+	}
+	const record = "Library/Application Support/com.apple.TCC/TCC.db"
+	if err := writeTCC(filepath.Join(volume, "Users", user, record), shares); err != nil {
+		return err
+	}
+	return writeTCC(filepath.Join(volume, record), screen)
+}
+
+type tccEntry struct {
+	service, client string
+	clientType      int
+}
+
+func writeTCC(record string, entries []tccEntry) error {
 	real, err := filepath.EvalSymlinks(record)
 	if errors.Is(err, os.ErrNotExist) {
 		return errNoPermissionRecord
@@ -102,13 +129,10 @@ func writeGrants(volume, user string) error {
 		}
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-	agent := "/Users/" + user + "/Library/Application Support/avm/avm-agent"
-	// client_type 1 is a path, 0 a bundle identifier; auth_value 2 is allowed.
 	var rows []string
-	for _, service := range grantedServices {
-		rows = append(rows,
-			"("+quote(service)+", "+quote(agent)+", 1, 2, 4, 1, 0)",
-			"("+quote(service)+", 'com.apple.Terminal', 0, 2, 4, 1, 0)")
+	for _, e := range entries {
+		// auth_value 2 is allowed.
+		rows = append(rows, fmt.Sprintf("(%s, %s, %d, 2, 4, 1, 0)", quote(e.service), quote(e.client), e.clientType))
 	}
 	sql := "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES " + strings.Join(rows, ", ") + ";"
 	if out, err := exec.Command("/usr/bin/sqlite3", record, sql).CombinedOutput(); err != nil {

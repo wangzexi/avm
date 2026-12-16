@@ -67,6 +67,13 @@ func main() {
 		os.Exit(startFromCommandLine(*root))
 	}
 	if args := flag.Args(); len(args) != 0 {
+		if args[0] == "ssh" || args[0] == "ssh-config" {
+			status, err := sshCommand(*root, args)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+			os.Exit(status)
+		}
 		if args[0] == "help" {
 			fmt.Println(usage)
 			os.Exit(settingsCommand(*root, args))

@@ -46,6 +46,8 @@ type setupState struct {
 	Percent int `json:"percent,omitempty"`
 	// Seconds is roughly how long the current step still takes.
 	Seconds int `json:"seconds,omitempty"`
+	// User is the name the new guest's account will have.
+	User string `json:"user,omitempty"`
 }
 
 // creation builds the first guest, one attempt at a time.
@@ -98,12 +100,14 @@ func idle(root string) setupState {
 	if state, short := shortOfSpace(root, installationSpaceBytes(false)); short {
 		return state
 	}
-	return setupState{Step: "welcome"}
+	who, _ := newAccount()
+	return setupState{Step: "welcome", User: who.User}
 }
 
 func (w *routingWindow) setupAction(input string) error {
 	var request struct {
-		Op string `json:"op"`
+		Op       string `json:"op"`
+		Password string `json:"password"`
 	}
 	if json.Unmarshal([]byte(input), &request) != nil {
 		return errors.New("设置请求无效")
@@ -115,11 +119,16 @@ func (w *routingWindow) setupAction(input string) error {
 	switch request.Op {
 	case "state":
 		if !running && state.Step != "done" {
-			state = idle(w.root)
+			if check := idle(w.root); state.Step != "failed" || check.Step == "space" {
+				state = check
+			}
 		}
 		w.show(state)
 	case "create":
-		w.create()
+		if err := checkPassword(request.Password); err != nil {
+			return err
+		}
+		w.create(request.Password)
 	case "cancel":
 		w.stopCreating()
 		w.show(idle(w.root))
@@ -132,8 +141,9 @@ func (w *routingWindow) setupAction(input string) error {
 }
 
 // create downloads macOS if need be, then installs it.
-func (w *routingWindow) create() {
-	if check := idle(w.root); check.Step != "welcome" {
+func (w *routingWindow) create(password string) {
+	check := idle(w.root)
+	if check.Step != "welcome" {
 		w.show(check)
 		return
 	}
@@ -150,7 +160,7 @@ func (w *routingWindow) create() {
 	go askPermissions(w.root)
 	go func() {
 		defer c.running.Done()
-		step, err := w.build(ctx)
+		step, err := w.build(ctx, password)
 		stopped := ctx.Err() != nil
 		cancel()
 		c.mu.Lock()
@@ -166,7 +176,7 @@ func (w *routingWindow) create() {
 			w.show(space.state)
 		case err != nil:
 			fmt.Fprintln(os.Stderr, "avm-network: creating the guest:", err)
-			w.show(setupState{Step: "failed", Failed: step})
+			w.show(setupState{Step: "failed", Failed: step, User: check.User})
 		default:
 			w.show(setupState{Step: "done"})
 		}
@@ -192,7 +202,7 @@ func (w *routingWindow) stopCreating() {
 }
 
 // build returns the step it was in, for the page to say what failed.
-func (w *routingWindow) build(ctx context.Context) (string, error) {
+func (w *routingWindow) build(ctx context.Context, password string) (string, error) {
 	w.show(setupState{Step: "downloading"})
 	address, err := vz.GetLatestSupportedMacOSRestoreImageURL()
 	if err != nil {
@@ -227,7 +237,7 @@ func (w *routingWindow) build(ctx context.Context) (string, error) {
 		downloaded = true
 	}
 	w.show(setupState{Step: "installing"})
-	if err := w.install(ctx, image); err != nil {
+	if err := w.install(ctx, image, password); err != nil {
 		// A download that arrived damaged would fail every time. One that was
 		// there before is the user's to delete.
 		if downloaded && ctx.Err() == nil {
@@ -241,7 +251,7 @@ func (w *routingWindow) build(ctx context.Context) (string, error) {
 var installProgress = regexp.MustCompile(`installation (\d+)%`)
 
 // install runs the VM program, the only one allowed to use virtualization.
-func (w *routingWindow) install(ctx context.Context, image string) error {
+func (w *routingWindow) install(ctx context.Context, image, password string) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -249,6 +259,7 @@ func (w *routingWindow) install(ctx context.Context, image string) error {
 	command := exec.CommandContext(ctx, filepath.Join(filepath.Dir(executable), "avm-vm-go"), "-root", w.root, "-install", image)
 	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
 	command.WaitDelay = 30 * time.Second
+	command.Stdin = strings.NewReader(password + "\n")
 	output, err := command.StderrPipe()
 	if err != nil {
 		return err

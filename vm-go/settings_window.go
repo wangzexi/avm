@@ -58,7 +58,6 @@ type settingsState struct {
 	MaxCPUs       int          `json:"maxCpus"`
 	MinMemory     int          `json:"minMemory"`
 	MaxMemory     int          `json:"maxMemory"`
-	Account       *account     `json:"account"`
 	Version       string       `json:"version"`
 	// Updatable is false for a build that was not published as a release.
 	Updatable bool `json:"updatable"`
@@ -97,7 +96,6 @@ func readSettingsState(root, home string) (settingsState, error) {
 		return state, err
 	}
 	bundle := filepath.Join(root, "Guest.vm")
-	state.Account = loadAccount(bundle)
 	data, err := os.ReadFile(filepath.Join(bundle, "settings.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return state, nil

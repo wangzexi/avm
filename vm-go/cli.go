@@ -10,12 +10,15 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"local.avm/vm/internal/plan"
 	"local.avm/vm/internal/profile"
@@ -70,12 +73,11 @@ Tailscale：avm tailnet ...
   avm advanced clipboard|audio|microphone on|off
   avm advanced cpus|memory <数字>               内存单位 GB，下次启动子电脑生效
   avm advanced disk <GB>                       硬盘下次启动子电脑扩大；生效前可改回，之后缩不回去
-  avm advanced login                           子电脑的用户名和密码
   avm advanced update                          安装新版本
   avm advanced delete --yes                    删除子电脑（不删网络和共享设置）
 
 子电脑
-  avm create                                   创建子电脑；安装文件从苹果下载到「下载」
+  avm create                                   从标准输入读密码并创建子电脑，安装文件存到「下载」
   avm start                                    启动
   avm stop                                     关机`
 
@@ -160,7 +162,7 @@ func (c cli) link(args []string) error {
 }
 
 func (c cli) advanced(args []string) error {
-	usage := errors.New("用法：avm advanced clipboard|audio|microphone on|off | cpus|memory <数字> | disk <GB> | login | update | delete --yes")
+	usage := errors.New("用法：avm advanced clipboard|audio|microphone on|off | cpus|memory <数字> | disk <GB> | update | delete --yes")
 	if len(args) == 0 {
 		return usage
 	}
@@ -171,12 +173,6 @@ func (c cli) advanced(args []string) error {
 		return c.resize(name, args[1])
 	case name == "disk" && len(args) == 2:
 		return c.resize(name, args[1])
-	case name == "login" && len(args) == 1:
-		saved := loadAccount(filepath.Join(c.w.root, "Guest.vm"))
-		if saved == nil {
-			return errors.New("还没有子电脑")
-		}
-		return c.json(saved)
 	case name == "update" && len(args) == 1:
 		version, err := installUpdate()
 		if err != nil {
@@ -740,6 +736,10 @@ func (c cli) create(args []string) error {
 	if len(args) != 0 {
 		return errors.New("用法：avm create")
 	}
+	password, err := promptPassword("子电脑密码")
+	if err != nil {
+		return err
+	}
 	last := ""
 	var final setupState
 	listen(func(payload map[string]any) {
@@ -763,7 +763,7 @@ func (c cli) create(args []string) error {
 		}
 	})
 	defer listen(nil)
-	c.w.create()
+	c.w.create(password)
 	c.w.creation.running.Wait()
 	switch final.Step {
 	case "done":
@@ -773,4 +773,44 @@ func (c cli) create(args []string) error {
 		return noSpace{final}
 	}
 	return fmt.Errorf("没有创建成功：%s", c.w.creation.problem)
+}
+
+func promptPassword(label string) (password string, err error) {
+	fd := int(os.Stdin.Fd())
+	mode, err := unix.IoctlGetTermios(fd, unix.TIOCGETA)
+	if errors.Is(err, unix.ENOTTY) {
+		return readPassword(os.Stdin)
+	}
+	if err != nil {
+		return "", err
+	}
+	// Interrupting a password prompt must restore the terminal's echo.
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGTSTP)
+	defer signal.Stop(interrupted)
+	hidden := *mode
+	hidden.Lflag &^= unix.ECHO | unix.ECHONL
+	if err := unix.IoctlSetTermios(fd, unix.TIOCSETA, &hidden); err != nil {
+		return "", err
+	}
+	defer func() {
+		err = errors.Join(err, unix.IoctlSetTermios(fd, unix.TIOCSETAF, mode))
+		fmt.Fprintln(os.Stderr)
+	}()
+	fmt.Fprintf(os.Stderr, "%s（至少 4 位）：", label)
+	type result struct {
+		password string
+		err      error
+	}
+	done := make(chan result, 1)
+	go func() {
+		password, err := readPassword(os.Stdin)
+		done <- result{password, err}
+	}()
+	select {
+	case read := <-done:
+		return read.password, read.err
+	case <-interrupted:
+		return "", errors.New("已取消输入密码")
+	}
 }

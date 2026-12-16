@@ -34,7 +34,7 @@ const (
 
 // prepareGuestDisk arranges for the guest on disk to create its account, log in
 // by itself and run the Guest Agent when it first boots.
-func prepareGuestDisk(disk string, who account) error {
+func prepareGuestDisk(disk string, who account, password string) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -44,12 +44,12 @@ func prepareGuestDisk(disk string, who account) error {
 		return fmt.Errorf("the bundled Guest Agent is missing: %w", err)
 	}
 	return withDataVolume(disk, func(volume string) error {
-		return writeFirstBoot(volume, agent, who)
+		return writeFirstBoot(volume, agent, who, password)
 	})
 }
 
 // writeFirstBoot puts everything on the mounted data volume.
-func writeFirstBoot(volume string, agent []byte, who account) error {
+func writeFirstBoot(volume string, agent []byte, who account, password string) error {
 	at := func(path string) string { return filepath.Join(volume, path) }
 	if err := os.MkdirAll(at(supportDirectory), 0755); err != nil {
 		return err
@@ -57,15 +57,21 @@ func writeFirstBoot(volume string, agent []byte, who account) error {
 	if err := os.WriteFile(at(supportDirectory+"/avm-agent"), agent, 0755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(at(supportDirectory+"/firstboot.sh"), firstbootScript, 0755); err != nil {
-		return err
-	}
 	// Marks Setup Assistant as done.
 	if err := os.WriteFile(at("private/var/db/.AppleSetupDone"), nil, 0644); err != nil {
 		return err
 	}
+	return writeBootDaemon(volume, who.User, password)
+}
+
+// writeBootDaemon runs the boot script once, as root, with these arguments.
+func writeBootDaemon(volume string, scriptArguments ...string) (err error) {
+	at := func(path string) string { return filepath.Join(volume, path) }
+	if err := os.WriteFile(at(supportDirectory+"/firstboot.sh"), firstbootScript, 0755); err != nil {
+		return err
+	}
 	var arguments strings.Builder
-	for _, argument := range []string{"/bin/sh", "/" + supportDirectory + "/firstboot.sh", who.User, who.Password} {
+	for _, argument := range append([]string{"/bin/sh", "/" + supportDirectory + "/firstboot.sh"}, scriptArguments...) {
 		var escaped bytes.Buffer
 		if err := xml.EscapeText(&escaped, []byte(argument)); err != nil {
 			return err
@@ -83,14 +89,29 @@ func writeFirstBoot(volume string, agent []byte, who account) error {
 	if err != nil {
 		return fmt.Errorf("unexpected guest disk layout: %w", err)
 	}
+	info, err := os.Stat(at(rootOwned))
+	if err != nil {
+		return err
+	}
 	if _, err := os.Stat(at("Library/LaunchDaemons")); err != nil {
 		return fmt.Errorf("unexpected guest disk layout: %w", err)
 	}
 	if err := os.Rename(at(rootOwned), at(daemonPath)); err != nil {
 		return err
 	}
-	// Writing in place keeps the owner.
-	if err := os.WriteFile(at(daemonPath), []byte(daemon), 0644); err != nil {
+	// A partial write must leave the borrowed file ready for another attempt.
+	defer func() {
+		if err != nil {
+			path := at(daemonPath)
+			err = errors.Join(err, os.WriteFile(path, original, 0600),
+				os.Chmod(path, info.Mode().Perm()), os.Rename(path, at(rootOwned)))
+		}
+	}()
+	// Writing in place keeps the owner. Restrict access before writing the password.
+	if err := os.Chmod(at(daemonPath), 0600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(at(daemonPath), []byte(daemon), 0600); err != nil {
 		return err
 	}
 	return os.WriteFile(at(rootOwned), original, 0644)

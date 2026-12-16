@@ -3,24 +3,25 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 )
 
-// A new guest's account has the host user's name, so that paths match, and a
-// password nobody has to invent. Whoever can reach the guest is already logged
-// in to the host, so the password only satisfies macOS.
-const guestPassword = "1111"
-
+// A new guest's account has the host user's name, so that paths match, and the
+// password the user chose. It is kept only until the guest has its account:
+// whoever knows it can sign in over Tailscale.
 const accountName = "account.json"
 
 type account struct {
-	User     string `json:"user"`
-	Password string `json:"password"`
+	User string `json:"user"`
 }
 
 func newAccount() (account, error) {
@@ -28,11 +29,33 @@ func newAccount() (account, error) {
 	if err != nil {
 		return account{}, err
 	}
-	return account{current.Username, guestPassword}, nil
+	return account{current.Username}, nil
 }
 
-// saveAccount records the account a guest was made with, for the settings
-// window to show.
+// checkPassword is macOS's own rule for a password. A blank one is left out:
+// Remote Login and Screen Sharing refuse it.
+func checkPassword(password string) error {
+	if utf8.RuneCountInString(password) < 4 {
+		return errors.New("密码至少 4 位（macOS 的要求）")
+	}
+	if strings.ContainsAny(password, "\r\n") {
+		return errors.New("密码里不能有换行")
+	}
+	return nil
+}
+
+// readPassword takes a password given on standard input, so that it is never in
+// a command line other programs can see.
+func readPassword(input io.Reader) (string, error) {
+	line, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	password := strings.TrimRight(line, "\r\n")
+	return password, checkPassword(password)
+}
+
+// saveAccount records the account a guest was made with.
 func saveAccount(bundle string) error {
 	a, err := newAccount()
 	if err != nil {
@@ -45,24 +68,29 @@ func saveAccount(bundle string) error {
 	return replaceFile(filepath.Join(bundle, accountName), data)
 }
 
-// setupMarker is in a guest that was installed but has no account yet.
+// setupMarker is in a guest that was installed but has no account yet. It holds
+// the password the account will get.
 const setupMarker = "setup-pending"
 
 // finishSetup gives a newly installed guest its account, before it first
 // boots. A failure leaves the marker so the next start tries again.
 func finishSetup(bundle string) error {
 	marker := filepath.Join(bundle, setupMarker)
-	if _, err := os.Stat(marker); errors.Is(err, os.ErrNotExist) {
+	password, err := os.ReadFile(marker)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
+	}
+	if err := checkPassword(string(password)); err != nil {
+		return fmt.Errorf("这台子电脑没有设好密码，请删掉后重新安装: %w", err)
 	}
 	who, err := newAccount()
 	if err != nil {
 		return err
 	}
 	fmt.Println("avm-vm-go: setting up the account")
-	if err := prepareGuestDisk(filepath.Join(bundle, "disk.img"), who); err != nil {
+	if err := prepareGuestDisk(filepath.Join(bundle, "disk.img"), who, string(password)); err != nil {
 		return fmt.Errorf("setting up the new guest: %w", err)
 	}
 	if err := saveAccount(bundle); err != nil {
