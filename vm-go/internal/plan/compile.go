@@ -9,6 +9,11 @@ import (
 )
 
 func (p Plan) Compile() ([]byte, error) {
+	destinations, err := normalizeDestinations(p.Destinations)
+	if err != nil {
+		return nil, err
+	}
+	p.Destinations = destinations
 	nodes := make(map[string]Node, len(p.Nodes))
 	for _, n := range p.Nodes {
 		if n.ID == "" || n.ID == Direct || n.Dial == nil {
@@ -36,7 +41,7 @@ func (p Plan) Compile() ([]byte, error) {
 		if !rule.Disabled {
 			target, err = compileRule(group.Lead, rule, nodes, &outbounds)
 			if err != nil {
-				return nil, fmt.Errorf("%s：%w", GroupName(group.Modules), err)
+				return nil, fmt.Errorf("%s：%w", p.GroupName(group.Modules), err)
 			}
 		}
 		targets[group.Lead] = target
@@ -114,6 +119,9 @@ func (p Plan) Compile() ([]byte, error) {
 			return matches
 		}
 		routes = append(routes, match("route", "outbound", target)...)
+		if len(preset.CIDR) > 0 {
+			routes = append(routes, map[string]any{"action": "route", "outbound": target, "ip_cidr": preset.CIDR})
+		}
 		if preset.Addresses != "" {
 			routes = append(routes, map[string]any{"action": "route", "outbound": target, "rule_set": []string{preset.Addresses}})
 		}
@@ -122,6 +130,9 @@ func (p Plan) Compile() ([]byte, error) {
 		} else {
 			dnsRules = append(dnsRules, match("route", "server", resolver)...)
 		}
+	}
+	if err := p.checkLocalNetworkOverlap(lead, lan); err != nil {
+		return nil, err
 	}
 	if direct {
 		outbounds = append(outbounds, map[string]any{"type": "direct", "tag": Direct})
@@ -140,10 +151,11 @@ func (p Plan) Compile() ([]byte, error) {
 // compileOrder 以页面顺序为基础。首条匹配的规则生效，因此有重叠的站点列表先匹配较窄的一方，
 // 协议目的地放在站点规则之后，让站点的 UDP 流量也走该站点的线路。
 func (p Plan) compileOrder(groups []Group) []Preset {
+	presets := p.Presets()
 	var order []Preset
 	for _, group := range groups {
 		for _, id := range group.Modules {
-			order = append(order, Presets[presetIndex(id)])
+			order = append(order, presets[presetIndex(presets, id)])
 		}
 	}
 	for moved := true; moved; {

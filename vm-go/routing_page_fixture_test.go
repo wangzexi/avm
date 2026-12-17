@@ -65,13 +65,35 @@ func TestExportNetworkPageFixtures(t *testing.T) {
 		Instance: "page-fixture", Revision: 1, Selected: map[string]string{"plan-auto-claude": "plan-claude-1-2"},
 	})
 	empty := routingWindow{config: filepath.Join(t.TempDir(), "singbox.json")}
+	const customID = "custom-office"
+	custom := routingWindow{
+		config: filepath.Join(t.TempDir(), "singbox.json"),
+		body: plan.Plan{Destinations: []plan.Destination{
+			{ID: customID, Name: "公司内网", Suffix: []string{"corp.example.com"}, CIDR: []string{"10.20.0.0/16"}},
+		}},
+	}
 
 	// 走页面实际的发布路径，连同最外层字段一起检查格式。
 	fixtures := make(map[string]map[string]any)
 	defer listen(nil)
-	for name, window := range map[string]*routingWindow{"configured": &configured, "empty": &empty} {
+	for name, window := range map[string]*routingWindow{"configured": &configured, "empty": &empty, "custom": &custom} {
 		listen(func(payload map[string]any) { fixtures[name] = payload })
 		window.publish(actionReady, "")
+	}
+	// 使用真实拖拽处理器导出 WebKit 桥接回复。
+	listen(func(payload map[string]any) { fixtures["custom-drop"] = payload })
+	input, err := json.Marshal(rulesRequest{
+		Rules: map[string]plan.Rule{}, Request: 1,
+		Edit: &plan.LayoutEdit{Op: "split", ID: customID, Target: "other"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom.editRules(string(input))
+	reply := fixtures["custom-drop"]
+	layout, ok := reply["layout"].(plan.EditorLayout)
+	if !ok || len(layout.Rows) < 2 || layout.Rows[len(layout.Rows)-2].Lead != customID {
+		t.Fatalf("自定义目的地拖放回复：%v", reply)
 	}
 	writeJSON(output, fixtures)
 }

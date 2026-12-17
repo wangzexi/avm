@@ -205,6 +205,7 @@ body.dragmod .rowgap.drop::before { background:color-mix(in srgb, var(--accent) 
 .mod[data-id=microsoft] { --hue:light-dark(#00a4ef,#3cc0ff); }
 .mod[data-id=github] { --hue:light-dark(#8250df,#b083f0); }
 .mod[data-id=telegram] { --hue:light-dark(#229ed9,#4fbdf0); }
+.mod[data-id^="custom-"] { --hue:light-dark(#567589,#9ab6c7); max-width:100%; box-sizing:border-box; overflow-wrap:anywhere; }
 .mod[data-id=udp] { --hue:light-dark(#d9a21b,#f0c24d); }
 .what, .source, .stage:not(.group), .target { box-shadow:0 1px 3px rgba(0,0,0,.06); }
 .what[draggable=true] { cursor:grab; }
@@ -625,8 +626,8 @@ function change(undoing) {
   renderRules();
   scheduleSave();
 }
-const moduleName = id => presets.find(p => p.id === id).name;
-const samplesOf = group => group.modules.flatMap(id => presets.find(p => p.id === id).samples || []);
+const moduleName = id => presets.find(p => p.id === id)?.name || id;
+const samplesOf = group => group.modules.flatMap(id => presets.find(p => p.id === id)?.samples || []);
 let pendingLayout = null, layoutRequest = 0;
 function editLayout(op, id, target, before) {
   if (pendingLayout) return;
@@ -1423,7 +1424,7 @@ window.avmPlanUpdate = data => {
     if (!saveTimer) toast('已生效', before && JSON.stringify(before.rules) !== JSON.stringify(saved.rules) ? () => undoSave(before) : null);
   } else if (data.message && data.action !== 28) toast(applying ? '没有生效：' + data.message : data.message);
   renderNodes(); renderRules();
-  const first = !subscriptions.length && !nodes.some(n => n.id !== direct);
+  const first = !subscriptions.length && !nodes.some(n => n.id !== direct) && !presets.some(p => p.id.startsWith("custom-"));
   $('welcome').hidden = !first;
   $('sitebox').hidden = $('go').hidden = first;
   $('editor').hidden = first;

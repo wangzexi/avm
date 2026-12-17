@@ -32,14 +32,16 @@ static id readJSON(const char *path) {
 @property (copy) NSString *label;
 @property NSUInteger index;
 @property BOOL ready;
+@property BOOL custom;
 @property BOOL failed;
 - (void)next;
 @end
 
 @implementation PageCheck
 - (void)next {
-    if (self.index == 4) exit(self.failed ? 1 : 0);
-    NSString *scenario = self.index < 2 ? @"configured" : @"empty";
+    if (self.index == 6) exit(self.failed ? 1 : 0);
+    self.custom = self.index >= 4;
+    NSString *scenario = self.custom ? @"custom" : self.index < 2 ? @"configured" : @"empty";
     BOOL dark = self.index % 2 == 1;
     self.label = [NSString stringWithFormat:@"%@-%@", scenario, dark ? @"dark" : @"light"];
     self.ready = NO;
@@ -56,8 +58,20 @@ static id readJSON(const char *path) {
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
-    if (message.webView == self.view && [message.body isKindOfClass:NSDictionary.class]
-        && [message.body[@"action"] isEqual:@"ready"]) self.ready = YES;
+    if (message.webView != self.view || ![message.body isKindOfClass:NSDictionary.class]) return;
+    if ([message.body[@"action"] isEqual:@"ready"]) self.ready = YES;
+    if (!self.custom || ![message.body[@"action"] isEqual:@"save"]) return;
+    NSString *rules = message.body[@"rules"];
+    NSDictionary *request = [NSJSONSerialization JSONObjectWithData:[rules dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+    if (request[@"edit"] == nil) return;
+    if (![request[@"edit"] isEqual:@{@"op": @"split", @"id": @"custom-office", @"target": @"other"}]
+        || ![request[@"request"] isEqual:self.fixtures[@"custom-drop"][@"request"]]) {
+        fail(@"自定义目的地拖拽桥接请求不符");
+    }
+    [self.view callAsyncJavaScript:@"window.avmPlanUpdate(reply)" arguments:@{@"reply": self.fixtures[@"custom-drop"]}
+        inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id _, NSError *error) {
+        if (error != nil) fail(error.localizedDescription);
+    }];
 }
 
 - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action
@@ -79,11 +93,11 @@ static id readJSON(const char *path) {
 }
 
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)navigation {
-    BOOL configured = self.index < 2, dark = self.index % 2 == 1;
-    NSString *scenario = configured ? @"configured" : @"empty";
+    BOOL configured = self.index < 2 || self.custom, dark = self.index % 2 == 1;
+    NSString *scenario = self.custom ? @"custom" : configured ? @"configured" : @"empty";
     NSDictionary *arguments = @{
         @"fixture": self.fixtures[scenario],
-        @"configured": @(configured), @"theme": dark ? @"dark" : @"light", @"capture": @(self.outputDirectory != nil),
+        @"configured": @(configured), @"custom": @(self.custom), @"theme": dark ? @"dark" : @"light", @"capture": @(self.outputDirectory != nil),
     };
     [view callAsyncJavaScript:self.assertions arguments:arguments inFrame:nil inContentWorld:WKContentWorld.pageWorld
         completionHandler:^(id value, NSError *error) {

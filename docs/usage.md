@@ -17,6 +17,22 @@ AVM 在 Apple 芯片的 Mac 上运行一台 macOS 子电脑。你可以在「网
 
 普通 UDP 与 TCP 一起分流，线路中任一跳所选的节点不支持 UDP 时丢弃。浏览器的 QUIC 可按握手域名分流，无法识别时丢弃。浏览器可以自行回退 TCP。代理故障时检查对应规则和节点，所选线路故障时不会改走直连。「恢复默认」会用可达节点重新分配，可从保存提示撤销。
 
+### 让 AI 帮您加目的地
+
+可以把下面这段话直接发给主电脑上的 AI，并换成自己的名称和匹配条件。
+
+> 请用主电脑上的 `avm network destination add` 添加名为「公司内网」的目的地。匹配 `corp.example.com` 及其子域、精确匹配 `git.example.org`，并匹配 IP 段 `10.20.0.0/16`。用 `avm network destination list --json` 核对后告诉我 ID，先留在目标库。
+
+也可以在主电脑的终端运行。
+
+```sh
+avm network destination add 公司内网 --suffix corp.example.com --domain git.example.org --cidr 10.20.0.0/16 --json
+avm network destination list --json
+avm network destination remove 公司内网 --json
+```
+
+每种匹配参数都可以重复。添加后重新打开「网络设置」，从目标库把标签拖进已有行来共用线路，或拖到行间再为它选线路。空线路会阻断该行匹配的流量。与已启用「本地网络」重叠的 IP 段应放在同一行。也可请 AI 用 `avm network route set <目的地ID> <节点>` 为目的地设置线路，设置前先通过 `avm network route list` 确认它是否已和其他目的地同行。删除可用名称或 ID，命令会提示被移除的线路配置。
+
 ## 共享和互相操作
 
 - 在「互联互通」勾选读写共享文件夹，默认桌面、文稿、下载。主目录里的文件夹优先挂在子电脑的同一相对位置，其他文件夹挂到 `/Users/Shared`。如果原位置有文件，AVM 会尝试使用 `/Users/Shared` 下的空位置。应用第一次访问可能需要允许访问网络宗卷。主目录、资源库、AVM 数据目录及包含这些目录的位置不可共享。

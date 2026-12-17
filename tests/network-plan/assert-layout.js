@@ -33,7 +33,30 @@ const shape = element => {
   };
 };
 let markers = null;
-if (configured) {
+if (custom) {
+  const id = 'custom-office', label = `.mod[data-id=${id}]`;
+  const waiting = select('#library ' + label);
+  check(visible(waiting) && waiting.textContent === '公司内网', '目标库缺少可见的自定义目的地');
+  check(!select('#canvas ' + label), '拖放前自定义目的地已在线路图上');
+  const drop = select('#canvas [data-rule=other]')?.previousElementSibling;
+  if (waiting && drop?.classList.contains('rowgap')) {
+    const color = getComputedStyle(waiting, '::before').backgroundColor;
+    const transfer = new DataTransfer();
+    waiting.dispatchEvent(new DragEvent('dragstart', {bubbles:true, dataTransfer:transfer}));
+    drop.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:transfer}));
+    for (let i = 0; i < 50 && !select('#canvas ' + label); i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const placed = select('#canvas ' + label), row = placed?.closest('.rule');
+    check(visible(placed) && placed.textContent === '公司内网' && row?.dataset.rule === id &&
+      row.nextElementSibling?.nextElementSibling?.dataset.rule === 'other', '拖放后自定义目的地未在「其他」之前单独成行');
+    check(!select('#library ' + label), '拖放后自定义目的地仍留在目标库');
+    check(placed && getComputedStyle(placed, '::before').backgroundColor === color, '拖放前后自定义目的地颜色不一致');
+    check(row?.textContent.includes('阻断'), '新放置的自定义目的地应等待配置线路');
+  } else {
+    check(false, '缺少自定义目的地的拖放起点或落点');
+  }
+} else if (configured) {
   const rows = all(document, '#canvas [data-rule].rule');
   check(rows.length > 0, '分流图没有渲染任何行');
   const rowModules = rows.map(row => all(row, '.mod'));

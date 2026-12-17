@@ -41,13 +41,13 @@ func TestLayoutRejectsBadGroups(t *testing.T) {
 }
 
 func TestGroupNameListsTheMembers(t *testing.T) {
-	if got := GroupName(Plan{}.GroupOf("claude")); got != "Claude、ChatGPT、Gemini、UDP" {
+	if got := (Plan{}).GroupName(Plan{}.GroupOf("claude")); got != "Claude、ChatGPT、Gemini、UDP" {
 		t.Fatalf("the default AI group is named %q", got)
 	}
-	if got := GroupName([]string{"cn", LAN}); got != "中国大陆、本地网络" {
+	if got := (Plan{}).GroupName([]string{"cn", LAN}); got != "中国大陆、本地网络" {
 		t.Fatalf("a two-destination group is named %q", got)
 	}
-	if got := GroupName([]string{"claude", Gemini, Grok}); got != "Claude、Gemini、Grok" {
+	if got := (Plan{}).GroupName([]string{"claude", Gemini, Grok}); got != "Claude、Gemini、Grok" {
 		t.Fatalf("a partial AI group is named %q", got)
 	}
 }

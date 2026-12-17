@@ -27,7 +27,8 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	maps.Copy(rules, p.Rules)
 	maps.Copy(rules, drafts)
 	// The AI route belongs to whichever group holds Claude.
-	aiLead := Plan{Rules: rules}.LeadOf("claude")
+	layout := Plan{Rules: rules, Destinations: p.Destinations}
+	aiLead := layout.LeadOf("claude")
 	if _, ai := rules[aiLead]; ai {
 		return false
 	}
@@ -74,7 +75,7 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	}
 	rules["other"] = Rule{Stages: [][]string{best(forOthers, nil)}}
 	for _, id := range []string{"cn", LAN} {
-		if _, saved := rules[id]; !saved && (Plan{Rules: rules}).LeadOf(id) == id {
+		if _, saved := rules[id]; !saved && layout.LeadOf(id) == id {
 			rules[id] = Rule{Stages: [][]string{{Direct}}}
 		}
 	}

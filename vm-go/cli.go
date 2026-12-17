@@ -43,6 +43,9 @@ const cliUsage = `命令按设置窗口的页面列出。
   avm network node show <节点>                  一个节点的完整配置（含密码）
   avm network node add <名字> <文件|->           从单个 sing-box 出站（outbound）JSON 手动添加节点
   avm network node remove <节点>
+  avm network destination list [--json]
+  avm network destination add <名称> [--suffix <域名>] [--domain <域名>] [--cidr <IP段>] [--json]
+  avm network destination remove <名称|ID> [--json]
   avm network route list                       列出规则、目的地和线路
   avm network route set <规则> <跳>...           每个参数是一跳；同一跳里用逗号分开的节点是几选一。
                                               多个参数是按顺序串联。直连写 direct。
@@ -140,6 +143,8 @@ func (c cli) network(args []string) error {
 			group = c.sub
 		case "route":
 			group = c.route
+		case "destination":
+			group = c.destination
 		}
 		if group != nil {
 			if err := c.load(); err != nil {
@@ -148,7 +153,7 @@ func (c cli) network(args []string) error {
 			return group(rest)
 		}
 	}
-	return errors.New("用法：avm network sub|node|route|proxy ...，运行 avm help 查看")
+	return errors.New("用法：avm network sub|node|route|destination|proxy ...，运行 avm help 查看")
 }
 
 func (c cli) link(args []string) error {
@@ -473,18 +478,26 @@ func (c cli) route(args []string) error {
 			if id == "claude" {
 				id = "ai"
 			}
-			list = append(list, map[string]any{"rule": id, "name": plan.GroupName(group.Modules), "destinations": group.Modules, "on": !rule.Disabled, "hops": hops})
+			list = append(list, map[string]any{"rule": id, "name": c.w.body.GroupName(group.Modules), "destinations": group.Modules, "on": !rule.Disabled, "hops": hops})
 		}
 		return c.json(list)
 	}
 	if len(args) == 2 && args[0] == "trace" {
 		return c.trace(args[1])
 	}
-	if len(args) < 2 || ruleNames[args[1]] == "" || (args[0] == "set" && len(args) < 3) || (args[0] != "set" && len(args) != 2) {
-		return errors.New("用法：avm network route list | set <ai|chatgpt|gemini|grok|cn|lan|google|youtube|apple|microsoft|github|telegram|x|netflix|udp|other> <跳>... | on|off|test <规则> | trace <网址>")
+	usage := errors.New("用法：avm network route list | set <目的地 ID> <跳>... | on|off|test <目的地 ID> | trace <网址>")
+	if len(args) < 2 || (args[0] == "set" && len(args) < 3) || (args[0] != "set" && len(args) != 2) {
+		return usage
 	}
-	// A destination is routed by its group's rule.
-	id := c.w.body.LeadOf(ruleNames[args[1]])
+	destination := ruleNames[args[1]]
+	if destination == "" && slices.ContainsFunc(c.w.body.Destinations, func(d plan.Destination) bool { return d.ID == args[1] }) {
+		destination = args[1]
+	}
+	if destination == "" {
+		return usage
+	}
+	// 同一行的目的地共用线路。
+	id := c.w.body.LeadOf(destination)
 	rule, saved := c.w.body.Rules[id]
 	// One still in the library has no route to switch or measure; set places it.
 	if args[0] != "set" {

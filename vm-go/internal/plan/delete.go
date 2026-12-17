@@ -44,7 +44,7 @@ func (p *Plan) Delete(gone func(Node) bool, drafts map[string]Rule) (removed int
 	if groups, err := shown.Layout(); err == nil {
 		for _, group := range groups {
 			if stages, touched := prune(group.Rule); touched && len(stages) == 0 && !group.Rule.Disabled {
-				blocked = append(blocked, GroupName(group.Modules))
+				blocked = append(blocked, shown.GroupName(group.Modules))
 			}
 		}
 	}

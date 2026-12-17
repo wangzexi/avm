@@ -51,8 +51,9 @@ type Rule struct {
 }
 
 type Plan struct {
-	Nodes []Node          `json:"nodes"`
-	Rules map[string]Rule `json:"rules"`
+	Nodes        []Node          `json:"nodes"`
+	Rules        map[string]Rule `json:"rules"`
+	Destinations []Destination   `json:"destinations,omitempty"`
 	// Subscriptions are the links to refresh from. They hold access tokens and
 	// stay in the private configuration file.
 	Subscriptions []string `json:"subscriptions,omitempty"`
@@ -68,6 +69,7 @@ type Preset struct {
 	Name   string   `json:"name"`
 	Suffix []string `json:"-"`
 	Exact  []string `json:"-"`
+	CIDR   []string `json:"-"`
 	// Samples are visited through the route to show whether it works. Each
 	// must be a destination the preset actually matches.
 	Samples []Sample `json:"samples,omitempty"`

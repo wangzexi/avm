@@ -29,10 +29,11 @@ func millis(seconds float64) int {
 }
 
 // samplesOf are the sites a group is measured with: those of all its destinations.
-func samplesOf(id string, rules map[string]plan.Rule) []plan.Sample {
+func samplesOf(id string, layout plan.Plan) []plan.Sample {
 	var samples []plan.Sample
-	for _, member := range (plan.Plan{Rules: rules}).GroupOf(id) {
-		for _, preset := range plan.Presets {
+	presets := layout.Presets()
+	for _, member := range layout.GroupOf(id) {
+		for _, preset := range presets {
 			if preset.ID == member {
 				samples = append(samples, preset.Samples...)
 			}
@@ -44,13 +45,14 @@ func samplesOf(id string, rules map[string]plan.Rule) []plan.Sample {
 // probeDraft measures a route that has not been applied: the gateway binary runs
 // it on the side, from the host, leaving the guest's network as it is.
 func (w *routingWindow) probeDraft(id string, rules map[string]plan.Rule) (reading, error) {
-	samples := samplesOf(id, rules)
-	if len(samples) == 0 || w.gateway == "" {
-		return reading{}, nil
-	}
 	w.mu.Lock()
 	layout := w.body
 	layout.Rules = rules
+	samples := samplesOf(id, layout)
+	if len(samples) == 0 || w.gateway == "" {
+		w.mu.Unlock()
+		return reading{}, nil
+	}
 	data, err := layout.Compile()
 	w.mu.Unlock()
 	if err != nil {
@@ -79,7 +81,7 @@ func (w *routingWindow) probeDraft(id string, rules map[string]plan.Rule) (readi
 func (w *routingWindow) probeApplied(id string) reading {
 	var result reading
 	w.mu.Lock()
-	samples := samplesOf(id, w.body.Rules)
+	samples := samplesOf(id, w.body)
 	w.mu.Unlock()
 	if len(samples) == 0 {
 		return result

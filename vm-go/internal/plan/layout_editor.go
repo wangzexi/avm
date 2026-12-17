@@ -1,6 +1,9 @@
 package plan
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 type LayoutRow struct {
 	Lead          string     `json:"lead"`
@@ -45,7 +48,7 @@ func (p Plan) EditorLayout() (EditorLayout, error) {
 			shown[id] = true
 		}
 	}
-	for _, preset := range Presets {
+	for _, preset := range p.Presets() {
 		if !shown[preset.ID] {
 			layout.Library = append(layout.Library, preset.ID)
 		}
@@ -68,7 +71,8 @@ func (p Plan) EditLayout(edit LayoutEdit) (map[string]Rule, string, error) {
 	leadIndex := func(id string) int {
 		return slices.IndexFunc(groups, func(g Group) bool { return g.Lead == id })
 	}
-	id, preset := edit.ID, presetIndex(edit.ID)
+	presets := p.Presets()
+	id, preset := edit.ID, presetIndex(presets, edit.ID)
 	if preset < 0 {
 		return nil, "", nil
 	}
@@ -122,9 +126,12 @@ func (p Plan) EditLayout(edit LayoutEdit) (map[string]Rule, string, error) {
 				message = "本地网络会和这一行走同一条线路。"
 			}
 		case "split":
+			if from < 0 && strings.HasPrefix(id, customPrefix) {
+				rule = Rule{}
+			}
 			groups = slices.Insert(groups, at, Group{Lead: id, Modules: []string{id}, Rule: rule, Saved: true})
 		case "shelve":
-			if !Presets[preset].Extra && !slices.Contains(off, id) {
+			if !presets[preset].Extra && !slices.Contains(off, id) {
 				off = append(off, id)
 			}
 		}

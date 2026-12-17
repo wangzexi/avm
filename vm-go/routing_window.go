@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -50,9 +51,10 @@ type routingWindow struct {
 	creation  creation
 	processes windowProcesses
 
-	mu   sync.Mutex
-	body plan.Plan
-	hash string
+	mu                  sync.Mutex
+	body                plan.Plan
+	hash                string
+	previewDestinations atomic.Pointer[[]plan.Destination]
 	// exits maps a node to the country it leaves from; pending are the nodes
 	// being looked at. detection lets one round run at a time.
 	exits   map[string]string
@@ -135,13 +137,15 @@ func (w *routingWindow) probe(input string) {
 	}
 	if request.ID != plan.LAN && result.Sites != nil {
 		w.mu.Lock()
-		rules := w.body.Rules
-		w.mu.Unlock()
+		layout := w.body
 		if request.Rules != nil {
-			rules = request.Rules
+			layout.Rules = request.Rules
 		}
+		lead := layout.LeadOf(plan.LAN)
+		direct := isDirect(layout.Rules[lead])
+		w.mu.Unlock()
 		// Local network sharing this row is measured with it, last among the sites.
-		if lead := (plan.Plan{Rules: rules}).LeadOf(plan.LAN); lead == request.ID && isDirect(rules[lead]) {
+		if lead == request.ID && direct {
 			result.Sites = append(result.Sites, routerDelay().MS)
 		}
 	}
@@ -201,6 +205,9 @@ func (w *routingWindow) editRules(input string) {
 	case request.Edit != nil:
 		// 拖拽只用页面带来的草稿，可在网关保存或订阅更新期间照常重画。
 		draft := plan.Plan{Rules: request.Rules}
+		if destinations := w.previewDestinations.Load(); destinations != nil {
+			draft.Destinations = *destinations
+		}
 		next, note, err := draft.EditLayout(*request.Edit)
 		payload := map[string]any{"action": actionLayout, "request": request.Request, "message": note}
 		if err == nil && next != nil {
@@ -467,7 +474,10 @@ func (w *routingWindow) publish(action int, message string) {
 		for _, n := range w.body.Nodes {
 			nodes = append(nodes, plan.Node{ID: n.ID, Name: n.Name, Kind: n.Kind, Missing: n.Missing, Source: n.Source})
 		}
-		payload["nodes"], payload["presets"] = nodes, plan.Presets
+		// 草稿预览独立于保存锁，使用与页面标签同一次发布的目的地。
+		destinations := w.body.Destinations
+		w.previewDestinations.Store(&destinations)
+		payload["nodes"], payload["presets"] = nodes, w.body.Presets()
 		if layout, err := w.body.EditorLayout(); err == nil {
 			payload["layout"] = layout
 		} else if message == "" {

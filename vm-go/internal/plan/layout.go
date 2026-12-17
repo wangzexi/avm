@@ -2,6 +2,7 @@ package plan
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -22,28 +23,36 @@ func (g Group) effectiveRule() Rule {
 	return g.Rule
 }
 
-func presetIndex(id string) int {
-	return slices.IndexFunc(Presets, func(p Preset) bool { return p.ID == id })
+func presetIndex(presets []Preset, id string) int {
+	return slices.IndexFunc(presets, func(p Preset) bool { return p.ID == id })
 }
 
 // Layout 按页面顺序返回各行，同行目的地共用首个目的地的规则。
 // 未显式放置的目的地随默认行或单独成行。扩展目的地和被移出的目的地留在目标库。
 // 「本地网络」始终在图上，「其他」始终单独放在末行。
 func (p Plan) Layout() ([]Group, error) {
+	presets := p.Presets()
 	placed := map[string]string{}
 	var leads []string
-	for id := range p.Rules {
-		if presetIndex(id) >= 0 {
+	for id, rule := range p.Rules {
+		for _, refs := range [][]string{{id}, rule.Members, rule.Off} {
+			for _, ref := range refs {
+				if strings.HasPrefix(ref, customPrefix) && presetIndex(presets, ref) < 0 {
+					return nil, fmt.Errorf("自定义目的地 %q 已不存在，请重新打开网络线路", ref)
+				}
+			}
+		}
+		if presetIndex(presets, id) >= 0 {
 			leads = append(leads, id)
 			placed[id] = id
 		}
 	}
-	slices.SortFunc(leads, func(a, b string) int { return presetIndex(a) - presetIndex(b) })
+	slices.SortFunc(leads, func(a, b string) int { return presetIndex(presets, a) - presetIndex(presets, b) })
 	members := map[string][]string{}
 	for _, lead := range leads {
 		for _, id := range p.Rules[lead].Members {
 			// 以后删掉的目的地（比如「其他 AI」）可能还留在旧布局里，直接忽略。
-			if presetIndex(id) < 0 {
+			if presetIndex(presets, id) < 0 {
 				continue
 			}
 			if placed[id] != "" {
@@ -53,7 +62,7 @@ func (p Plan) Layout() ([]Group, error) {
 			members[lead] = append(members[lead], id)
 		}
 	}
-	for _, preset := range Presets {
+	for _, preset := range presets {
 		if placed[preset.ID] != "" {
 			continue
 		}
@@ -83,7 +92,7 @@ func (p Plan) Layout() ([]Group, error) {
 		case g.Rule.Row > 0:
 			return g.Rule.Row
 		}
-		return 1000 + presetIndex(g.Lead)
+		return 1000 + presetIndex(presets, g.Lead)
 	}
 	slices.SortStableFunc(groups, func(a, b Group) int { return rank(a) - rank(b) })
 	return groups, nil
@@ -117,10 +126,13 @@ func (p Plan) GroupOf(lead string) []string {
 }
 
 // GroupName is how a group is called in messages: by its members.
-func GroupName(modules []string) string {
+func (p Plan) GroupName(modules []string) string {
+	presets := p.Presets()
 	var names []string
 	for _, id := range modules {
-		names = append(names, Presets[presetIndex(id)].Name)
+		if i := presetIndex(presets, id); i >= 0 {
+			names = append(names, presets[i].Name)
+		}
 	}
 	return strings.Join(names, "、")
 }

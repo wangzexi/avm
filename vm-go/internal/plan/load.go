@@ -27,6 +27,10 @@ func Load(path string) (Plan, error) {
 		return Plan{}, errors.New("无法读取当前线路配置")
 	}
 	if config.Layout != nil {
+		config.Layout.Destinations, err = normalizeDestinations(config.Layout.Destinations)
+		if err != nil {
+			return Plan{}, err
+		}
 		delete(config.Layout.Rules, "paseo")
 		return *config.Layout, nil
 	}
