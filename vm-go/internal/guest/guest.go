@@ -19,14 +19,17 @@ type Reply struct {
 	Output []byte
 }
 
-type capped struct{ bytes.Buffer }
+// 只通过 Write 接收数据，避免 io.Copy 绕过大小检查。
+type capped struct{ buffer bytes.Buffer }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if c.Len()+len(p) > maxOutput {
+	if len(p) > maxOutput-c.buffer.Len() {
 		return 0, errors.New("命令输出超过大小限制")
 	}
-	return c.Buffer.Write(p)
+	return c.buffer.Write(p)
 }
+
+func (c *capped) Bytes() []byte { return c.buffer.Bytes() }
 
 // Exec runs argv in the guest of the profile at root and returns its combined
 // output. A zero timeout waits for as long as the command takes.
@@ -64,6 +67,10 @@ func Pipe(root string, timeout time.Duration, stdin io.Reader, stdout io.Writer,
 	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err
 	}
+	return pipe(conn, stdin, stdout, argv...)
+}
+
+func pipe(conn io.ReadWriteCloser, stdin io.Reader, stdout io.Writer, argv ...string) error {
 	var stderr capped
 	status, err := Run(conn, Request{Argv: argv}, stdin, stdout, &stderr)
 	if err == nil && status != 0 {

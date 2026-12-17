@@ -17,7 +17,11 @@ type plistRunner func(name string, args ...string) ([]byte, error)
 type commandRunner func(name string, args ...string) error
 
 // Grow runs under the VM's guest lock, before any disk attachment by the VM.
-func Grow(image string, target int, plist plistRunner) (err error) {
+func Grow(image string, target int, plist plistRunner) error {
+	return grow(image, target, plist, runDiskCommand)
+}
+
+func grow(image string, target int, plist plistRunner, run commandRunner) (err error) {
 	original, err := os.Lstat(image)
 	if err != nil {
 		return err
@@ -63,7 +67,7 @@ func Grow(image string, target int, plist plistRunner) (err error) {
 	if err := prepare(staged, original.Size(), int64(target)*GiB); err != nil {
 		return err
 	}
-	if err := resizeContainer(staged, plist, runDiskCommand); err != nil {
+	if err := resizeContainer(staged, plist, run); err != nil {
 		return err
 	}
 	current, err := os.Lstat(image)

@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestNewer(t *testing.T) {
@@ -39,20 +41,21 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// release serves a signed release whose app holds one file saying "new".
 func release(t *testing.T, change func(files map[string][]byte)) (Source, string) {
-	return releaseNamed(t, "avm.app", change)
+	return releaseVersion(t, "1.2.0", change)
 }
 
-func releaseNamed(t *testing.T, name string, change func(files map[string][]byte)) (Source, string) {
+func releaseVersion(t *testing.T, version string, change func(files map[string][]byte)) (Source, string) {
 	t.Helper()
 	var archive bytes.Buffer
 	w := zip.NewWriter(&archive)
-	f, err := w.Create(name + "/Contents/version")
+	f, err := w.Create("avm.app/Contents/Resources/version")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Write([]byte("new"))
+	if _, err := f.Write([]byte(version)); err != nil {
+		t.Fatal(err)
+	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -61,11 +64,11 @@ func releaseNamed(t *testing.T, name string, change func(files map[string][]byte
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(archive.Bytes())
-	manifest, _ := json.Marshal(Manifest{Version: "1.2.0", SHA256: hex.EncodeToString(sum[:])})
+	manifest, _ := json.Marshal(Manifest{Version: version, SHA256: hex.EncodeToString(sum[:])})
 	files := map[string][]byte{
-		"/latest/download/update.json":     manifest,
-		"/latest/download/update.json.sig": []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(private, manifest))),
-		"/download/v1.2.0/avm.zip":         archive.Bytes(),
+		"/latest/download/update.json":       manifest,
+		"/latest/download/update.json.sig":   []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(private, manifest))),
+		"/download/v" + version + "/avm.zip": archive.Bytes(),
 	}
 	if change != nil {
 		change(files)
@@ -79,22 +82,13 @@ func releaseNamed(t *testing.T, name string, change func(files map[string][]byte
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(bytes.NewReader(data)), Header: make(http.Header)}, nil
 	})}
 	bundle := filepath.Join(t.TempDir(), "avm.app")
-	if err := os.MkdirAll(filepath.Join(bundle, "Contents"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(bundle, "Contents", "Resources"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bundle, "Contents", "version"), []byte("old"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(bundle, "Contents", "Resources", "version"), []byte("1.1.0"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return Source{Releases: "http://release.test", Key: public, Client: client, Verify: func(string) error { return nil }}, bundle
-}
-
-func installed(t *testing.T, bundle string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(bundle, "Contents", "version"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 func TestInstall(t *testing.T) {
@@ -103,10 +97,10 @@ func TestInstall(t *testing.T) {
 	if err != nil || m.Version != "1.2.0" {
 		t.Fatalf("Latest = %+v, %v", m, err)
 	}
-	if err := source.Install(context.Background(), m, bundle); err != nil {
-		t.Fatal(err)
+	if got, err := source.install(context.Background(), m, bundle); got != m.Version || err != nil {
+		t.Fatalf("install = %q, %v", got, err)
 	}
-	if got := installed(t, bundle); got != "new" {
+	if got := Installed(bundle); got != "1.2.0" {
 		t.Fatalf("installed %q", got)
 	}
 }
@@ -114,9 +108,6 @@ func TestInstall(t *testing.T) {
 func TestUpdateOnlyMovesForward(t *testing.T) {
 	source, bundle := release(t, nil)
 	resources := filepath.Join(bundle, "Contents", "Resources")
-	if err := os.MkdirAll(resources, 0700); err != nil {
-		t.Fatal(err)
-	}
 	for _, have := range []string{"1.2.0", "2.0.0"} {
 		if err := os.WriteFile(filepath.Join(resources, "version"), []byte(have+"\n"), 0600); err != nil {
 			t.Fatal(err)
@@ -125,9 +116,76 @@ func TestUpdateOnlyMovesForward(t *testing.T) {
 			t.Fatalf("with %s installed: Update = %q, %v", have, got, err)
 		}
 	}
-	os.WriteFile(filepath.Join(resources, "version"), []byte("1.1.0\n"), 0600)
+	if err := os.WriteFile(filepath.Join(resources, "version"), []byte("1.1.0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := source.Update(context.Background(), bundle); got != "1.2.0" || err != nil {
 		t.Fatalf("Update = %q, %v", got, err)
+	}
+}
+
+func TestConcurrentUpdatesOnlyMoveForward(t *testing.T) {
+	older, bundle := release(t, nil)
+	newer, _ := releaseVersion(t, "1.3.0", nil)
+	path := filepath.Join(bundle, "Contents", "Resources", "version")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	type result struct {
+		version string
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		version, err := older.Update(ctx, bundle)
+		done <- result{version, err}
+	}()
+
+	// 用管道固定旧更新读到的版本，让新更新能在它拿锁前完成。
+	var writer *os.File
+	for {
+		var err error
+		writer, err = os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.ENXIO) || ctx.Err() != nil {
+			t.Fatalf("waiting for the older update to read its version: %v", err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	defer writer.Close()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("1.1.0"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := newer.Update(ctx, bundle); got != "1.3.0" || err != nil {
+		t.Fatalf("newer Update = %q, %v", got, err)
+	}
+	if _, err := writer.WriteString("1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-done:
+		if got.version != "" || got.err != nil {
+			t.Errorf("older Update = %q, %v", got.version, got.err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if got := Installed(bundle); got != "1.3.0" {
+		t.Errorf("installed version = %q, want 1.3.0", got)
 	}
 }
 
@@ -155,10 +213,10 @@ func TestKeepsOldApplicationWhenReleaseIsBad(t *testing.T) {
 				t.Fatal(err)
 			}
 			damage(&source, served)
-			if err := source.Install(context.Background(), m, bundle); err == nil {
+			if _, err := source.install(context.Background(), m, bundle); err == nil {
 				t.Fatal("installed it")
 			}
-			if got := installed(t, bundle); got != "old" {
+			if got := Installed(bundle); got != "1.1.0" {
 				t.Fatalf("application now holds %q", got)
 			}
 		})

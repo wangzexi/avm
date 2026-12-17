@@ -4,13 +4,15 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
-	"time"
+
+	"github.com/willscott/go-nfs-client/nfs"
+	"github.com/willscott/go-nfs-client/nfs/rpc"
 )
 
 func write(t *testing.T, path, text string) {
@@ -145,11 +147,10 @@ func TestOnlyTickedFoldersAreReachable(t *testing.T) {
 	}
 }
 
-// Mounts the server with the system's NFS client, which needs no root.
 func TestMountedShare(t *testing.T) {
 	base := t.TempDir()
 	write(t, base+"/shared/a.txt", "first")
-	write(t, base+"/extra/b.txt", "extra")
+	write(t, base+"/private/b.txt", "private")
 	var f FS
 	if err := f.Set([]Folder{{base + "/shared", true}}); err != nil {
 		t.Fatal(err)
@@ -159,69 +160,97 @@ func TestMountedShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer server.Close()
-	port := strconv.Itoa(server.Port)
-	options := "vers=3,tcp,port=" + port + ",mountport=" + port + ",locallocks,soft,timeo=30,retrans=2,actimeo=1"
-	mnt := t.TempDir()
-	if out, err := exec.Command("/sbin/mount_nfs", "-o", options, "127.0.0.1:/wrong", mnt).CombinedOutput(); err == nil {
-		exec.Command("/sbin/umount", "-f", mnt).Run()
-		t.Fatalf("mounted without the secret path: %s", out)
+	client, err := rpc.DialTCP("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(server.Port)), false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if out, err := exec.Command("/sbin/mount_nfs", "-o", options, "127.0.0.1:"+server.Export, mnt).CombinedOutput(); err != nil {
-		t.Skipf("cannot mount here: %v %s", err, out)
-	}
-	defer exec.Command("/sbin/umount", "-f", mnt).Run()
-	read := func(path string) string {
-		opened, err := os.Open(path)
-		if err != nil {
-			return err.Error()
+	defer client.Close()
+	mount := nfs.Mount{Client: client}
+	for _, path := range []string{server.Export, "/wrong/shared", server.Export + "/private"} {
+		if _, err := mount.Mount(path, rpc.AuthNull); err == nil || err.Error() != "MNT3ERR_ACCES" {
+			t.Fatalf("mount %q: got %v, want MNT3ERR_ACCES", path, err)
 		}
-		defer opened.Close()
-		data, _ := io.ReadAll(opened)
-		return string(data)
 	}
-	eventually := func(path, want string) {
+	folder, err := mount.Mount(server.Export+"/shared", rpc.AuthNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(path, want string) *nfs.File {
 		t.Helper()
-		for start := time.Now(); read(path) != want; time.Sleep(100 * time.Millisecond) {
-			if time.Since(start) > 5*time.Second {
-				t.Fatalf("%s: got %q, want %q", path, read(path), want)
-			}
+		opened, err := folder.Open(path)
+		if err != nil {
+			t.Fatal(err)
 		}
+		data, err := io.ReadAll(opened)
+		if err != nil || string(data) != want {
+			t.Fatalf("%s: got %q, %v, want %q", path, data, err, want)
+		}
+		return opened
 	}
-	eventually(mnt+"/shared/a.txt", "first")
+	read("a.txt", "first")
 
-	// The case virtio-fs got wrong: the host replaces a file by renaming.
+	// 编辑器可能通过重命名来替换文件。
 	write(t, base+"/shared/a.tmp", "second")
 	if err := os.Rename(base+"/shared/a.tmp", base+"/shared/a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(mnt+"/shared/a.txt", "second")
+	oldHandle := read("a.txt", "second")
 
-	write(t, mnt+"/shared/sub/from-guest.txt", "written")
-	if err := os.Chmod(mnt+"/shared/sub/from-guest.txt", 0755); err != nil {
+	if _, err := folder.Mkdir("sub", 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(mnt+"/shared/sub/from-guest.txt", mnt+"/shared/sub/moved.sh"); err != nil {
+	file, err := folder.OpenFile("sub/from-guest.txt", 0644)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(base + "/shared/sub/moved.sh"); err != nil || info.Mode().Perm() != 0755 {
-		t.Fatalf("host view: %v %v", info, err)
-	}
-	if err := os.Symlink("moved.sh", mnt+"/shared/sub/link"); err != nil {
+	if _, err := io.WriteString(file, "written"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(mnt+"/shared/sub/link", "written")
-	if err := os.RemoveAll(mnt + "/shared/sub"); err != nil {
+	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(base + "/shared/sub"); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("not removed on the host: %v", err)
+	_, handle, err := folder.Lookup("sub/from-guest.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := folder.SetAttr(handle, nfs.Sattr3{Mode: nfs.SetMode{SetIt: true, Mode: 0755}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.Rename("sub/from-guest.txt", "sub/moved.txt"); err != nil {
+		t.Fatal(err)
+	}
+	moved := base + "/shared/sub/moved.txt"
+	if info, err := os.Stat(moved); err != nil || info.Mode().Perm() != 0755 {
+		t.Fatalf("host file mode: %v, %v", info, err)
+	}
+	if data, err := os.ReadFile(moved); err != nil || string(data) != "written" {
+		t.Fatalf("host view: got %q, %v", data, err)
+	}
+	if err := folder.Symlink("moved.txt", "sub/link"); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(base + "/shared/sub/link"); err != nil || target != "moved.txt" {
+		t.Fatalf("host link: %q, %v", target, err)
+	}
+	if err := folder.Remove("sub/link"); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.Remove("sub/moved.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.RmDir("sub"); err != nil {
+		t.Fatal(err)
 	}
 
-	// Ticking another folder shows up without remounting.
-	if err := f.Set([]Folder{{base + "/shared", true}, {base + "/extra", true}}); err != nil {
+	if err := f.Set(nil); err != nil {
 		t.Fatal(err)
 	}
-	eventually(mnt+"/extra/b.txt", "extra")
+	if _, err := folder.Open("a.txt"); !nfs.IsNotDirError(err) {
+		t.Errorf("lookup through revoked mount: got %v, want NFS3ERR_NOTDIR", err)
+	}
+	if n, err := oldHandle.ReadAt(make([]byte, 16), 0); n != 0 || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("read through revoked handle: got %d bytes, %v, want not found", n, err)
+	}
 }
 
 func TestGuestMountsHomeFoldersAtTheSamePlace(t *testing.T) {

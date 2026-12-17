@@ -73,10 +73,7 @@ func (s Source) Update(ctx context.Context, bundle string) (string, error) {
 	if err != nil || !Newer(m.Version, Installed(bundle)) {
 		return "", err
 	}
-	if err := s.Install(ctx, m, bundle); err != nil {
-		return "", err
-	}
-	return m.Version, nil
+	return s.install(ctx, m, bundle)
 }
 
 // Release returns the source built into this application, if there is one.
@@ -181,50 +178,52 @@ func (s Source) Latest(ctx context.Context) (Manifest, error) {
 	return m, nil
 }
 
-// Install puts release m where the application bundle is. Processes already
-// running keep their own copy of the old code, so a running guest carries on.
-func (s Source) Install(ctx context.Context, m Manifest, bundle string) error {
+func (s Source) install(ctx context.Context, m Manifest, bundle string) (string, error) {
 	parent := filepath.Dir(bundle)
 	lock, err := os.OpenFile(filepath.Join(parent, ".avm-update.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.New("an update is already being installed")
+		return "", errors.New("an update is already being installed")
+	}
+	// 锁外读到的版本可能已被另一个进程替换。
+	if !Newer(m.Version, Installed(bundle)) {
+		return "", nil
 	}
 	// The same volume as the application, so that it can be renamed into place.
 	staging, err := os.MkdirTemp(parent, ".avm-update-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(staging)
 	archive := filepath.Join(staging, Archive)
 	if err := s.download(ctx, s.Releases+"/download/v"+m.Version+"/"+Archive, archive, m.SHA256); err != nil {
-		return err
+		return "", err
 	}
 	unpacked := filepath.Join(staging, "unpacked")
 	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", "-k", archive, unpacked).CombinedOutput(); err != nil {
-		return fmt.Errorf("unpacking: %w: %s", err, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("unpacking: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	app := filepath.Join(unpacked, "avm.app")
 	if info, err := os.Lstat(app); err != nil || !info.IsDir() {
-		return errors.New("the release does not contain avm.app")
+		return "", errors.New("the release does not contain avm.app")
 	}
 	if err := s.Verify(app); err != nil {
-		return err
+		return "", err
 	}
 	previous := filepath.Join(parent, ".avm-previous.app")
 	if err := os.RemoveAll(previous); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Rename(bundle, previous); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Rename(app, bundle); err != nil {
-		return errors.Join(err, os.Rename(previous, bundle))
+		return "", errors.Join(err, os.Rename(previous, bundle))
 	}
-	return nil
+	return m.Version, nil
 }
 
 func (s Source) download(ctx context.Context, url, path, want string) error {
