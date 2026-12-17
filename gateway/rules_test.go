@@ -1,11 +1,12 @@
 package main
 
 import (
-	"net/netip"
-	"testing"
-
 	"bytes"
 	"context"
+	"net/netip"
+	"strings"
+	"testing"
+
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/srs"
 	"github.com/sagernet/sing-box/route/rule"
@@ -73,5 +74,84 @@ func TestBundledRuleSetsCoverDomesticTraffic(t *testing.T) {
 		if got := match("geoip-cn.srs", metadata); got != want {
 			t.Errorf("%s: domestic=%v, want %v", address, got, want)
 		}
+	}
+}
+
+func TestStartExitLoadsNestedBundledRuleSets(t *testing.T) {
+	config, err := ParseConfig([]byte(`{
+		"route":{"rules":[{"type":"logical","mode":"or","rules":[
+			{"rule_set":"avm-geosite-gemini"},{"rule_set":["avm-geoip-cn"]}
+		],"outbound":"avm-block"}]},
+		"dns":{"rules":[{"type":"logical","mode":"or","rules":[
+			{"rule_set":["avm-geosite-openai","avm-geosite-anthropic"]}
+		],"action":"reject"}]}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exit, err := StartExit(context.Background(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(exit.Close)
+	router := exit.instance.Router()
+	for tag, domain := range map[string]string{
+		"avm-geosite-gemini":    "gemini.google.com",
+		"avm-geosite-openai":    "chatgpt.com",
+		"avm-geosite-anthropic": "claude.ai",
+	} {
+		set, found := router.RuleSet(tag)
+		if !found || !set.Match(&adapter.InboundContext{Domain: domain}) ||
+			set.Match(&adapter.InboundContext{Domain: "unrelated.example"}) {
+			t.Errorf("%s did not load the expected list for %s", tag, domain)
+		}
+	}
+	geoIP, found := router.RuleSet("avm-geoip-cn")
+	if !found {
+		t.Fatal("missing domestic GeoIP rule set")
+	}
+	for address, want := range map[string]bool{"223.5.5.5": true, "192.0.2.7": false} {
+		metadata := adapter.InboundContext{}
+		metadata.Destination.Addr = netip.MustParseAddr(address)
+		if got := geoIP.Match(&metadata); got != want {
+			t.Errorf("GeoIP match for %s = %v, want %v", address, got, want)
+		}
+	}
+}
+
+func TestBundledRuleSetLoadingRejectsUnknownAndExternalSets(t *testing.T) {
+	const unknown = "avm-geosite-unknown"
+	for _, tc := range []struct {
+		name, document, want string
+		duringStart          bool
+	}{
+		{"unknown route set", `{"route":{"rules":[{"type":"logical","mode":"or","rules":[
+			{"rule_set":"avm-geosite-unknown"}
+		],"outbound":"avm-block"}]}}`, unknown, true},
+		{"unknown DNS set", `{"dns":{"rules":[{"type":"logical","mode":"or","rules":[
+			{"rule_set":["avm-geosite-unknown"]}
+		],"action":"reject"}]}}`, unknown, true},
+		{"external set", `{"route":{"rule_set":[{"type":"remote","tag":"external","format":"binary",
+			"url":"http://127.0.0.1:1/external.srs"}]}}`, "rule_set", false},
+		{"nested DNS GeoIP", `{"dns":{"rules":[{"type":"logical","mode":"or","rules":[
+			{"rule_set":["avm-geosite-openai","avm-geoip-cn"]}
+		],"action":"reject"}]}}`, "avm-geoip-cn", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := ParseConfig([]byte(tc.document))
+			if tc.duringStart {
+				if err != nil {
+					t.Fatalf("ParseConfig: %v", err)
+				}
+				var exit *SingExit
+				exit, err = StartExit(context.Background(), cfg)
+				if err == nil {
+					exit.Close()
+				}
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("loading error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

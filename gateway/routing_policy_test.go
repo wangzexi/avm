@@ -10,6 +10,8 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +29,11 @@ type policyClient func(t *testing.T, network string, port uint16) (net.Conn, err
 
 func policyClients(t *testing.T, exit Exit) (*Gateway, map[string]policyClient) {
 	t.Helper()
+	return policyClientsFor(t, exit, policyTarget)
+}
+
+func policyClientsFor(t *testing.T, exit Exit, target netip.Addr) (*Gateway, map[string]policyClient) {
+	t.Helper()
 	g, guest := newRig(t, exit)
 	peer, stack := newTailnetTestPeer(t, g)
 	stack.updateIdentity(&tailnetIdentity{addresses: []netip.Addr{testNode4, testNode6}, approved: true})
@@ -34,13 +41,13 @@ func policyClients(t *testing.T, exit Exit) (*Gateway, map[string]policyClient) 
 	return g, map[string]policyClient{
 		"guest": func(t *testing.T, network string, port uint16) (net.Conn, error) {
 			if network == "udp" {
-				dst := &tcpip.FullAddress{NIC: nicID, Addr: tcpip.AddrFrom4(policyTarget.As4()), Port: port}
+				dst := &tcpip.FullAddress{NIC: nicID, Addr: tcpip.AddrFrom4(target.As4()), Port: port}
 				return gonet.DialUDP(guest.stack, nil, dst, ipv4.ProtocolNumber)
 			}
-			return guest.dialTCP(within(t, patience), netip.AddrPortFrom(policyTarget, port).String())
+			return guest.dialTCP(within(t, patience), netip.AddrPortFrom(target, port).String())
 		},
 		"tailnet": func(t *testing.T, network string, port uint16) (net.Conn, error) {
-			return peer.dial(t, network, policyTarget, port, patience)
+			return peer.dial(t, network, target, port, patience)
 		},
 	}
 }
@@ -406,5 +413,89 @@ func TestSwitchCancelsPendingWebPrefacesOnBothIngresses(t *testing.T) {
 		if err := tcpExchange(t, dial, 443, [][]byte{hello}, 0); err != nil {
 			t.Fatalf("%s could not reconnect through the new exit: %v", name, err)
 		}
+	}
+}
+
+func TestBothIngressesKeepStandardChainOnItsHopsAfterFailure(t *testing.T) {
+	_ = listenTestLoopback(t, "tcp4", "127.0.0.1:0")
+	const dnsTarget = "127.0.0.1:53"
+	const matchedPort = 12345
+	payload := [][]byte{[]byte("chain payload")}
+	serveTarget := func(target string, conn net.Conn) {
+		if target == dnsTarget {
+			servePolicyDNS(conn)
+		} else {
+			echo(conn)
+		}
+	}
+	for _, failed := range []string{"first", "last"} {
+		t.Run(failed, func(t *testing.T) {
+			first, last, fallback := startSocks(t), startSocksWithTarget(t, serveTarget), startSocksWithTarget(t, serveTarget)
+			first.remap = last.addr
+			lastNode := strings.TrimSuffix(planTestSOCKS(t, last.addr, "last"), "}") + `,"detour":"first"}`
+			exit := startPolicy(t, fmt.Sprintf(`{
+				"outbounds":[%s,%s,%s],
+				"route":{"rules":[{"port":%d,"outbound":"last"}],"final":"ordinary"},
+				"dns":{"servers":[
+					{"type":"tcp","tag":"chain-dns","server":"127.0.0.1","detour":"last"},
+					{"type":"tcp","tag":"default-dns","server":"127.0.0.1","detour":"ordinary"}],
+					"rules":[{"domain_suffix":"chain.example","server":"chain-dns"}],"final":"default-dns"}
+			}`, planTestSOCKS(t, first.addr, "first"), lastNode, planTestSOCKS(t, fallback.addr, "ordinary"), matchedPort))
+			_, clients := policyClients(t, exit)
+			for _, name := range []string{"guest", "tailnet"} {
+				dial := clients[name]
+				if err := tcpExchange(t, dial, matchedPort, payload, 0); err != nil {
+					t.Fatalf("%s TCP through both hops: %v", name, err)
+				}
+				reply, err := dnsExchange(t, dial, "tcp", name+".live.chain.example.", dns.TypeA, patience)
+				if err != nil || len(reply.Answer) != 1 {
+					t.Fatalf("%s DNS through both hops: %v, %v", name, reply, err)
+				}
+			}
+			finalTarget := netip.AddrPortFrom(policyTarget, matchedPort).String()
+			if got := first.seen(); !slices.Equal(got, []string{last.addr, last.addr, last.addr, last.addr}) {
+				t.Fatalf("first hop targets = %v, want only %s", got, last.addr)
+			}
+			if got := last.seen(); !slices.Equal(got, []string{finalTarget, dnsTarget, finalTarget, dnsTarget}) {
+				t.Fatalf("last hop targets = %v", got)
+			}
+			hop := first
+			wantFirst := 4
+			if failed == "last" {
+				hop = last
+				wantFirst += 2 * len(clients)
+			}
+			if err := hop.listener.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for name, dial := range clients {
+				if err := tcpExchange(t, dial, matchedPort, payload, 0); err == nil {
+					t.Errorf("%s TCP escaped with the %s hop down", name, failed)
+				}
+				if reply, err := dnsExchange(t, dial, "tcp", name+".failed.chain.example.", dns.TypeA, patience); err == nil {
+					t.Errorf("%s DNS escaped with the %s hop down: %v", name, failed, reply)
+				}
+			}
+			if got := first.seen(); !slices.Equal(got, slices.Repeat([]string{last.addr}, wantFirst)) {
+				t.Errorf("first hop targets after failure = %v, want %d requests for %s", got, wantFirst, last.addr)
+			}
+			if got := last.seen(); len(got) != 4 {
+				t.Errorf("last hop targets after failure = %v, want only the four controls", got)
+			}
+			if got := fallback.seen(); len(got) != 0 {
+				t.Errorf("default route received %v", got)
+			}
+			for name, dial := range clients {
+				if err := tcpExchange(t, dial, matchedPort+1, payload, 0); err != nil {
+					t.Fatalf("%s default route control: %v", name, err)
+				}
+				if reply, err := dnsExchange(t, dial, "tcp", name+".ordinary.example.", dns.TypeA, patience); err != nil || len(reply.Answer) != 1 {
+					t.Fatalf("%s default DNS control: %v, %v", name, reply, err)
+				}
+			}
+			if got := fallback.seen(); len(got) != 2*len(clients) {
+				t.Errorf("default route control requests = %v", got)
+			}
+		})
 	}
 }
