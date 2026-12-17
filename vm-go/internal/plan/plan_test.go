@@ -39,10 +39,10 @@ func TestPlanRoutesUnmatchedAndEmptyAreBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The sniff rule, then two routes for Claude (domains and its list), one each
-	// for ChatGPT, Gemini and Grok, and two for China (sites and
-	// addresses). Each destination has its own route now, all of them blocked.
+	// for ChatGPT and Gemini, and two for China (sites and
+	// addresses), and the UDP one. Each destination has its own route now, all of them blocked.
 	if doc.Allow || doc.Route.Final != Block || len(doc.Route.Rules) != 8 ||
-		doc.DNS.Final != "plan-dns-block" || len(doc.DNS.Rules) != 6 {
+		doc.DNS.Final != "plan-dns-block" || len(doc.DNS.Rules) != 5 {
 		t.Fatalf("an empty plan has an unblocked path: %s", b)
 	}
 	for _, rule := range doc.Route.Rules[1:] {
@@ -314,7 +314,7 @@ func (c compiledRoutes) position(set string) int {
 func TestPlanGroupedAIDestinationsShareTheClaudeRoute(t *testing.T) {
 	nodes := []Node{{ID: "a", Dial: map[string]any{"type": "socks", "server": "192.0.2.1"}}}
 	merged := compileRoutes(t, Plan{Nodes: nodes, Rules: map[string]Rule{"claude": {Stages: [][]string{{"a"}}}}})
-	for _, set := range []string{"avm-geosite-anthropic", "avm-geosite-openai", "avm-geosite-gemini", "avm-geosite-xai"} {
+	for _, set := range []string{"avm-geosite-anthropic", "avm-geosite-openai", "avm-geosite-gemini"} {
 		if got, found := merged.setOutbound(set); !found || got != "plan-claude-1-1" {
 			t.Fatalf("%s goes to %q (found %v), want the claude route", set, got, found)
 		}
@@ -327,7 +327,7 @@ func TestPlanSplitGroupsGetTheirOwnRoute(t *testing.T) {
 	// but no route, so it blocks rather than falling back to Claude's route.
 	split := compileRoutes(t, Plan{Nodes: nodes, Rules: map[string]Rule{
 		"claude": {Stages: [][]string{{"a"}}}, ChatGPT: {}, Gemini: {Stages: [][]string{{Direct}}},
-		Grok: {Stages: [][]string{{Direct}}},
+		Grok: {Row: 1, Stages: [][]string{{Direct}}},
 	}})
 	want := map[string]string{
 		"avm-geosite-anthropic": "plan-claude-1-1",
@@ -429,5 +429,40 @@ func TestDeleteAndUnsubscribeNameTheGroupsTheyBlock(t *testing.T) {
 	removed, blocked = sub.Unsubscribe(sub.Listed()[0].ID, nil)
 	if removed != 1 || !slices.Equal(blocked, []string{"ChatGPT"}) {
 		t.Fatalf("unsubscribe: %d %v", removed, blocked)
+	}
+}
+
+func TestPlanUDPRowBlocksAndComesAfterTheSiteRules(t *testing.T) {
+	// Placed in the first row, so a row-order bug would put it ahead of the sites.
+	p := Plan{Rules: map[string]Rule{"udp": {Row: 1}, "other": {Stages: [][]string{{Direct}}}}}
+	b, err := p.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Route struct {
+			Final string
+			Rules []map[string]any
+		}
+		DNS struct {
+			Rules []map[string]any
+		}
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	last := doc.Route.Rules[len(doc.Route.Rules)-1]
+	if last["network"] != "udp" || last["outbound"] != Block || doc.Route.Final != Direct {
+		t.Fatalf("an empty UDP row must block, after the site rules, not fall to 其他: %s", b)
+	}
+	for _, rule := range doc.Route.Rules[:len(doc.Route.Rules)-1] {
+		if rule["network"] != nil {
+			t.Fatalf("the UDP rule is ahead of a site rule: %s", b)
+		}
+	}
+	for _, rule := range doc.DNS.Rules {
+		if rule["network"] != nil {
+			t.Fatalf("UDP must not write a DNS rule: %s", b)
+		}
 	}
 }

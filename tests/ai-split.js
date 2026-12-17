@@ -13,10 +13,11 @@ const presets = [
   {id: 'claude', name: 'Claude', samples: [{name: 'Claude'}]},
   {id: 'chatgpt', name: 'ChatGPT', follows: 'claude', samples: [{name: 'ChatGPT'}]},
   {id: 'gemini', name: 'Gemini', follows: 'claude', samples: [{name: 'Gemini'}]},
-  {id: 'grok', name: 'Grok', follows: 'claude', samples: [{name: 'Grok'}]},
+  {id: 'grok', name: 'Grok', extra: true, samples: [{name: 'Grok'}]},
   {id: 'cn', name: '中国大陆'},
   {id: 'lan', name: '本地网络', follows: 'cn'},
   {id: 'google', name: 'Google', extra: true},
+  {id: 'udp', name: 'UDP', follows: 'claude'},
   {id: 'other', name: '其他'},
 ];
 let rules = {}, sites = {}, tested = {}, notes = [], changes = 0;
@@ -33,32 +34,32 @@ const shape = () => api.groupsNow().map(g => g.modules.join('+'));
 const cases = {
   '旧布局里 AI 四个目的地同一行': () => {
     set({claude: {stages: [['a']]}, other: {stages: [['b']]}});
-    assert.deepEqual(shape(), ['claude+chatgpt+gemini+grok', 'cn+lan', 'other']);
+    assert.deepEqual(shape(), ['claude+chatgpt+gemini+udp', 'cn+lan', 'other']);
   },
   '把 Gemini 拖到行间单独成行，继承原线路': () => {
     set({claude: {stages: [['a']]}, other: {stages: [['b']]}});
     api.moveModule('gemini', {at: 2});
-    assert.deepEqual(shape(), ['claude+chatgpt+grok', 'cn+lan', 'gemini', 'other']);
+    assert.deepEqual(shape(), ['claude+chatgpt+udp', 'cn+lan', 'gemini', 'other']);
     assert.deepEqual(api.rules.gemini.stages, [['a']]);
-    assert.deepEqual(api.rules.claude.members, ['chatgpt', 'grok']);
+    assert.deepEqual(api.rules.claude.members, ['chatgpt', 'udp']);
   },
   '拖进另一行就合并': () => {
     set({claude: {stages: [['a']]}, cn: {stages: [[direct]]}, lan: {stages: [[direct]]}, other: {stages: []}});
     assert.deepEqual(shape().slice(1), ['cn', 'lan', 'other']);
     api.moveModule('lan', {merge: 'cn'});
-    assert.deepEqual(shape(), ['claude+chatgpt+gemini+grok', 'cn+lan', 'other']);
+    assert.deepEqual(shape(), ['claude+chatgpt+gemini+udp', 'cn+lan', 'other']);
   },
   '组长被拖走后剩下的接着当组长': () => {
     set({claude: {stages: [['a']]}, other: {stages: []}});
     api.moveModule('claude', {merge: 'cn'});
-    assert.deepEqual(shape(), ['chatgpt+gemini+grok', 'cn+lan+claude', 'other']);
+    assert.deepEqual(shape(), ['chatgpt+gemini+udp', 'cn+lan+claude', 'other']);
     assert.deepEqual(api.rules.chatgpt.stages, [['a']]);
   },
   '「其他」不能被拖动，也不能收别的目的地': () => {
     set({claude: {stages: [['a']]}, other: {stages: []}});
     api.moveModule('other', {at: 0});
     api.moveModule('cn', {merge: 'other'});
-    assert.deepEqual(shape(), ['claude+chatgpt+gemini+grok', 'cn+lan', 'other']);
+    assert.deepEqual(shape(), ['claude+chatgpt+gemini+udp', 'cn+lan', 'other']);
   },
   '新建的行排在「其他」前面': () => {
     set({claude: {stages: [['a']]}, other: {stages: []}});
@@ -68,7 +69,7 @@ const cases = {
   '整行换位置': () => {
     set({claude: {stages: [['a']]}, other: {stages: []}});
     api.moveRow('cn', 0);
-    assert.deepEqual(shape(), ['cn+lan', 'claude+chatgpt+gemini+grok', 'other']);
+    assert.deepEqual(shape(), ['cn+lan', 'claude+chatgpt+gemini+udp', 'other']);
   },
   '本地网络并进走代理的行会提醒': () => {
     set({claude: {stages: [['a']]}, other: {stages: []}});
@@ -80,7 +81,7 @@ const cases = {
     set({claude: {stages: [['a']]}, other: {stages: [['b']]}});
     assert.ok(!shape().join().includes('google'));
     api.moveModule('google', {at: 1});
-    assert.deepEqual(shape(), ['claude+chatgpt+gemini+grok', 'google', 'cn+lan', 'other']);
+    assert.deepEqual(shape(), ['claude+chatgpt+gemini+udp', 'google', 'cn+lan', 'other']);
     assert.deepEqual(api.rules.google.stages, [['b']]);
   },
   '拖回目标库就从图上拿掉，内置的记在「其他」上，拖回来就清掉': () => {
@@ -88,11 +89,11 @@ const cases = {
     api.moveModule('google', {merge: 'cn'});
     api.shelveModule('google');
     api.shelveModule('claude');
-    assert.deepEqual(shape(), ['chatgpt+gemini+grok', 'cn+lan', 'other']);
+    assert.deepEqual(shape(), ['chatgpt+gemini+udp', 'cn+lan', 'other']);
     assert.deepEqual(api.rules.other.off, ['claude']);
     api.moveModule('claude', {merge: 'chatgpt'});
     assert.deepEqual(api.rules.other.off, []);
-    assert.deepEqual(shape()[0], 'chatgpt+gemini+grok+claude');
+    assert.deepEqual(shape()[0], 'chatgpt+gemini+udp+claude');
   },
   '本地网络和「其他」拿不下去': () => {
     set({other: {stages: []}});

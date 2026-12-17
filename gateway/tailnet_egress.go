@@ -67,7 +67,7 @@ func (d *guardedDirect) needsGuard(ctx context.Context) bool {
 		return true
 	}
 	metadata := adapter.ContextFrom(ctx)
-	return d.Tag() == hostDirect && metadata != nil && metadata.Inbound == guestInbound && metadata.Network == "tcp"
+	return d.Tag() == hostDirect && metadata != nil && metadata.Inbound == guestInbound
 }
 
 func (d *guardedDirect) addresses(ctx context.Context, dst M.Socksaddr, ips []netip.Addr, host tailnetEgress) ([]netip.Addr, error) {
@@ -131,7 +131,7 @@ func (d *guardedDirect) DialParallelNetwork(ctx context.Context, network string,
 }
 
 func (d *guardedDirect) ListenPacket(ctx context.Context, dst M.Socksaddr) (net.PacketConn, error) {
-	if tailnetHost(ctx) == nil {
+	if !d.needsGuard(ctx) {
 		return d.Outbound.ListenPacket(ctx, dst)
 	}
 	conn, _, err := d.ListenSerialNetworkPacket(ctx, dst, nil, nil, nil, nil, 0)
@@ -140,7 +140,7 @@ func (d *guardedDirect) ListenPacket(ctx context.Context, dst M.Socksaddr) (net.
 
 func (d *guardedDirect) ListenSerialNetworkPacket(ctx context.Context, dst M.Socksaddr, ips []netip.Addr, strategy *C.NetworkStrategy, types, fallback []C.InterfaceType, delay time.Duration) (net.PacketConn, netip.Addr, error) {
 	host := tailnetHost(ctx)
-	if host == nil {
+	if !d.needsGuard(ctx) {
 		return d.Outbound.ListenSerialNetworkPacket(ctx, dst, ips, strategy, types, fallback, delay)
 	}
 	ips, err := d.addresses(ctx, dst, ips, host)
@@ -149,7 +149,16 @@ func (d *guardedDirect) ListenSerialNetworkPacket(ctx context.Context, dst M.Soc
 	}
 	conn, address, err := d.Outbound.ListenSerialNetworkPacket(ctx, dst, ips, strategy, types, fallback, delay)
 	if err == nil {
-		conn = &guardedPacketConn{PacketConn: conn, host: host}
+		check := func(to netip.Addr) error {
+			if d.Tag() == hostDirect && !allowedDestination(to.Unmap()) {
+				return errors.New("host direct requires a public IPv4 destination")
+			}
+			if host != nil {
+				return host.check(to)
+			}
+			return nil
+		}
+		conn = &guardedPacketConn{PacketConn: conn, check: check}
 	}
 	return conn, address, err
 }
@@ -167,13 +176,14 @@ func (c *guardedUDPConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
+// An unconnected socket can send anywhere, so every datagram is checked.
 type guardedPacketConn struct {
 	net.PacketConn
-	host tailnetEgress
+	check func(netip.Addr) error
 }
 
 func (c *guardedPacketConn) WriteTo(p []byte, to net.Addr) (int, error) {
-	if err := c.host.check(M.AddrFromNet(to)); err != nil {
+	if err := c.check(M.AddrFromNet(to)); err != nil {
 		return 0, err
 	}
 	return c.PacketConn.WriteTo(p, to)

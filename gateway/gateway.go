@@ -47,7 +47,7 @@ type Exit interface {
 
 type flow struct {
 	endpoint tcpip.Endpoint
-	guest    *gonet.TCPConn
+	guest    net.Conn
 	upstream net.Conn
 	cancel   context.CancelFunc
 }
@@ -367,7 +367,8 @@ func (g *Gateway) exitSnapshot() (Exit, uint64) {
 func (g *Gateway) onUDP(r *udp.ForwarderRequest) bool {
 	id := r.ID()
 	if id.LocalPort != 53 {
-		return true // only DNS is carried; every other datagram is dropped
+		g.forwardUDP(r, id)
+		return true
 	}
 	var queue waiter.Queue
 	endpoint, err := r.CreateEndpoint(&queue)
@@ -376,6 +377,50 @@ func (g *Gateway) onUDP(r *udp.ForwarderRequest) bool {
 	}
 	go g.serveDNSDatagrams(g.ctx, gonet.NewUDPConn(&queue, endpoint), 4096, g.resolve)
 	return true
+}
+
+// forwardUDP carries a conversation through the routing policy. What the policy
+// cannot carry is dropped without an answer. It runs on the delivery path, so
+// the endpoint exists before the guest's next datagram is looked up.
+func (g *Gateway) forwardUDP(r *udp.ForwarderRequest, id stack.TransportEndpointID) {
+	exit, epoch := g.exitSnapshot()
+	routed, _ := exit.(*SingExit)
+	address := netip.AddrFrom4(id.LocalAddress.As4())
+	// The older chain format carries TCP only, and the host's loopback is
+	// reached by TCP only.
+	if routed == nil || routed.router == nil || isHost(id.LocalAddress) || !address.IsGlobalUnicast() || !admits(exit, address) {
+		return
+	}
+	g.mu.Lock()
+	full := len(g.flows)+len(g.pending) >= maxFlows
+	g.mu.Unlock()
+	if full {
+		return
+	}
+	var queue waiter.Queue
+	endpoint, err := r.CreateEndpoint(&queue)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(g.ctx)
+	f := &flow{endpoint: endpoint, guest: gonet.NewUDPConn(&queue, endpoint), cancel: cancel}
+	g.mu.Lock()
+	g.flows[f] = struct{}{}
+	g.mu.Unlock()
+	source := M.SocksaddrFrom(netip.AddrFrom4(id.RemoteAddress.As4()), id.RemotePort)
+	target := M.SocksaddrFrom(address, id.LocalPort)
+	go func() {
+		defer func() {
+			cancel()
+			g.mu.Lock()
+			delete(g.flows, f)
+			g.mu.Unlock()
+			f.guest.Close()
+		}()
+		if g.epoch.Load() == epoch {
+			routed.routePackets(ctx, f.guest, source, target)
+		}
+	}()
 }
 
 func logf(format string, args ...any) {

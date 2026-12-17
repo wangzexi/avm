@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +87,11 @@ func (p Plan) Compile() ([]byte, error) {
 			final, dnsFinal = target, resolver
 			continue
 		}
+		if preset.Network != "" {
+			// DNS follows the names a query asks for; this preset has none.
+			routes = append(routes, map[string]any{"action": "route", "outbound": target, "network": preset.Network})
+			continue
+		}
 		match := func(action, key, value string) []map[string]any {
 			var matches []map[string]any
 			add := func() map[string]any {
@@ -160,7 +166,17 @@ func (p Plan) compileOrder(groups []Group) []Preset {
 			}
 		}
 	}
+	slices.SortStableFunc(order, func(a, b Preset) int {
+		return cmp.Compare(boolInt(a.Network != ""), boolInt(b.Network != ""))
+	})
 	return order
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 const maxPlanPaths = 16

@@ -111,12 +111,8 @@ func (p Plan) GroupOf(lead string) []string {
 	return []string{lead}
 }
 
-// GroupName is how a group is called in messages.
+// GroupName is how a group is called in messages: by its members.
 func GroupName(modules []string) string {
-	ai := []string{"claude", ChatGPT, Gemini, Grok}
-	if len(modules) == len(ai) && !slices.ContainsFunc(ai, func(id string) bool { return !slices.Contains(modules, id) }) {
-		return "AI"
-	}
 	var names []string
 	for _, id := range modules {
 		names = append(names, Presets[presetIndex(id)].Name)

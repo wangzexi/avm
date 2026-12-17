@@ -82,7 +82,7 @@ Tailscale：avm tailnet ...
   avm stop                                     关机`
 
 var ruleNames = map[string]string{"ai": "claude", "claude": "claude", "AI": "claude", "cn": "cn", "中国大陆": "cn", "国内": "cn", "lan": plan.LAN, "本地网络": plan.LAN, "局域网": plan.LAN, "other": "other", "其他": "other", "chatgpt": plan.ChatGPT, "ChatGPT": plan.ChatGPT, "gemini": plan.Gemini, "Gemini": plan.Gemini, "grok": plan.Grok, "Grok": plan.Grok,
-	"google": "google", "youtube": "youtube", "apple": "apple", "microsoft": "microsoft", "github": "github", "telegram": "telegram", "x": "twitter", "X": "twitter", "netflix": "netflix"}
+	"google": "google", "youtube": "youtube", "apple": "apple", "microsoft": "microsoft", "github": "github", "telegram": "telegram", "x": "twitter", "X": "twitter", "netflix": "netflix", "udp": "udp", "UDP": "udp"}
 
 type cli struct {
 	w   *routingWindow
@@ -475,7 +475,7 @@ func (c cli) route(args []string) error {
 		return c.trace(args[1])
 	}
 	if len(args) < 2 || ruleNames[args[1]] == "" || (args[0] == "set" && len(args) < 3) || (args[0] != "set" && len(args) != 2) {
-		return errors.New("用法：avm network route list | set <ai|chatgpt|gemini|grok|cn|lan|google|youtube|apple|microsoft|github|telegram|x|netflix|other> <跳>... | on|off|test <规则> | trace <网址>")
+		return errors.New("用法：avm network route list | set <ai|chatgpt|gemini|grok|cn|lan|google|youtube|apple|microsoft|github|telegram|x|netflix|udp|other> <跳>... | on|off|test <规则> | trace <网址>")
 	}
 	// A destination is routed by its group's rule.
 	id := c.w.body.LeadOf(ruleNames[args[1]])

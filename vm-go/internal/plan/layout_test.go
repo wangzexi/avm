@@ -24,14 +24,13 @@ func TestLayoutRejectsBadGroups(t *testing.T) {
 	}
 }
 
-func TestGroupNameCallsTheDefaultAIGroupAI(t *testing.T) {
-	if got := GroupName(Plan{}.GroupOf("claude")); got != "AI" {
+func TestGroupNameListsTheMembers(t *testing.T) {
+	if got := GroupName(Plan{}.GroupOf("claude")); got != "Claude、ChatGPT、Gemini、UDP" {
 		t.Fatalf("the default AI group is named %q", got)
 	}
 	if got := GroupName([]string{"cn", LAN}); got != "中国大陆、本地网络" {
 		t.Fatalf("a two-destination group is named %q", got)
 	}
-	// Without one of the four AI destinations it is named after its members.
 	if got := GroupName([]string{"claude", Gemini, Grok}); got != "Claude、Gemini、Grok" {
 		t.Fatalf("a partial AI group is named %q", got)
 	}
@@ -44,7 +43,7 @@ func TestLayoutIgnoresDestinationsThatNoLongerExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := GroupName(groups[0].Modules); got != "AI" {
+	if got := GroupName(groups[0].Modules); got != "Claude、ChatGPT、Gemini、UDP" {
 		t.Fatalf("the AI row is %q", got)
 	}
 	if _, err := p.Compile(); err != nil {

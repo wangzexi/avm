@@ -33,7 +33,8 @@ VM 的网络必须严格隔离,不经过宿主机网络栈。
 | VZ 层出现第二块网卡或 NAT 回退 | 只允许一块文件句柄网卡;代码里不出现 NAT/Bridged;加单元测试断言设备数为 1 | 构造配置后断言 |
 | vsock、共享目录被当作网络通道 | 它们不是网络路径;vsock 宿主侧不得转发 socket 或代取 URL | 代码审查加测试 |
 | 网关 IP `10.77.0.1` 被映射到宿主 localhost | 网关地址只在用户态栈内,不 bind 宿主任何地址;禁止 gvisor-tap-vsock 式的 host-gateway 映射 | 来宾访问 10.77.0.1 的各端口,宿主侧无连接 |
-| ICMP、非 DNS 的 UDP、QUIC | 全部丢弃;来宾 NTP(UDP 123)按此处理,时间走来宾自己的其他机制 | 来宾发 ping、UDP 123,宿主侧无包 |
+| ICMP | 丢弃 | 来宾发 ping,宿主侧无包 |
+| 非 DNS 的 UDP、QUIC | 只经分流规则选中的出站转发,带不动就丢弃(见 [udp-egress.md](udp-egress.md)) | `gateway/route_udp_test.go` |
 | IPv6 | 不回 RA、不响应 DHCPv6,丢弃 IPv6 帧。理由是简单且避免 happy-eyeballs 延迟;封闭 socketpair 上本无其他出口 | 来宾无全局 IPv6 地址 |
 | sing-box 隐式 direct | 配置里没有 `direct` 出站;`route.final` 指向链出口;每个 DNS server 必须带 `detour` | 配置校验器拒绝含 direct 的配置 |
 | sing-box 自发拨号的功能 | 关闭 `ntp`、远程 rule-set 下载、clash_api 的 UI 下载、`geoip/geosite` 在线更新 | 校验器白名单:只允许已知字段 |

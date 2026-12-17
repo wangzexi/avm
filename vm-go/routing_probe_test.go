@@ -84,13 +84,13 @@ func TestTryRunsTheUnappliedLayoutAndLeavesNothingBehind(t *testing.T) {
 	root := t.TempDir()
 	gateway := filepath.Join(root, "gateway")
 	script := "#!/bin/sh\ncp \"$2\" '" + filepath.Join(root, "seen") + "'\n" +
-		`echo '[{"code":403,"seconds":0.25},{"code":0},{"code":200,"seconds":0.1},{"code":200,"seconds":0.2}]'` + "\n"
+		`echo '[{"code":403,"seconds":0.25},{"code":0},{"code":200,"seconds":0.1}]'` + "\n"
 	if err := os.WriteFile(gateway, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	w := &routingWindow{gateway: gateway, config: filepath.Join(root, "singbox.json")}
 	got, err := w.probeDraft("claude", map[string]plan.Rule{"claude": {Stages: [][]string{{plan.Direct}}}})
-	want := reading{Sites: []int{250, -1, 100, 200}}
+	want := reading{Sites: []int{250, -1, 100}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v %v", got, err)
 	}

@@ -205,12 +205,15 @@ body.dragmod .rowgap.drop::before { background:color-mix(in srgb, var(--accent) 
 .mod[data-id=microsoft] { --hue:light-dark(#00a4ef,#3cc0ff); }
 .mod[data-id=github] { --hue:light-dark(#8250df,#b083f0); }
 .mod[data-id=telegram] { --hue:light-dark(#229ed9,#4fbdf0); }
+.mod[data-id=udp] { --hue:light-dark(#d9a21b,#f0c24d); }
 .what, .source, .stage:not(.group), .target { box-shadow:0 1px 3px rgba(0,0,0,.06); }
 .what[draggable=true] { cursor:grab; }
 .what { position:relative; display:flex; align-items:flex-start; justify-content:flex-start; gap:6px 5px; box-sizing:border-box; width:250px; min-height:34px; padding:5px 8px 5px 12px; background:var(--card); border:1px solid color-mix(in srgb, var(--tint) 40%, var(--line)); border-radius:var(--r-m); }
 .mods { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:6px 5px; }
 .mod { flex:none; display:inline-flex; align-items:center; gap:6px; min-height:24px; padding:0 9px; border-radius:var(--r-s); background:var(--soft); font-size:13px; font-weight:500; cursor:grab; }
 .mod::before { content:''; width:7px; height:7px; flex:none; border-radius:50%; background:var(--hue); }
+/* UDP 是按协议而不是按网站匹配，用菱形和圆点区分。 */
+.mod[data-id=udp]::before { width:9px; height:9px; border-radius:0; clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }
 .mod.fixed { background:none; padding:0; cursor:default; }
 .mod.fixed::before { display:none; }
 .what.drop { outline:2px solid var(--accent); outline-offset:2px; }

@@ -48,7 +48,7 @@ func compiled(t *testing.T, p Plan) string {
 
 func TestLibraryRulesStayOutUntilPlaced(t *testing.T) {
 	p := Plan{}
-	if got := modules(t, p); got != "claude+chatgpt+gemini+grok cn+lan other" {
+	if got := modules(t, p); got != "claude+chatgpt+gemini+udp cn+lan other" {
 		t.Fatal(got)
 	}
 	if routes := compiled(t, p); strings.Contains(routes, "avm-geosite-google") || strings.Contains(routes, "avm-geosite-github") {
@@ -75,7 +75,7 @@ func TestNarrowerListsAreMatchedFirst(t *testing.T) {
 func TestTakenOffDestinationsGoWithTheRest(t *testing.T) {
 	p := Plan{Rules: map[string]Rule{"other": {Off: []string{"claude", "cn", LAN, "other"}}}}
 	// 本地网络 and 其他 cannot be taken off.
-	if got := modules(t, p); got != "chatgpt gemini grok lan other" {
+	if got := modules(t, p); got != "chatgpt gemini lan udp other" {
 		t.Fatal(got)
 	}
 	routes := compiled(t, p)

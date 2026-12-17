@@ -91,7 +91,7 @@ func TestUnsubscribeTakesEveryNodeAndNeverShortensARoute(t *testing.T) {
 		"cn":    {Stages: [][]string{{Direct}}},
 	}
 	removed, blocked := p.Unsubscribe(list[0].ID, nil)
-	if removed != 2 || len(p.Nodes) != 1 || p.Nodes[0].ID != jp || !slices.Equal(blocked, []string{"AI"}) {
+	if removed != 2 || len(p.Nodes) != 1 || p.Nodes[0].ID != jp || !slices.Equal(blocked, []string{"Claude、ChatGPT、Gemini、UDP"}) {
 		t.Fatalf("%d %v %+v", removed, blocked, p.Nodes)
 	}
 	if len(p.Rules["claude"].Stages) != 0 || !reflect.DeepEqual(p.Rules["other"].Stages, [][]string{{jp}}) || !reflect.DeepEqual(p.Rules["cn"].Stages, [][]string{{Direct}}) {

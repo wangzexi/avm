@@ -81,6 +81,10 @@ type Preset struct {
 	// Extra presets wait in the page's library until the user drags them in;
 	// until then their traffic goes with 其他.
 	Extra bool `json:"extra,omitempty"`
+	// Network limits the match to one transport. Such a preset is written after
+	// all the site lists, whatever row it sits in: it takes what they left, so
+	// a site's QUIC keeps following its site.
+	Network string `json:"-"`
 	// After lists presets that must be matched first: this one's list also
 	// holds their sites.
 	After []string `json:"-"`
@@ -97,7 +101,7 @@ var Presets = []Preset{
 	{ID: "claude", Name: "Claude", Sites: "avm-geosite-anthropic", Samples: []Sample{{"Claude", "https://claude.ai/"}}, Suffix: []string{"hcaptcha.com"}, Exact: []string{"servd-anthropic-website.b-cdn.net"}},
 	{ID: ChatGPT, Name: "ChatGPT", Follows: "claude", Sites: "avm-geosite-openai", Samples: []Sample{{"ChatGPT", "https://chatgpt.com/"}}},
 	{ID: Gemini, Name: "Gemini", Follows: "claude", Sites: "avm-geosite-gemini", Samples: []Sample{{"Gemini", "https://gemini.google.com/"}}},
-	{ID: Grok, Name: "Grok", Follows: "claude", Sites: "avm-geosite-xai", Samples: []Sample{{"Grok", "https://grok.com/"}}},
+	{ID: Grok, Name: "Grok", Extra: true, Sites: "avm-geosite-xai", Samples: []Sample{{"Grok", "https://grok.com/"}}},
 	{ID: "cn", Name: "中国大陆", Sites: "avm-geosite-cn", Addresses: "avm-geoip-cn", Samples: []Sample{{"百度", "https://www.baidu.com/"}}},
 	{ID: LAN, Name: "本地网络", Follows: "cn"},
 	// Google's list holds YouTube and Gemini, and Microsoft's holds GitHub, so
@@ -110,5 +114,9 @@ var Presets = []Preset{
 	{ID: "telegram", Name: "Telegram", Extra: true, Sites: "avm-geosite-telegram", Samples: []Sample{{"Telegram", "https://telegram.org/"}}},
 	{ID: "twitter", Name: "X", Extra: true, Sites: "avm-geosite-twitter", Samples: []Sample{{"X", "https://x.com/"}}},
 	{ID: "netflix", Name: "Netflix", Extra: true, Sites: "avm-geosite-netflix", Samples: []Sample{{"Netflix", "https://www.netflix.com/"}}},
+	// WebRTC and other UDP that names no site (a STUN server is an address to
+	// the gateway) would otherwise leave by 其他 while the page itself went out
+	// by its own route, so it starts in the AI group, where the pages are.
+	{ID: "udp", Name: "UDP", Follows: "claude", Network: "udp"},
 	{ID: "other", Name: "其他", Samples: []Sample{{"Cloudflare", "https://cp.cloudflare.com/generate_204"}}},
 }
