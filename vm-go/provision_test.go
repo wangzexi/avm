@@ -18,6 +18,21 @@ func TestFirstBootDoesNotTracePassword(t *testing.T) {
 	}
 }
 
+func TestFirstBootSetsAndVerifiesGuestNames(t *testing.T) {
+	script := string(firstbootScript)
+	for _, want := range []string{
+		`for name in ComputerName LocalHostName HostName; do`,
+		`scutil --set "$name" AVM`,
+		`scutil --get "$name"`,
+		`[ "$actual" != AVM ]`,
+		`rm -f "$daemon"`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("首启脚本缺少 %q", want)
+		}
+	}
+}
+
 func TestFirstBootFilesAreWritten(t *testing.T) {
 	volume := t.TempDir()
 	for _, dir := range []string{"private/etc", "private/var/db", "Library/LaunchDaemons"} {

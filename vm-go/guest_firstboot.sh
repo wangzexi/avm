@@ -38,10 +38,6 @@ id "$user" >/dev/null 2>&1 ||
 dsmemberutil flushcache
 dscacheutil -flushcache
 home="/Users/$user"
-# Otherwise the shell prompt and other devices show "Apple-Virtual-Machine-1".
-for name in ComputerName LocalHostName HostName; do
-	scutil --set "$name" avm
-done
 createhomedir -c -u "$user"
 mkdir -p "$home/Library/Application Support/avm" "$home/Library/LaunchAgents" "$home/Library/Preferences"
 
@@ -102,6 +98,19 @@ pmset -a sleep 0 displaysleep 0
 updates=/Library/Preferences/com.apple.SoftwareUpdate
 defaults write "$updates" AutomaticDownload -bool false
 defaults write "$updates" AutomaticallyInstallMacOSUpdates -bool false
+
+# macOS 可能因名称冲突给 Bonjour 名加后缀。
+for name in ComputerName LocalHostName HostName; do
+	if ! scutil --set "$name" AVM; then
+		printf '首启名称设置失败，无法将 %s 设为 AVM\n' "$name"
+	elif ! actual=$(scutil --get "$name"); then
+		printf '首启名称校验失败，无法读回 %s\n' "$name"
+	elif [ "$actual" != AVM ]; then
+		printf '首启名称校验失败，%s 应为 AVM，读回为 "%s"\n' "$name" "$actual"
+	else
+		printf '首启名称校验通过，%s 为 %s\n' "$name" "$actual"
+	fi
+done
 
 # Remote Login and Screen Sharing, for the user's own devices: nothing but
 # Tailscale reaches into the guest from outside. Both take effect at the reboot,
