@@ -9,6 +9,20 @@ import (
 	"testing"
 )
 
+func TestLoadTreatsLegacyConfigAloneAsMissing(t *testing.T) {
+	root := t.TempDir()
+	legacy := []byte(`{"avm_layout":{"nodes":[],"rules":{"other":{"stages":[["avm-host-direct"]]}}}}`)
+	if err := os.WriteFile(filepath.Join(root, "gateway.json"), legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"singbox.json", "custom.json"} {
+		got, err := Load(filepath.Join(root, name))
+		if err != nil || !reflect.DeepEqual(got, Plan{Nodes: []Node{}, Rules: map[string]Rule{}}) {
+			t.Fatalf("读取 %s 应得到空布局，得到 %+v，错误 %v", name, got, err)
+		}
+	}
+}
+
 func TestLayoutRejectsBadGroups(t *testing.T) {
 	cases := map[string]Plan{
 		"a destination in two groups": {Rules: map[string]Rule{"claude": {Members: []string{"cn"}}, "cn": {}}},

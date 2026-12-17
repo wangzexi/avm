@@ -26,11 +26,9 @@ func presetIndex(id string) int {
 	return slices.IndexFunc(Presets, func(p Preset) bool { return p.ID == id })
 }
 
-// Layout returns the groups in page order. A preset is in one group or, if it
-// waits in the library, in none. Those the saved rules do not place join the
-// preset they follow, or stand alone, which is what layouts from before
-// grouping amount to; extra ones and those taken off stay out. 本地网络 and
-// 其他 are always on the page.
+// Layout 按页面顺序返回各行，同行目的地共用首个目的地的规则。
+// 未显式放置的目的地随默认行或单独成行。扩展目的地和被移出的目的地留在目标库。
+// 「本地网络」始终在图上，「其他」始终单独放在末行。
 func (p Plan) Layout() ([]Group, error) {
 	placed := map[string]string{}
 	var leads []string

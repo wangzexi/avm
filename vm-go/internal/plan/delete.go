@@ -50,7 +50,9 @@ func (p *Plan) Delete(gone func(Node) bool, drafts map[string]Rule) (removed int
 	}
 	for id, rule := range p.Rules {
 		if stages, touched := prune(rule); touched {
+			// 缺一跳时整条线路阻断，避免空 Stages 又启用旧线路。
 			rule.Stages = stages
+			rule.Chains = nil
 			p.Rules[id] = rule
 		}
 	}

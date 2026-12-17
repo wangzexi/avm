@@ -106,7 +106,7 @@ func proxyCommand(root, binaries string, args []string) error {
 		if err != nil {
 			return err
 		}
-		data, err := profile.ReadConfig(filepath.Join(root, "singbox.json"))
+		data, err := os.ReadFile(filepath.Join(root, "singbox.json"))
 		matches := err == nil && profile.Hash(data) == s.AppliedHash && s.AppliedHash != ""
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"gateway_state": s.State, "saved_config_applied": matches, "reason": s.Reason, "updated": s.Updated})
 	}

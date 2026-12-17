@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-
-	"local.avm/vm/internal/profile"
 )
 
 func Load(path string) (Plan, error) {
-	data, err := profile.ReadConfig(path)
+	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return Plan{Nodes: []Node{}, Rules: map[string]Rule{}}, nil
 	}

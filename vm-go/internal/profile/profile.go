@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// ReadConfig reads the active gateway configuration.
-func ReadConfig(path string) ([]byte, error) { return os.ReadFile(path) }
-
 // Hash identifies configuration contents the way the gateway status does.
 func Hash(data []byte) string {
 	sum := sha256.Sum256(data)

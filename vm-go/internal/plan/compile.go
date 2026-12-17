@@ -137,10 +137,8 @@ func (p Plan) Compile() ([]byte, error) {
 	return json.MarshalIndent(document, "", "  ")
 }
 
-// compileOrder lists the presets in the order their routes are written, which
-// is the order the page shows them. The first matching route wins, so a preset
-// whose list also holds the sites of others goes after them wherever the user
-// put it.
+// compileOrder 以页面顺序为基础。首条匹配的规则生效，因此有重叠的站点列表先匹配较窄的一方，
+// 协议目的地放在站点规则之后，让站点的 UDP 流量也走该站点的线路。
 func (p Plan) compileOrder(groups []Group) []Preset {
 	var order []Preset
 	for _, group := range groups {
@@ -178,8 +176,8 @@ func boolInt(b bool) int {
 
 const maxPlanPaths = 16
 
-// stages converts the earlier chain layout: a manual rule keeps only its
-// selected chain, an automatic one pools the nodes found at each position.
+// Hops 优先使用各跳的候选节点。只有缺少各跳配置时才读取旧 Chains，
+// 手选取选中的线路，自动按跳合并候选节点。
 func (r Rule) Hops(nodes map[string]Node) [][]string {
 	if len(r.Stages) > 0 {
 		return r.Stages

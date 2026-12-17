@@ -13,7 +13,6 @@ const LAN = "lan"
 const HostLAN = "host"
 const MaxSubscriptionSize = 2 << 20
 
-// ChatGPT, Gemini and Grok are split off the AI rule on request.
 const (
 	ChatGPT = "chatgpt"
 	Gemini  = "gemini"
@@ -95,9 +94,9 @@ type Sample struct {
 	URL  string `json:"-"`
 }
 
+// Presets 定义目的地的匹配条件与默认归属。ChatGPT、Gemini 和 UDP 默认随 Claude，
+// Grok 默认放在目标库。
 var Presets = []Preset{
-	// The ID stays "claude" so saved layouts keep their route: until the user
-	// groups them differently, it carries every AI preset.
 	{ID: "claude", Name: "Claude", Sites: "avm-geosite-anthropic", Samples: []Sample{{"Claude", "https://claude.ai/"}}, Suffix: []string{"hcaptcha.com"}, Exact: []string{"servd-anthropic-website.b-cdn.net"}},
 	{ID: ChatGPT, Name: "ChatGPT", Follows: "claude", Sites: "avm-geosite-openai", Samples: []Sample{{"ChatGPT", "https://chatgpt.com/"}}},
 	{ID: Gemini, Name: "Gemini", Follows: "claude", Sites: "avm-geosite-gemini", Samples: []Sample{{"Gemini", "https://gemini.google.com/"}}},

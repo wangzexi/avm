@@ -18,8 +18,7 @@ import (
 	"local.avm/vm/internal/update"
 )
 
-// installUpdate replaces the application this process was started from and
-// returns the new version, or "" when there is nothing newer.
+// installUpdate 由设置页和命令行共用，以当前可执行文件所在的应用包为更新目标。
 func installUpdate() (string, error) {
 	source, ok := update.Release()
 	if !ok {
@@ -36,7 +35,6 @@ func installUpdate() (string, error) {
 	return source.Update(ctx, bundle)
 }
 
-// updateNow is the 检查更新 button.
 func (w *routingWindow) updateNow() {
 	version, err := installUpdate()
 	message := "已经是最新版本"

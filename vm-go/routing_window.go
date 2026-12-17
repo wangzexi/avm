@@ -151,7 +151,7 @@ func (w *routingWindow) probe(input string) {
 // savedHash identifies the saved configuration; a missing one hashes as empty
 // so that a first save can still detect a concurrent writer.
 func savedHash(path string) (string, error) {
-	data, err := profile.ReadConfig(path)
+	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}

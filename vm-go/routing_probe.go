@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -125,7 +126,7 @@ func parseSamples(output string, count int) []int {
 
 // configMatches reports whether hash is that of the saved configuration.
 func configMatches(path, hash string) bool {
-	data, err := profile.ReadConfig(path)
+	data, err := os.ReadFile(path)
 	return err == nil && hash != "" && profile.Hash(data) == hash
 }
 
