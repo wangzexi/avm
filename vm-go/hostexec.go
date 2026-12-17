@@ -135,7 +135,7 @@ func handleHostExec(root, token string, conn net.Conn) {
 		return
 	}
 	if !loadPreferences(root).GuestControl {
-		_ = out.send(frameError, []byte("avm: 宿主没有允许子电脑操作它\n"))
+		_ = out.send(frameError, []byte("avm: 主电脑没有允许子电脑操作它\n"))
 		return
 	}
 	runHostSession(root, conn, reader, out, request)
@@ -291,7 +291,7 @@ func runHostSession(root string, conn net.Conn, reader *bufio.Reader, out *frame
 				return
 			case <-time.After(time.Second):
 				if !loadPreferences(root).GuestControl {
-					_ = out.send(frameError, []byte("avm: 宿主关闭了「子电脑 AI 可以操作宿主」，命令已终止\n"))
+					_ = out.send(frameError, []byte("avm: 主电脑关闭了「子电脑 AI 可以操作主电脑」，命令已终止\n"))
 					signalGroup(syscall.SIGKILL)
 					return
 				}

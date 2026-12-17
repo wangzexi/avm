@@ -17,7 +17,7 @@ await document.fonts.ready;
 await new Promise(resolve => setTimeout(resolve, 0));
 
 check(innerWidth === 1060 && innerHeight === 640, `页面尺寸为 ${innerWidth}×${innerHeight}`);
-check(matchMedia('(prefers-color-scheme: dark)').matches === (theme === 'dark'), '页面外观与宿主指定的外观不符');
+check(matchMedia('(prefers-color-scheme: dark)').matches === (theme === 'dark'), '页面外观与主电脑指定的外观不符');
 check(select('#nav-net')?.getAttribute('aria-current') === 'page', '当前标签应为网络设置');
 check(visible(select('#editor')) === configured, '分流编辑器可见状态不符');
 check(visible(select('#welcome')) === !configured, '欢迎页可见状态不符');

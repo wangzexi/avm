@@ -65,8 +65,8 @@ Tailscale：avm tailnet ...
 互联互通：avm link ...
   avm link folder list                         共享文件夹
   avm link folder add|on|off <文件夹路径>
-  avm link hostControl on|off                  宿主 AI 可以操作子电脑
-  avm link guestControl on|off                 子电脑 AI 可以操作宿主
+  avm link hostControl on|off                  主电脑 AI 可以操作子电脑
+  avm link guestControl on|off                 子电脑 AI 可以操作主电脑
 
 高级设置：avm advanced ...
   avm advanced clipboard|audio|microphone on|off
@@ -657,7 +657,7 @@ func (c cli) toggle(name, value string) error {
 	case name == "audio" || name == "microphone":
 		fmt.Fprintln(c.out, "下次启动子电脑生效")
 	case name == "guestControl" && *target:
-		fmt.Fprintln(c.out, "已打开。子电脑里的程序现在能完全控制宿主。")
+		fmt.Fprintln(c.out, "已打开。子电脑里的程序现在能完全控制主电脑。")
 	default:
 		fmt.Fprintln(c.out, "已生效")
 	}

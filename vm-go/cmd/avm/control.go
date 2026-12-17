@@ -13,7 +13,7 @@ import (
 	"local.avm/vm/internal/profile"
 )
 
-const usage = `avm：在宿主上操作子电脑
+const usage = `avm：在主电脑上操作子电脑
 
 用法
   avm vm "命令"            在子电脑里用 zsh 执行一行命令，支持管道和重定向
@@ -31,9 +31,9 @@ const usage = `avm：在宿主上操作子电脑
 
 注意
   子电脑要开着并且已经登录。和 ssh 一样：输出实时返回，管道和重定向的输入会传给命令，Ctrl-C 结束命令。
-  需要「子电脑设置 → 互联互通」里的「宿主 AI 可以操作子电脑」开着（默认开）。`
+  需要「子电脑设置 → 互联互通」里的「主电脑 AI 可以操作子电脑」开着（默认开）。`
 
-var errHostControlOff = errors.New("avm: 「宿主 AI 可以操作子电脑」已经关掉。在「子电脑设置 → 互联互通」里打开。")
+var errHostControlOff = errors.New("avm: 「主电脑 AI 可以操作子电脑」已经关掉。在「子电脑设置 → 互联互通」里打开。")
 
 // allowed reads a switch of the settings window; it is on until the user turns
 // it off.

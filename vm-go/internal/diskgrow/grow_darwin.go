@@ -45,7 +45,7 @@ func Grow(image string, target int, plist plistRunner) (err error) {
 	// The extension is sparse. Recovery is the largest data copy, with headroom for APFS metadata.
 	need := layout.length*sector + 20*GiB
 	if volume.Bavail*uint64(volume.Bsize) < need {
-		return fmt.Errorf("宿主磁盘空间不足，扩容需要至少 %d GB 可用空间", (need+GiB-1)/GiB)
+		return fmt.Errorf("主电脑磁盘空间不足，扩容需要至少 %d GB 可用空间", (need+GiB-1)/GiB)
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(image), ".disk-grow-")
 	if err != nil {

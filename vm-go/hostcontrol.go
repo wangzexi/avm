@@ -100,7 +100,7 @@ func hostControl(root, token string) http.Handler {
 			return
 		}
 		if !loadPreferences(root).GuestControl {
-			http.Error(w, "avm: 宿主没有允许子电脑操作它", http.StatusForbidden)
+			http.Error(w, "avm: 主电脑没有允许子电脑操作它", http.StatusForbidden)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 256<<10)

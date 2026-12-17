@@ -432,8 +432,8 @@ body.setup > nav, body.setup > .page { display:none !important; }
     </div>
     <h2>AI 互相操作</h2>
     <div class="card">
-      <div class="row"><div><b>宿主 AI 可以操作子电脑</b></div><button class="tiny" id="copy-hostControl">复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="宿主 AI 可以操作子电脑"></div>
-      <div class="row"><div><b>子电脑 AI 可以操作宿主</b><small class="warn">它能完全控制宿主</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑 AI 可以操作宿主"></div>
+      <div class="row"><div><b>主电脑 AI 可以操作子电脑</b></div><button class="tiny" id="copy-hostControl">复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="主电脑 AI 可以操作子电脑"></div>
+      <div class="row"><div><b>子电脑 AI 可以操作主电脑</b><small class="warn">它能完全控制主电脑</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑 AI 可以操作主电脑"></div>
       <div class="row sub" id="perm-shell" hidden><div><b>已开启的权限</b></div><span class="granted" id="grantedList"></span></div>
       <div class="row sub" id="perm-screen" hidden><div><b>屏幕录制</b></div><button class="primary" id="ask-screen">去开启</button></div>
       <div class="row sub" id="perm-input" hidden><div><b>辅助功能</b></div><button class="primary" id="ask-input">去开启</button></div>
@@ -495,9 +495,9 @@ body.setup > nav, body.setup > .page { display:none !important; }
   </div>
   <div id="status" aria-live="polite"></div>
 </dialog>
-<dialog id="confirmControl" aria-label="允许子电脑 AI 操作宿主">
-  <b>让子电脑里的 AI 操作宿主？</b>
-  <p>子电脑里的程序能在宿主上做任何事，包括读取和删除你的文件，而且不走子电脑的网络线路。</p>
+<dialog id="confirmControl" aria-label="允许子电脑 AI 操作主电脑">
+  <b>让子电脑里的 AI 操作主电脑？</b>
+  <p>子电脑里的程序能在主电脑上做任何事，包括读取和删除你的文件，而且不走子电脑的网络线路。</p>
   <div class="choices">
     <button id="refuse">取消</button>
     <button id="grant" class="danger">允许</button>
@@ -505,7 +505,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
 </dialog>
 <dialog id="confirm" aria-label="删除子电脑">
   <b>删除子电脑？</b>
-  <p>子电脑会关机，里面装的软件和存的文件全部删掉，找不回来。宿主上的文件和网络设置保留。</p>
+  <p>子电脑会关机，里面装的软件和存的文件全部删掉，找不回来。主电脑上的文件和网络设置保留。</p>
   <div class="choices">
     <button id="keep">取消</button>
     <button id="reallyDelete" class="danger">删除子电脑</button>
@@ -595,7 +595,7 @@ function start(id) {
     return;
   }
   running.set(id, routeOf(id));
-  // 改动还没保存出去时带上页面上的线路，由宿主试测。
+  // 改动还没保存出去时带上页面上的线路，由主电脑试测。
   send('probe', {rule:JSON.stringify({id, rules:dirty ? rules : undefined})});
 }
 // 图标取自 Lucide（ISC 许可），内联是因为页面不能联网加载。
@@ -1549,7 +1549,7 @@ function showTailnet(state) {
     state_unavailable:'无法访问独立的 Tailscale 状态目录',
     start_failed:'无法启动 Tailscale 节点',
     control_unavailable:'暂时无法从 Tailscale 控制面取得状态',
-    host_addresses_unavailable:'无法读取宿主地址，已阻断 Tailscale 流量',
+    host_addresses_unavailable:'无法读取主电脑地址，已阻断 Tailscale 流量',
     exit_update_failed:'更新出口节点申请失败',
     logout_failed:'清除本机登录状态失败',
     logout_local_only:'已清除本机登录。可在 Tailscale 后台移除旧节点。',

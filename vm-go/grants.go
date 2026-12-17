@@ -176,7 +176,7 @@ func checkTCCPath(record string) error {
 	} else if err != nil {
 		return err
 	}
-	// 挂载后磁盘内的符号链接可能指向宿主文件。
+	// 挂载后磁盘内的符号链接可能指向主电脑文件。
 	if real != record {
 		return errors.New("TCC.db 路径含有符号链接")
 	}

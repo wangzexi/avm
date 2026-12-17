@@ -6,6 +6,6 @@ UDP 443 最多读取 8 个包、等 5 秒提取 QUIC 握手的域名。取到域
 
 「UDP」目的地用于网站规则之后剩余的 UDP，例如部分 WebRTC 和 NTP 流量。默认跟 Claude 等目的地同一行，可以分行选择线路或阻断。无论它放在哪一行，都排在网站规则之后，免得抢走按域名匹配的 QUIC。此目的地没有自己的 DNS 规则和测速网站。
 
-宿主直连与本地网络的范围见[出口总表](egress-policy.md)。`host` 回环中继只有 TCP。旧 `chains` 格式和 Tailscale 出口节点都不转发非 DNS UDP，Tailscale 节点自身的 UDP 端口转发仍可用。网关丢包时不主动发 ICMP。
+主电脑直连与本地网络的范围见[出口总表](egress-policy.md)。`host` 回环中继只有 TCP。旧 `chains` 格式和 Tailscale 出口节点都不转发非 DNS UDP，Tailscale 节点自身的 UDP 端口转发仍可用。网关丢包时不主动发 ICMP。
 
 实现见 [route_udp.go](../../gateway/route_udp.go)和[规则编译](../../vm-go/internal/plan/compile.go)。[UDP 测试](../../gateway/route_udp_test.go)覆盖选中出站无法转发时丢弃、QUIC 域名分流和策略切换时结束会话。 [分行编译测试](../../vm-go/internal/plan/plan_test.go)中的 `TestPlanUDPRowBlocksAndComesAfterTheSiteRules` 校验规则顺序。真实节点能否传递 STUN、QUIC 或 NTP 需要实机验证。

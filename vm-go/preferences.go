@@ -75,7 +75,7 @@ func setResources(bundle string, cpus, memory int) error {
 		return err
 	}
 	if cpus < smallestGuestCPUs || cpus > cores || memory < smallestGuestMemory || memory > largestGuestMemory(total) {
-		return errors.New("超出宿主能分配的范围")
+		return errors.New("超出主电脑能分配的范围")
 	}
 	return updateGuestSettings(bundle, map[string]json.RawMessage{
 		"cpus":   json.RawMessage(fmt.Sprint(cpus)),

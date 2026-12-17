@@ -58,4 +58,4 @@ mv -f "$stage/avm-agent" "$agent"
 mv -f "$stage/next.plist" "$plist"
 launchctl bootstrap "$domain" "$plist"
 rollback=0
-printf '子电脑 Agent 已注册。请在宿主运行 avm exec -- /usr/bin/sw_vers 验证。\n'
+printf '子电脑 Agent 已注册。请在主电脑运行 avm exec -- /usr/bin/sw_vers 验证。\n'

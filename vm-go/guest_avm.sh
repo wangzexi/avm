@@ -3,13 +3,13 @@
 
 usage() {
 	cat <<'HELP'
-avm：在子电脑里操作外面那台电脑（宿主 Mac）
+avm：在子电脑里操作外面那台电脑（主电脑 Mac）
 
 用法
-  avm host "命令"          在宿主上用 zsh 执行一行命令，支持管道和重定向
-  avm host 程序 参数...     在宿主上直接运行一个程序，参数原样传递
-  avm screen list           列出宿主的屏幕，第 1 块是主屏幕
-  avm screen shot [文件]    截取宿主的屏幕，存成 PNG（默认 /tmp/avm-screen.png）
+  avm host "命令"          在主电脑上用 zsh 执行一行命令，支持管道和重定向
+  avm host 程序 参数...     在主电脑上直接运行一个程序，参数原样传递
+  avm screen list           列出主电脑的屏幕，第 1 块是主屏幕
+  avm screen shot [文件]    截取主电脑的屏幕，存成 PNG（默认 /tmp/avm-screen.png）
   avm screen click X Y      单击。坐标就是截图上的像素位置
   avm screen double X Y     双击
   avm screen right X Y      右键单击
@@ -28,13 +28,13 @@ avm：在子电脑里操作外面那台电脑（宿主 Mac）
   avm host osascript -e 'display notification "做完了"'
 
 注意
-  命令在宿主用户的主目录里用 zsh 执行，和在宿主上直接运行一样：
+  命令在主电脑用户的主目录里用 zsh 执行，和在主电脑上直接运行一样：
   标准输入、输出和错误实时传递，管道、重定向、交互程序（vim、gh auth login）
   都能用，没有时间和大小限制，Ctrl-C 和窗口大小变化也会传过去，退出码一致。
-  路径和环境不做任何转换，原样在宿主上解释。
-  宿主共享的文件夹在这里的路径和宿主一样（主目录之外的在 /Users/Shared），
+  路径和环境不做任何转换，原样在主电脑上解释。
+  主电脑共享的文件夹在这里的路径和主电脑一样（主目录之外的在 /Users/Shared），
   读写文件直接用它，不必经过 avm host。
-  需要在宿主的「子电脑设置 → 互联互通」里打开「子电脑 AI 可以操作宿主」。
+  需要在主电脑的「子电脑设置 → 互联互通」里打开「子电脑 AI 可以操作主电脑」。
   avm screen 还需要用户在同一页开启「屏幕录制」和「辅助功能」两项权限。
 HELP
 }
@@ -62,7 +62,7 @@ fi
 
 config="$HOME/.config/avm/host"
 if [ ! -r "$config" ]; then
-	echo 'avm: 宿主没有允许子电脑操作它。请让用户在「子电脑设置 → 互联互通」里打开。' >&2
+	echo 'avm: 主电脑没有允许子电脑操作它。请让用户在「子电脑设置 → 互联互通」里打开。' >&2
 	exit 1
 fi
 if [ "$endpoint" = exec ]; then
@@ -77,7 +77,7 @@ use POSIX qw(:termios_h);
 
 sub fail { print STDERR $_[0]; exit 1 }
 
-open(my $cf, '<', "$ENV{HOME}/.config/avm/host") or fail("avm: 宿主没有允许子电脑操作它。\n");
+open(my $cf, '<', "$ENV{HOME}/.config/avm/host") or fail("avm: 主电脑没有允许子电脑操作它。\n");
 my @lines = <$cf>;
 chomp @lines;
 my ($token, $address) = @lines[1, 2];
@@ -94,7 +94,7 @@ sub window {
 }
 
 my $sock = IO::Socket::INET->new(PeerAddr => $peer, PeerPort => $port, Proto => 'tcp', Timeout => 10)
-	or fail("avm: 连不上宿主。请在子电脑的「系统设置 → 隐私与安全性 → 本地网络」里允许当前应用。\n");
+	or fail("avm: 连不上主电脑。请在子电脑的「系统设置 → 隐私与安全性 → 本地网络」里允许当前应用。\n");
 binmode $sock;
 
 sub write_all {
@@ -119,7 +119,7 @@ my $hello = JSON::PP->new->latin1->encode({
 	term  => defined $ENV{TERM} ? $ENV{TERM} : '',
 });
 write_all($sock, pack('a1N', 'H', length $hello) . $hello)
-	or fail("avm: 连不上宿主。\n");
+	or fail("avm: 连不上主电脑。\n");
 $sock->blocking(0);
 
 # A terminal sends every key as it is, and the host's terminal does the rest.
@@ -179,7 +179,7 @@ while (1) {
 		if (defined $n) {
 			substr($out, 0, $n, '');
 		} elsif (!$!{EINTR} && !$!{EAGAIN}) {
-			print STDERR "avm: 与宿主的连接断了\n";
+			print STDERR "avm: 与主电脑的连接断了\n";
 			finish(1);
 		}
 	}
@@ -191,7 +191,7 @@ while (1) {
 				$n = 0;
 			}
 			if ($n == 0) {
-				print STDERR "avm: 与宿主的连接断了\n";
+				print STDERR "avm: 与主电脑的连接断了\n";
 				finish(1);
 			}
 			$in .= $chunk;
@@ -246,7 +246,7 @@ trap 'rm -rf "$tmp"' EXIT
 code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
 	/usr/bin/curl -q -K - --noproxy '*' -sS -m 610 -D "$tmp/head" -o "$tmp/body" -w '%{http_code}' "$@" "$url") || {
 	# macOS reports a refused local network permission as an unreachable host.
-	echo 'avm: 连不上宿主。请在子电脑的「系统设置 → 隐私与安全性 → 本地网络」里允许当前应用。' >&2
+	echo 'avm: 连不上主电脑。请在子电脑的「系统设置 → 隐私与安全性 → 本地网络」里允许当前应用。' >&2
 	exit 1
 }
 status=$(tr -d '\r' <"$tmp/head" | awk 'tolower($1) == "x-avm-status:" { print $2 }')
@@ -254,7 +254,7 @@ if [ "$code" = 200 ] && [ "$status" = 0 ] && [ -n "$picture" ]; then
 	cp "$tmp/body" "$picture" && echo "$picture" || exit 1
 	screens=$(tr -d '\r' <"$tmp/head" | awk 'tolower($1) == "x-avm-screens:" { print $2 }')
 	if [ -z "$display" ] && [ "${screens:-1}" -gt 1 ]; then
-		echo "avm: 宿主有 $screens 块屏幕，这张是主屏幕；看别的用 avm screen -d 2 shot" >&2
+		echo "avm: 主电脑有 $screens 块屏幕，这张是主屏幕；看别的用 avm screen -d 2 shot" >&2
 	fi
 	exit 0
 fi

@@ -86,12 +86,12 @@ func standardConfig(doc boxObject) ([]byte, error) {
 	}
 	if _, exists := graph[hostDirect]; exists {
 		if !directAllowed {
-			return nil, fmt.Errorf("宿主直连需要在 AVM 配置中显式启用")
+			return nil, fmt.Errorf("主电脑直连需要在 AVM 配置中显式启用")
 		}
 		for _, dependencies := range graph {
 			for _, dependency := range dependencies {
 				if dependency == hostDirect {
-					return nil, fmt.Errorf("宿主直连只能独立配置，不能作为串联线路的一跳或自动候选")
+					return nil, fmt.Errorf("主电脑直连只能独立配置，不能作为串联线路的一跳或自动候选")
 				}
 			}
 		}
@@ -220,7 +220,7 @@ func validateOutbound(outbound boxObject, graph map[string][]string) (string, er
 	switch kind {
 	case "direct":
 		if tag != hostDirect {
-			return tag, fmt.Errorf("direct 保留给显式配置的宿主直连")
+			return tag, fmt.Errorf("direct 保留给显式配置的主电脑直连")
 		}
 		if err := useFields(outbound, "type", "tag"); err != nil {
 			return tag, err
@@ -372,7 +372,7 @@ func configureDNS(doc boxObject, graph map[string][]string, final string) error 
 			ip, _ := netip.ParseAddr(host)
 			ip = ip.Unmap()
 			if !ip.IsGlobalUnicast() || ip.IsPrivate() || containsIP(reservedHostPrefixes, ip) {
-				return fmt.Errorf("servers[%d]: 宿主直连的 DNS 服务器必须使用公网地址", i)
+				return fmt.Errorf("servers[%d]: 主电脑直连的 DNS 服务器必须使用公网地址", i)
 			}
 		}
 		tags[tag] = true
