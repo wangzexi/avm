@@ -38,7 +38,7 @@ if (custom) {
   const waiting = select('#library ' + label);
   check(visible(waiting) && waiting.textContent === '公司内网', '目标库缺少可见的自定义目的地');
   check(!select('#canvas ' + label), '拖放前自定义目的地已在线路图上');
-  const drop = select('#canvas [data-rule=other]')?.previousElementSibling;
+  const drop = select('#canvas section.rule[data-rule=other]')?.previousElementSibling;
   if (waiting && drop?.classList.contains('rowgap')) {
     const color = getComputedStyle(waiting, '::before').backgroundColor;
     const transfer = new DataTransfer();
