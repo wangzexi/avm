@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	vz "github.com/Code-Hex/vz/v4"
@@ -36,18 +37,81 @@ var grantedServices = []string{
 
 var errNoPermissionRecord = errors.New("子电脑的 TCC.db 尚不存在")
 
-func applyPendingGrant(bundle string, grant func(bundle string, screenOnly bool) error, log io.Writer) bool {
-	marker := filepath.Join(bundle, grantMarker)
+var errUnknownPendingGrant = errors.New("待授权标记内容无法识别")
+
+func readPendingGrant(marker string) (string, error) {
 	state, err := os.ReadFile(marker)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(log, "avm-vm-go: 读取待授权标记失败：%v\n", err)
-		}
-		return false
+		return "", err
 	}
-	pending := string(state)
-	if pending != grantScreenRepair && pending != "" && pending != grantRestarted {
-		fmt.Fprintln(log, "avm-vm-go: 待授权标记内容无法识别")
+	switch pending := string(state); pending {
+	case "", grantRestarted, grantScreenRepair:
+		return pending, nil
+	default:
+		return "", errUnknownPendingGrant
+	}
+}
+
+func queueScreenSharingRepair(root string) error {
+	// 共享锁阻止启动读走标记，也让 avm stop 仍能识别子电脑已关机。
+	lock, err := os.OpenFile(filepath.Join(root, "guest.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return errors.New("请先关闭子电脑，再登记屏幕共享授权修复")
+		}
+		return fmt.Errorf("获取子电脑磁盘锁：%w", err)
+	}
+	bundle := filepath.Join(root, "Guest.vm")
+	info, err := os.Lstat(bundle)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return errors.New("还没有子电脑")
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return errors.New("子电脑目录无效")
+	}
+	marker := filepath.Join(bundle, grantMarker)
+	// 首次配置的标记已包含屏幕共享授权，也负责首次登录后的自动重启。
+	_, err = readPendingGrant(marker)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// 并发登记也只会发布完整的修复标记。
+	file, err := os.CreateTemp(bundle, ".grant-pending-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.WriteString(grantScreenRepair)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), marker)
+}
+
+func markGrantRestarted(bundle string) error {
+	return os.WriteFile(filepath.Join(bundle, grantMarker), []byte(grantRestarted), 0600)
+}
+
+func applyPendingGrant(bundle string, grant func(bundle string, screenOnly bool) error, log io.Writer) bool {
+	marker := filepath.Join(bundle, grantMarker)
+	pending, err := readPendingGrant(marker)
+	switch {
+	case errors.Is(err, errUnknownPendingGrant):
+		fmt.Fprintln(log, "avm-vm-go:", err)
+		return false
+	case errors.Is(err, os.ErrNotExist):
+		return false
+	case err != nil:
+		fmt.Fprintf(log, "avm-vm-go: 读取待授权标记失败：%v\n", err)
 		return false
 	}
 	screenOnly := pending == grantScreenRepair
@@ -83,7 +147,7 @@ func grantAccess(bundle string, screenOnly bool) error {
 	// 上一轮进程退出后，系统可能还没有释放磁盘。
 	for attempt := 0; attempt < 20; attempt++ {
 		mounted := false
-		err = withDataVolume(disk, func(volume string) error {
+		err = withWritableDataVolume(disk, func(volume string) error {
 			mounted = true
 			return writeGrants(volume, user)
 		})
@@ -223,7 +287,7 @@ type offlineScreenSharingCheck struct {
 }
 
 func checkScreenSharingBeforeBoot(bundle string) (result offlineScreenSharingCheck) {
-	result.err = mountDataVolume(filepath.Join(bundle, "disk.img"), true, func(volume string) error {
+	result.err = withReadOnlyDataVolume(filepath.Join(bundle, "disk.img"), func(volume string) error {
 		volume, err := filepath.EvalSymlinks(volume)
 		if err != nil {
 			return err

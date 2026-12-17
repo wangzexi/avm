@@ -43,6 +43,27 @@ func savePreferences(root string, p preferences) error {
 	return profile.SaveSettings(root, p)
 }
 
+var errUnknownPreference = errors.New("设置请求无效")
+
+func setPreference(root, name string, on bool) error {
+	p := loadPreferences(root)
+	switch name {
+	case "clipboard":
+		p.Clipboard = on
+	case "audio":
+		p.Audio = on
+	case "microphone":
+		p.Microphone = on
+	case "hostControl":
+		p.HostControl = on
+	case "guestControl":
+		p.GuestControl = on
+	default:
+		return errUnknownPreference
+	}
+	return savePreferences(root, p)
+}
+
 func replaceFile(path string, data []byte) error {
 	if err := os.WriteFile(path+".new", data, 0600); err != nil {
 		return err

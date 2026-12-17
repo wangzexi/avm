@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -28,8 +29,15 @@ func fakeGuest(t *testing.T) (root string) {
 func TestSettingsPagesChangeTheProfile(t *testing.T) {
 	root := fakeGuest(t)
 	w := &routingWindow{root: root, home: "/Users/someone"}
-	if got := loadPreferences(root); !got.Clipboard || !got.Audio || !got.Microphone {
-		t.Fatalf("defaults %+v", got)
+	checkPreferenceSwitches(t, root, func(name string, on bool) error {
+		_, err := w.changeSettings(`{"op":"pref","name":` + strconv.Quote(name) + `,"on":` + strconv.FormatBool(on) + `}`)
+		return err
+	})
+	if _, err := w.changeSettings(`{"op":"pref","name":"unknown","on":true}`); err == nil || err.Error() != "设置请求无效" {
+		t.Fatalf("未知偏好的设置结果：%v", err)
+	}
+	if got := loadPreferences(root); got != testDefaultPreferences {
+		t.Fatalf("拒绝未知偏好后保存的配置：%+v", got)
 	}
 	if _, err := w.changeSettings(`{"op":"pref","name":"clipboard","on":false}`); err != nil {
 		t.Fatal(err)
@@ -51,6 +59,33 @@ func TestSettingsPagesChangeTheProfile(t *testing.T) {
 	var kept settings
 	if json.Unmarshal(data, &kept) != nil || kept.MAC != "02:00:00:00:00:01" || string(kept.Hardware) != "hardware" {
 		t.Fatalf("settings lost: %s", data)
+	}
+}
+
+var testDefaultPreferences = preferences{Clipboard: true, Audio: true, Microphone: true, HostControl: true}
+
+func checkPreferenceSwitches(t *testing.T, root string, change func(string, bool) error) {
+	t.Helper()
+	want := testDefaultPreferences
+	if got := loadPreferences(root); got != want {
+		t.Fatalf("偏好默认值：得到 %+v，期望 %+v", got, want)
+	}
+	for _, pref := range []struct {
+		name string
+		want *bool
+	}{
+		{"clipboard", &want.Clipboard}, {"audio", &want.Audio}, {"microphone", &want.Microphone},
+		{"hostControl", &want.HostControl}, {"guestControl", &want.GuestControl},
+	} {
+		for _, on := range []bool{!*pref.want, *pref.want} {
+			if err := change(pref.name, on); err != nil {
+				t.Fatalf("写入 %s=%t：%v", pref.name, on, err)
+			}
+			*pref.want = on
+			if got := loadPreferences(root); got != want {
+				t.Fatalf("写入 %s=%t：得到 %+v，期望 %+v", pref.name, on, got, want)
+			}
+		}
 	}
 }
 

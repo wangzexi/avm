@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -101,8 +102,76 @@ func TestCommandLineRefusesWithoutChanging(t *testing.T) {
 	}
 }
 
+func TestCommandLineDeleteRequiresConfirmationAndStoppedGuest(t *testing.T) {
+	root, run := testCLI(t)
+	bundle := filepath.Join(root, "Guest.vm")
+	if err := os.Mkdir(bundle, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("advanced", "delete"); err == nil {
+		t.Fatal("未确认时删除了子电脑")
+	}
+	lock, err := os.OpenFile(filepath.Join(root, "guest.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("advanced", "delete", "--yes"); err == nil {
+		t.Fatal("持有磁盘锁时删除了子电脑")
+	}
+	if _, err := os.Stat(bundle); err != nil {
+		t.Fatalf("拒绝删除后应保留子电脑：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, deleteMarker)); !os.IsNotExist(err) {
+		t.Fatalf("拒绝删除时不应登记标记：%v", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("advanced", "delete", "--yes"); err != nil || strings.TrimSpace(out) != "已删除" {
+		t.Fatalf("确认删除已关机的子电脑：%q %v", out, err)
+	}
+	if _, err := os.Stat(bundle); !os.IsNotExist(err) {
+		t.Fatalf("确认后应移除子电脑：%v", err)
+	}
+}
+
 func TestCommandLineSwitches(t *testing.T) {
 	root, run := testCLI(t)
+	checkPreferenceSwitches(t, root, func(name string, on bool) error {
+		group := "advanced"
+		if name == "hostControl" || name == "guestControl" {
+			group = "link"
+		}
+		value := "off"
+		if on {
+			value = "on"
+		}
+		out, err := run(group, name, value)
+		if err != nil {
+			return err
+		}
+		want := "已生效"
+		switch {
+		case name == "audio" || name == "microphone":
+			want = "下次启动子电脑生效"
+		case name == "guestControl" && on:
+			want = "已打开。子电脑里的程序现在能完全控制主电脑。"
+		}
+		if strings.TrimSpace(out) != want {
+			t.Fatalf("%s %s 的提示：%s", name, value, strconv.Quote(out))
+		}
+		return nil
+	})
+	if _, err := run("advanced", "unknown", "on"); err == nil {
+		t.Fatal("命令行接受了未知偏好")
+	}
+	if got := loadPreferences(root); got != testDefaultPreferences {
+		t.Fatalf("拒绝未知偏好后保存的配置：%+v", got)
+	}
 	if _, err := run("advanced", "clipboard", "off"); err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +254,16 @@ func TestCommandLineQueuesScreenSharingRepairWhileStopped(t *testing.T) {
 		if got, err := os.ReadFile(marker); err != nil || string(got) != pending {
 			t.Fatalf("现有待授权标记 %q 被覆盖成 %q：%v", pending, got, err)
 		}
+	}
+	const unknown = "screen-repair\n"
+	if err := os.WriteFile(marker, []byte(unknown), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repair(); err == nil || !strings.Contains(err.Error(), "待授权标记内容无法识别") {
+		t.Fatalf("未知待授权标记的登记结果：%v", err)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != unknown {
+		t.Fatalf("未知待授权标记被改写为 %q：%v", got, err)
 	}
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)

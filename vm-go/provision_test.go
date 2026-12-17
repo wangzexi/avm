@@ -12,21 +12,6 @@ import (
 	"testing"
 )
 
-func TestOnlyTheAttachedImageIsEverModified(t *testing.T) {
-	listed := []byte(`{"Containers":[
-	 {"PhysicalStores":[{"DeviceIdentifier":"disk0s2"}],"Volumes":[
-	   {"DeviceIdentifier":"disk3s1","Roles":["System"]},{"DeviceIdentifier":"disk3s5","Roles":["Data"]}]},
-	 {"PhysicalStores":[{"DeviceIdentifier":"disk8s1"}],"Volumes":[{"DeviceIdentifier":"disk9s1","Roles":["xART"]}]},
-	 {"PhysicalStores":[{"DeviceIdentifier":"disk8s2"}],"Volumes":[
-	   {"DeviceIdentifier":"disk10s1","Roles":["System"]},{"DeviceIdentifier":"disk10s5","Roles":["Data"]}]}]}`)
-	if got, err := dataVolume(listed, []string{"disk8", "disk8s1", "disk8s2"}); err != nil || got != "disk10s5" {
-		t.Errorf("got %q %v", got, err)
-	}
-	if got, err := dataVolume(listed, []string{"disk8", "disk8s1"}); err == nil {
-		t.Errorf("chose %q, which is not on the image", got)
-	}
-}
-
 func TestFirstBootDoesNotTracePassword(t *testing.T) {
 	if strings.Contains(string(firstbootScript), "set -x") {
 		t.Fatal("first boot must not trace commands containing the password")

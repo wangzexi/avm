@@ -5,14 +5,11 @@ package main
 import (
 	"bytes"
 	_ "embed"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -43,7 +40,7 @@ func prepareGuestDisk(disk string, who account, password string) error {
 	if err != nil {
 		return fmt.Errorf("缺少随应用提供的子电脑 Agent：%w", err)
 	}
-	return withDataVolume(disk, func(volume string) error {
+	return withWritableDataVolume(disk, func(volume string) error {
 		return writeFirstBoot(volume, agent, who, password)
 	})
 }
@@ -115,119 +112,4 @@ func writeBootDaemon(volume string, scriptArguments ...string) (err error) {
 		return err
 	}
 	return os.WriteFile(at(rootOwned), original, 0644)
-}
-
-func withDataVolume(disk string, use func(mountPoint string) error) error {
-	return mountDataVolume(disk, false, use)
-}
-
-func mountDataVolume(disk string, readOnly bool, use func(mountPoint string) error) (err error) {
-	args := []string{"attach", "-nomount", "-noverify", "-imagekey", "diskimage-class=CRawDiskImage", "-plist"}
-	if readOnly {
-		// 从整张磁盘起就禁止写入，避免自检导致 APFS 或 SQLite 改动磁盘。
-		args = append(args, "-readonly")
-	}
-	attached, err := plistCommand("/usr/bin/hdiutil", append(args, disk)...)
-	if err != nil {
-		return fmt.Errorf("打开子电脑磁盘失败：%w", err)
-	}
-	var image struct {
-		Entities []struct {
-			Device string `json:"dev-entry"`
-		} `json:"system-entities"`
-	}
-	if err := json.Unmarshal(attached, &image); err != nil || len(image.Entities) == 0 {
-		return errors.New("子电脑磁盘没有分区")
-	}
-	var devices []string
-	for _, e := range image.Entities {
-		devices = append(devices, strings.TrimPrefix(e.Device, "/dev/"))
-	}
-	// The shortest name is the whole disk; detaching it detaches the rest.
-	whole := slices.MinFunc(devices, func(a, b string) int { return len(a) - len(b) })
-	defer func() {
-		if out, detach := exec.Command("/usr/bin/hdiutil", "detach", "/dev/"+whole).CombinedOutput(); detach != nil {
-			err = errors.Join(err, fmt.Errorf("关闭子电脑磁盘失败：%s", bytes.TrimSpace(out)))
-		}
-	}()
-	listed, err := plistCommand("/usr/sbin/diskutil", "apfs", "list", "-plist")
-	if err != nil {
-		return err
-	}
-	volume, err := dataVolume(listed, devices)
-	if err != nil {
-		return err
-	}
-	mountPoint, err := os.MkdirTemp("", "avm-guest-disk-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(mountPoint)
-	mount := []string{"mount"}
-	if readOnly {
-		mount = append(mount, "readOnly")
-	}
-	mount = append(mount, "nobrowse", "-mountPoint", mountPoint, volume)
-	if out, err := exec.Command("/usr/sbin/diskutil", mount...).CombinedOutput(); err != nil {
-		return fmt.Errorf("挂载子电脑磁盘失败：%s", bytes.TrimSpace(out))
-	}
-	defer func() {
-		if out, unmount := exec.Command("/usr/sbin/diskutil", "unmount", mountPoint).CombinedOutput(); unmount != nil {
-			err = errors.Join(err, fmt.Errorf("卸载子电脑磁盘失败：%s", bytes.TrimSpace(out)))
-		}
-	}()
-	return use(mountPoint)
-}
-
-// dataVolume picks, from diskutil's list, the data volume of the system that
-// lives on one of the devices. Only the attached image is ever considered, so
-// the host's own volumes cannot be chosen.
-func dataVolume(listed []byte, devices []string) (string, error) {
-	var all struct {
-		Containers []struct {
-			PhysicalStores []struct{ DeviceIdentifier string }
-			Volumes        []struct {
-				DeviceIdentifier string
-				Roles            []string
-			}
-		}
-	}
-	if err := json.Unmarshal(listed, &all); err != nil {
-		return "", err
-	}
-	for _, c := range all.Containers {
-		ours := len(c.PhysicalStores) > 0
-		for _, store := range c.PhysicalStores {
-			ours = ours && slices.Contains(devices, store.DeviceIdentifier)
-		}
-		if !ours {
-			continue
-		}
-		data, system := "", false
-		for _, v := range c.Volumes {
-			if slices.Contains(v.Roles, "Data") {
-				data = v.DeviceIdentifier
-			}
-			system = system || slices.Contains(v.Roles, "System")
-		}
-		if data != "" && system {
-			return data, nil
-		}
-	}
-	return "", errors.New("子电脑磁盘没有 macOS 数据卷")
-}
-
-// plistCommand runs a command that prints a property list and returns it as
-// JSON.
-func plistCommand(name string, args ...string) ([]byte, error) {
-	out, err := exec.Command(name, args...).Output()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return nil, fmt.Errorf("%s: %s", filepath.Base(name), bytes.TrimSpace(exit.Stderr))
-	} else if err != nil {
-		return nil, err
-	}
-	convert := exec.Command("/usr/bin/plutil", "-convert", "json", "-o", "-", "-")
-	convert.Stdin = bytes.NewReader(out)
-	return convert.Output()
 }

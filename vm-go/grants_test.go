@@ -208,8 +208,11 @@ func TestGrantRestartsOnlyOnce(t *testing.T) {
 	if !applyPendingGrant(bundle, never, &log) {
 		t.Fatal("a new guest is not restarted")
 	}
-	if err := os.WriteFile(marker, []byte(grantRestarted), 0600); err != nil {
+	if err := markGrantRestarted(bundle); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "restarted" {
+		t.Fatalf("重启后的待授权标记：%q %v", got, err)
 	}
 	if applyPendingGrant(bundle, never, &log) {
 		t.Error("would restart forever")
@@ -254,5 +257,24 @@ func TestScreenRepairReportsSQLiteWriteFailureWithoutRestart(t *testing.T) {
 		return fmt.Errorf("屏幕共享授权：%w", errNoPermissionRecord)
 	}, &log) || !strings.Contains(log.String(), errNoPermissionRecord.Error()) {
 		t.Fatalf("系统库不存在时应记录错误并继续启动：%s", &log)
+	}
+}
+
+func TestUnknownPendingGrantIsPreserved(t *testing.T) {
+	bundle := t.TempDir()
+	marker := filepath.Join(bundle, grantMarker)
+	const unknown = "screen-repair\n"
+	if err := os.WriteFile(marker, []byte(unknown), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	if applyPendingGrant(bundle, func(string, bool) error {
+		t.Fatal("未知标记不应触发授权")
+		return nil
+	}, &log) || !strings.Contains(log.String(), "待授权标记内容无法识别") {
+		t.Fatalf("未知待授权标记的启动处理：%s", &log)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != unknown {
+		t.Fatalf("未知待授权标记被改写为 %q：%v", got, err)
 	}
 }

@@ -22,9 +22,6 @@ import (
 	"local.avm/vm/internal/update"
 )
 
-// deleteMarker asks the VM process to remove the guest once it has shut down.
-const deleteMarker = "delete-pending"
-
 // settingsState is what the pages outside networking show. Sizes are in GiB.
 // bootedWith is what the running guest was started with, so that the pages can
 // mark the settings that are still waiting for a restart.
@@ -152,22 +149,7 @@ func (w *routingWindow) applySettings(request settingsRequest) error {
 	case "share":
 		return toggleShare(w.root, w.home, request.Path)
 	case "pref":
-		p := loadPreferences(w.root)
-		switch request.Name {
-		case "clipboard":
-			p.Clipboard = request.On
-		case "audio":
-			p.Audio = request.On
-		case "microphone":
-			p.Microphone = request.On
-		case "hostControl":
-			p.HostControl = request.On
-		case "guestControl":
-			p.GuestControl = request.On
-		default:
-			return errors.New("设置请求无效")
-		}
-		return savePreferences(w.root, p)
+		return setPreference(w.root, request.Name, request.On)
 	case "reveal":
 		// The page names one of the two; it never supplies a path.
 		switch request.Name {
@@ -197,32 +179,15 @@ func (w *routingWindow) applySettings(request settingsRequest) error {
 	return errors.New("设置请求无效")
 }
 
-// deleteGuest leaves the removal to the VM process, which holds the disk open
-// until the guest has stopped.
+// 持有磁盘的进程负责关机并收尾。
 func (w *routingWindow) deleteGuest() error {
 	if !w.attached {
 		return errors.New("请从运行中的子电脑打开设置")
 	}
-	if err := os.WriteFile(filepath.Join(w.root, deleteMarker), nil, 0600); err != nil {
+	if err := queueGuestDeletion(w.root); err != nil {
 		return err
 	}
 	return syscall.Kill(os.Getppid(), syscall.SIGTERM)
-}
-
-// removeDeletedGuest finishes a deletion. Only call it after the guest stopped.
-// The network and sharing settings stay for a new guest.
-func removeDeletedGuest(root string) error {
-	marker := filepath.Join(root, deleteMarker)
-	if _, err := os.Stat(marker); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if err := os.Remove(marker); err != nil {
-		return err
-	}
-	_ = os.Remove(filepath.Join(root, personalizeMarker))
-	return os.RemoveAll(filepath.Join(root, "Guest.vm"))
 }
 
 // settingsAction handles what the settings window asks beyond networking and

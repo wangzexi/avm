@@ -169,8 +169,8 @@ func run(opts options) error {
 			fmt.Fprintln(os.Stderr, "记录启动配置:", err)
 		}
 	}
-	// Only a deletion asked for during this run counts.
-	_ = os.Remove(filepath.Join(opts.root, deleteMarker))
+	// 删除必须由本轮运行重新确认。
+	_ = cancelGuestDeletion(opts.root)
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_DGRAM, 0)
 	if err != nil {
 		return err
@@ -265,15 +265,11 @@ func run(opts options) error {
 		stopInput()
 		stopHostControl()
 		stopSharing()
-		if !outcome.clean {
-			_ = os.Remove(filepath.Join(opts.root, deleteMarker))
-			return nil
-		}
-		if err := removeDeletedGuest(opts.root); err != nil {
+		if err := finishGuestDeletion(opts.root, outcome); err != nil {
 			return err
 		}
-		if outcome.restart && quit.Err() == nil {
-			if err := os.WriteFile(filepath.Join(bundle, grantMarker), []byte(grantRestarted), 0600); err != nil {
+		if outcome.clean && outcome.restart && quit.Err() == nil {
+			if err := markGrantRestarted(bundle); err != nil {
 				return err
 			}
 			return errRestart

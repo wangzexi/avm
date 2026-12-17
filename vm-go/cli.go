@@ -174,7 +174,11 @@ func (c cli) advanced(args []string) error {
 	case name == "disk" && len(args) == 2:
 		return c.resize(name, args[1])
 	case name == "repair-screen-sharing" && len(args) == 1:
-		return c.repairScreenSharing()
+		if err := queueScreenSharingRepair(c.w.root); err != nil {
+			return err
+		}
+		fmt.Fprintln(c.out, "已登记屏幕共享授权修复。下次启动子电脑时离线写入，结果见 launcher.log 或启动终端。")
+		return nil
 	case name == "update" && len(args) == 1:
 		version, err := installUpdate()
 		if err != nil {
@@ -190,59 +194,6 @@ func (c cli) advanced(args []string) error {
 		return c.delete(args[1:])
 	}
 	return usage
-}
-
-func (c cli) repairScreenSharing() error {
-	root := c.w.root
-	// 共享锁阻止启动读走标记，也让 avm stop 仍能识别子电脑已关机。
-	lock, err := os.OpenFile(filepath.Join(root, "guest.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return errors.New("请先关闭子电脑，再登记屏幕共享授权修复")
-		}
-		return fmt.Errorf("获取子电脑磁盘锁：%w", err)
-	}
-	bundle := filepath.Join(root, "Guest.vm")
-	info, err := os.Lstat(bundle)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return errors.New("还没有子电脑")
-	case err != nil:
-		return err
-	case !info.IsDir():
-		return errors.New("子电脑目录无效")
-	}
-	marker := filepath.Join(bundle, grantMarker)
-	// 首次配置的标记已包含屏幕共享授权，也负责首次登录后的自动重启。
-	if state, err := os.ReadFile(marker); err == nil {
-		switch string(state) {
-		case "", grantRestarted, grantScreenRepair:
-		default:
-			return errors.New("待授权标记内容无法识别")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	} else {
-		// 并发登记也只会发布完整的修复标记。
-		file, err := os.CreateTemp(bundle, ".grant-pending-")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(file.Name())
-		_, err = file.WriteString(grantScreenRepair)
-		if err := errors.Join(err, file.Close()); err != nil {
-			return err
-		}
-		if err := os.Rename(file.Name(), marker); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintln(c.out, "已登记屏幕共享授权修复。下次启动子电脑时离线写入，结果见 launcher.log 或启动终端。")
-	return nil
 }
 
 func (c cli) json(value any) error {
@@ -638,25 +589,20 @@ func (c cli) share(args []string) error {
 	return nil
 }
 
-// switches names the preferences the command line can turn on and off.
-func switches(p *preferences) map[string]*bool {
-	return map[string]*bool{"clipboard": &p.Clipboard, "audio": &p.Audio, "microphone": &p.Microphone, "hostControl": &p.HostControl, "guestControl": &p.GuestControl}
-}
-
 func (c cli) toggle(name, value string) error {
-	p := loadPreferences(c.w.root)
-	target := switches(&p)[name]
-	if target == nil || (value != "on" && value != "off") {
+	if value != "on" && value != "off" {
 		return errors.New("开关只能是 on 或 off")
 	}
-	*target = value == "on"
-	if err := savePreferences(c.w.root, p); err != nil {
+	on := value == "on"
+	if err := setPreference(c.w.root, name, on); errors.Is(err, errUnknownPreference) {
+		return errors.New("开关只能是 on 或 off")
+	} else if err != nil {
 		return err
 	}
 	switch {
 	case name == "audio" || name == "microphone":
 		fmt.Fprintln(c.out, "下次启动子电脑生效")
-	case name == "guestControl" && *target:
+	case name == "guestControl" && on:
 		fmt.Fprintln(c.out, "已打开。子电脑里的程序现在能完全控制主电脑。")
 	default:
 		fmt.Fprintln(c.out, "已生效")
@@ -774,7 +720,7 @@ func (c cli) delete(args []string) error {
 	if guestPID(c.w.root) != 0 {
 		return errors.New("子电脑开着，先运行 avm stop")
 	}
-	if err := os.WriteFile(filepath.Join(c.w.root, deleteMarker), nil, 0600); err != nil {
+	if err := queueGuestDeletion(c.w.root); err != nil {
 		return err
 	}
 	if err := removeDeletedGuest(c.w.root); err != nil {
