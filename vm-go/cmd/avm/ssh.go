@@ -62,7 +62,7 @@ func guestSSHOptions(executable, root, user string) (sshOptions, error) {
 	}
 	dir := filepath.Join(root, "ssh")
 	options := sshOptions{
-		"ProxyCommand " + shellPath(executable) + profileArgument + " exec -- /usr/bin/nc 127.0.0.1 22",
+		fmt.Sprintf("ProxyCommand %s%s exec -- /usr/bin/nc 127.0.0.1 %d", shellPath(executable), profileArgument, guest.SSHPort),
 		"IdentityFile " + sshQuote(sshPercent(filepath.Join(dir, "id_ed25519"))),
 		"IdentitiesOnly yes",
 		// The command channel reaches only this Mac's own guest, and a guest that

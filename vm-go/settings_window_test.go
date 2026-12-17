@@ -62,6 +62,44 @@ func TestSettingsPagesChangeTheProfile(t *testing.T) {
 	}
 }
 
+func TestTailnetSettingsReplyListsRemoteServices(t *testing.T) {
+	w := routingWindow{root: t.TempDir()}
+	var reply map[string]any
+	listen(func(payload map[string]any) { reply = payload })
+	t.Cleanup(func() { listen(nil) })
+	const settingsAction = 29
+	for _, tc := range []struct{ request, state string }{
+		{`{"op":"get-tailnet"}`, "disabled"},
+		{`{"op":"tailnet","name":"join","on":true}`, "waiting_vm"},
+	} {
+		if err := w.handle(settingsAction, tc.request); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		type service struct {
+			Name string `json:"name"`
+			Port int    `json:"port"`
+		}
+		var page struct {
+			Action  int `json:"action"`
+			Tailnet struct {
+				State          string    `json:"state"`
+				RemoteServices []service `json:"remoteServices"`
+			} `json:"tailnet"`
+		}
+		if err := json.Unmarshal(data, &page); err != nil {
+			t.Fatal(err)
+		}
+		want := []service{{"远程登录（SSH）", 22}, {"屏幕共享", 5900}}
+		if page.Action != settingsAction || page.Tailnet.State != tc.state || !slices.Equal(page.Tailnet.RemoteServices, want) {
+			t.Fatalf("%s 的设置页消息：%s", tc.request, data)
+		}
+	}
+}
+
 var testDefaultPreferences = preferences{Clipboard: true, Audio: true, Microphone: true, HostControl: true}
 
 func checkPreferenceSwitches(t *testing.T, root string, change func(string, bool) error) {

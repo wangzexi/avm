@@ -17,6 +17,7 @@ import (
 	"syscall"
 
 	"local.avm/vm/internal/diskgrow"
+	"local.avm/vm/internal/guest"
 	"local.avm/vm/internal/profile"
 	"local.avm/vm/internal/share"
 	"local.avm/vm/internal/update"
@@ -132,6 +133,16 @@ type settingsRequest struct {
 	Disk   int    `json:"disk"`
 }
 
+const (
+	remoteLoginName   = "远程登录（SSH）"
+	screenSharingName = "屏幕共享"
+)
+
+type remoteService struct {
+	Name string `json:"name"`
+	Port int    `json:"port"`
+}
+
 func (w *routingWindow) changeSettings(input string) (string, error) {
 	var request settingsRequest
 	if len(input) > 8<<10 || json.Unmarshal([]byte(input), &request) != nil {
@@ -201,7 +212,11 @@ func (w *routingWindow) settingsAction(action int, input string) error {
 		op, err = w.changeSettings(input)
 		if op == "tailnet" || op == "get-tailnet" {
 			state, _ := profile.ReadTailnet(w.root, guestPID(w.root) != 0)
-			reply := map[string]any{"action": C.avmActionSettings, "tailnet": state}
+			tailnet := struct {
+				profile.TailnetStatus
+				RemoteServices []remoteService `json:"remoteServices"`
+			}{state, []remoteService{{remoteLoginName, guest.SSHPort}, {screenSharingName, guest.ScreenSharingPort}}}
+			reply := map[string]any{"action": C.avmActionSettings, "tailnet": tailnet}
 			if err != nil {
 				reply["message"] = err.Error()
 			}

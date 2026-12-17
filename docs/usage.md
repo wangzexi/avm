@@ -42,11 +42,13 @@ avm network destination remove 公司内网 --json
 
 ## 远程访问
 
-在「互联互通」启用 Tailscale，并在主电脑浏览器登录。有权限的设备可用屏幕共享或 SSH 客户端连接节点名或地址，用子电脑用户名与安装时设定的密码登录。以前创建的子电脑可在自身的「系统设置 → 通用 → 共享」里启用对应服务。AVM 的账号记录不保存可供查看的密码，修改密码请用子电脑的系统设置。
+在「互联互通 → 远程连接」可查看子电脑的远程登录（SSH，端口 22）和屏幕共享（VNC，端口 5900）。外部设备只能通过 Tailscale 网络连入。请在「互联互通」启用 Tailscale，在主电脑浏览器登录，并在需要时等待管理员批准此设备。Tailscale 未连接时，外部设备无法连入。
+
+Tailscale 连接后，设置页显示节点名和地址。获准的设备可用 SSH 或屏幕共享客户端连接，用子电脑的用户名和创建时设定的密码登录。若子电脑的对应服务未开启，可在子电脑的「系统设置 → 通用 → 共享」里开启。AVM 的账号记录不保存可供查看的密码，修改密码请用子电脑的系统设置。
 
 要让获准的另一台设备使用相同线路，在设置里打开「允许其他设备从这里上网」，在 Tailscale 后台批准，再从客户端选用该出口。子电脑须开机，主电脑保持唤醒。Tailscale 出口支持 IPv4 TCP 和 DNS，语音和视频等依赖的非 DNS UDP 无法经这个出口转发。[Tailscale 接入](design/tailnet-integration.md)
 
-从主电脑可直接运行 `avm ssh`，也可传 SSH 选项和命令，例如 `avm ssh -t -- top`。需要打开「主电脑 AI 可以操作子电脑」并在子电脑启用远程登录，Agent 须已可用。AVM 为主电脑上的 profile 生成客户端密钥并在子电脑授权。`avm ssh-config` 会输出配置，可自行加到 `~/.ssh/config` 后用 `ssh avm`。[主电脑 SSH 设计](design/remote-access.md#从主电脑连接-ssh)
+主电脑可通过本地命令通道运行 `avm ssh`，无需连接 Tailscale。需要打开「主电脑 AI 可以操作子电脑」并在子电脑启用远程登录，Agent 须已可用。也可以传 SSH 选项和命令，例如 `avm ssh -t -- top`。AVM 为主电脑上的 profile 生成客户端密钥并在子电脑授权。`avm ssh-config` 会输出配置，可自行加到 `~/.ssh/config` 后用 `ssh avm`。[主电脑 SSH 设计](design/remote-access.md#从主电脑连接-ssh)
 
 ## 命令行
 

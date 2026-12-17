@@ -14,6 +14,11 @@ import (
 // maxOutput bounds what Exec may keep in the host's memory.
 const maxOutput = 8 << 20
 
+const (
+	SSHPort           = 22
+	ScreenSharingPort = 5900
+)
+
 type Reply struct {
 	Status int
 	Output []byte

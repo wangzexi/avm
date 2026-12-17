@@ -76,6 +76,7 @@ h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); 
 #tailnetDetails > summary { cursor:pointer; list-style:none; border-top:1px solid var(--line); font-size:13px; color:var(--text-2); }
 #tailnetDetails > .row { border-top:1px solid var(--line); }
 #tailnetIPs { user-select:text; -webkit-user-select:text; }
+#remoteServices + .row { border-top:1px solid var(--line); }
 .row.sub b { font-size:13px; font-weight:400; }
 .row input[type=number] { width:76px; border:1px solid var(--line); border-radius:var(--r-s); padding:4px 8px; background:var(--soft); text-align:right; font-variant-numeric:tabular-nums; }
 .row .unit { flex:none; width:24px; color:var(--text-2); }
@@ -449,6 +450,17 @@ body.setup > nav, body.setup > .page { display:none !important; }
         <div class="row sub" id="tailnetIPsRow" hidden><div><b>Tailscale IP</b><small id="tailnetIPs" class="where"></small></div></div>
         <button class="action danger" id="tailnetForget">退出登录</button>
       </details>
+    </div>
+    <div id="remoteConnection" hidden>
+      <h2>远程连接</h2>
+      <div class="card">
+        <div id="remoteServices"></div>
+        <div class="row"><div>
+          <small id="remoteAddress" class="where" hidden></small>
+          <small id="remoteStatus" aria-live="polite"></small>
+          <small>子电脑登录后，如果已开启「主电脑 AI 可以操作子电脑」，可在主电脑运行 <code>avm ssh</code>。</small>
+        </div></div>
+      </div>
     </div>
   </div>
 </section>
@@ -1567,6 +1579,29 @@ function showTailnet(state) {
   $('tailnetIPs').textContent = (state.ips || []).join('、');
   $('tailnetLogin').hidden = !state.enabled || !state.loginAvailable;
   $('tailnetLogout').hidden = connected || !loggedIn;
+
+  $('remoteConnection').hidden = !state.remoteServices?.length;
+  if ($('remoteConnection').hidden) return;
+  $('remoteServices').replaceChildren(...state.remoteServices.map(({name, port}) => {
+    const row = make('div', '', 'row'), label = make('div');
+    label.append(make('b', name));
+    row.append(label, make('span', `端口 ${port}`));
+    return row;
+  }));
+  const address = [state.name, ...(state.ips || [])].filter(Boolean).join(' · ');
+  const remoteReady = connected && address && state.error !== 'host_addresses_unavailable';
+  const destination = $('remoteAddress'), remoteStatus = $('remoteStatus');
+  const remoteAddress = remoteReady ? address : '';
+  destination.hidden = !remoteReady;
+  if (destination.textContent !== remoteAddress) destination.textContent = remoteAddress;
+  const pending = ({
+    login_required: '请先登录 Tailscale，外部设备才能连入。',
+    device_approval: '请等待管理员批准此设备，外部设备才能连入。',
+  })[state.state] || 'Tailscale 尚不可用，无法从外部连入。';
+  const note = !state.enabled ? '未启用 Tailscale，无法从外部连入。' : remoteReady
+    ? '获准的 Tailscale 设备可用 SSH 或屏幕共享客户端连接上方节点名或地址，并用子电脑的用户名和创建时设定的密码登录。'
+    : pending;
+  if (remoteStatus.textContent !== note) remoteStatus.textContent = note;
 }
 const tailnetAction = (name, on) => sendSetting({op:'tailnet', name, on});
 $('tailnetJoin').onchange = e => tailnetAction('join', e.target.checked);
