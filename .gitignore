@@ -3,12 +3,8 @@ target/
 *.ipsw
 *.img
 logs/*
-!logs/.gitkeep
 .DS_Store
 README.md.bak-*
-
-app/.build/
-
 
 /dist/
 

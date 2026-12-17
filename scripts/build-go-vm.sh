@@ -2,7 +2,6 @@
 set -eu
 cd "${0:A:h}/.."
 source scripts/dev-build-env.sh
-gateway_tags=$(<scripts/gateway-tags)
 bundle="${1:-$HOME/.avm-dev/AVM-Dev.app}"
 mode="${2:-debug}"
 variant="${3:-development}"
@@ -20,15 +19,10 @@ resources="$bundle/Contents/Resources/bootstrap"
 # the key they are signed with. Without them the build never updates itself.
 version="${AVM_VERSION:-0.0.0}"
 update_flags="-X local.avm/vm/internal/update.version=$version -X local.avm/vm/internal/update.repository=${AVM_REPOSITORY:-} -X local.avm/vm/internal/update.publicKey=${AVM_UPDATE_KEY:-}"
-swift_flags=()
-if [[ -n ${AVM_BUILD_STATE:-} ]]; then
-  swift_flags=(--cache-path "$AVM_BUILD_STATE/swift-cache" --config-path "$AVM_BUILD_STATE/swift-config" --security-path "$AVM_BUILD_STATE/swift-security")
-fi
 mkdir -p "$bundle/Contents/MacOS" "$resources"
 install -m 644 app/AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
 install -m 644 README.md "$bundle/Contents/Resources/README.md"
-(cd app && swift build "${swift_flags[@]}" -c "$mode" --product avm-agent)
-guest_bin="$(cd app && swift build "${swift_flags[@]}" -c "$mode" --show-bin-path)/avm-agent"
+guest_bin=$(build_swift_agent "$mode")
 install -m 755 "$guest_bin" scripts/install-guest-agent.sh 'scripts/Install Guest Agent.command' "$resources/"
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -50,7 +44,7 @@ PLIST
 print -r -- "$version" > "$bundle/Contents/Resources/version"
 (cd vm-go && go build -mod=readonly -trimpath -ldflags "$update_flags" -o "$bundle/Contents/MacOS/avm-vm-go" .)
 install -m 755 "$bundle/Contents/MacOS/avm-vm-go" "$bundle/Contents/MacOS/avm-network"
-(cd gateway && GOEXPERIMENT=nojsonv2 go build -mod=readonly -trimpath -tags "$gateway_tags" -o "$bundle/Contents/MacOS/avm-gateway" .)
+scripts/gateway-go.sh build -mod=readonly -trimpath -o "$bundle/Contents/MacOS/avm-gateway" .
 (cd vm-go && go build -mod=readonly -trimpath -ldflags "-X main.variant=$variant" -o "$bundle/Contents/MacOS/avm" ./cmd/avm)
 # The settings window asks Apple which macOS to download, which needs the
 # entitlement too.

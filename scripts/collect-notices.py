@@ -5,14 +5,18 @@ import subprocess
 import sys
 
 TEMPLATE = "{{with .Module}}{{if not .Main}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}{{end}}"
-GATEWAY_TAGS = pathlib.Path(__file__).with_name("gateway-tags").read_text().strip()
-BUILDS = (("vm-go", [".", "./cmd/avm"]), ("gateway", ["-tags", GATEWAY_TAGS, "."]))
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BUILDS = (
+    (["go", "-C", "vm-go"], [".", "./cmd/avm"]),
+    ([str(ROOT / "scripts/gateway-go.sh")], ["."]),
+)
 NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT", "PATENTS")
 
 modules = set()
-for directory, packages in BUILDS:
+for command, packages in BUILDS:
     modules.update(subprocess.check_output(
-        ["go", "list", "-mod=readonly", "-deps", "-f", TEMPLATE, *packages], cwd=directory, text=True
+        [*command, "list", "-mod=readonly", "-deps", "-f", TEMPLATE, *packages],
+        cwd=ROOT, text=True,
     ).splitlines())
 
 destination = pathlib.Path(sys.argv[1])

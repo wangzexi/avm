@@ -40,6 +40,7 @@ verify_app() {
   test -s "$app/Contents/Resources/ThirdParty/INDEX.txt"
 }
 bundle="$stage/avm.app"
+source scripts/dev-build-env.sh
 scripts/build-go-vm.sh "$bundle" release distribution
 python3 scripts/collect-notices.py "$bundle/Contents/Resources/ThirdParty"
 for component in "$bundle"/Contents/MacOS/{avm-vm-go,avm-network,avm-gateway} "$bundle/Contents/Resources/bootstrap/avm-agent"; do

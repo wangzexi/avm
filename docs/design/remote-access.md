@@ -8,7 +8,7 @@
 
 屏幕共享的连接和账号认证可以成功，macOS 隐私控制（TCC）仍会分别检查系统组件的录屏和模拟输入权限。缺少 `kTCCServiceScreenCapture` 时远程画面会黑屏，缺少 `kTCCServicePostEvent` 时远程键鼠无法操作。AVM 以 [`screenSharingGrants` 清单](../../vm-go/grants.go)为准，给 `com.apple.screensharing.agent` 和 `com.apple.screensharing.daemon` 各写这两项，并按同一清单自检。
 
-首启脚本启用屏幕共享服务。为在无需用户操作的首次配置中写入系统授权，AVM 等首次登录生成权限库，再通过 `grant-pending` 触发一次自动重启。启动进程持有磁盘锁，在开机前挂载数据卷并写入系统 TCC.db，同时单独处理共享目录权限。子电脑运行时，系统 TCC.db 受 macOS 保护，AVM 使用的命令通道以普通登录用户运行。服务的启用命令没有为这两项权限提供受支持的自动授权接口，因此 AVM 在关机时写盘，等 macOS 启动后加载记录。[首启与磁盘锁](first-launch.md) · [macOS TCC 数据库保护](https://www.microsoft.com/en-us/security/blog/2022/01/10/new-macos-vulnerability-powerdir-could-lead-to-unauthorized-user-data-access/)
+子电脑运行时，系统 TCC.db 受 macOS 保护，AVM 使用的命令通道以普通登录用户运行。屏幕共享服务的启用命令没有为这两项权限提供受支持的自动授权接口，因此 AVM 在子电脑关机时写盘，由 macOS 在启动时加载记录。[安装和首次登录](first-launch.md#安装和首次登录) · [macOS TCC 数据库保护](https://www.microsoft.com/en-us/security/blog/2022/01/10/new-macos-vulnerability-powerdir-could-lead-to-unauthorized-user-data-access/)
 
 ### 自检与修复
 

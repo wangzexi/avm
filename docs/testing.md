@@ -8,17 +8,30 @@
 zsh -lc scripts/check.sh
 ```
 
-自动检查离线运行，无需启动子电脑。包括 Go 单元测试、网关测试、子电脑 Agent 安装和命令通道测试、网络设置页渲染，以及 Node 运行的线路编辑和 Tailscale 设置测试（没装 Node 时跳过）。
+自动检查无需启动子电脑。首次运行会通过构建工具准备缺少的依赖，测试使用本地夹具和假服务。检查包括 Go 单元测试、网关测试、子电脑 Agent 安装和命令通道测试、网络设置页渲染，以及 Node 运行的线路编辑和 Tailscale 设置测试（没装 Node 时跳过）。
 
-网关用内存虚拟设备、socketpair 和回环假代理验证 Tailscale 收包、端口转发、ACL、出口分流与 DNS，无需登录。
+网关用内存虚拟设备、socketpair 和回环假代理验证 Tailscale 收包、端口转发、ACL、出口分流与 DNS，无需登录。网关先跑全量普通测试，再跑竞态测试并核对两轮实际执行的用例差集。
 
 ### 网络设置页渲染
 
 在 macOS 上运行 `scripts/check-page.sh`。也可以用 `scripts/check-page.sh --output-dir .build-state/page-preview` 保存预览。每种状态和外观会输出一张 PNG 和一份包含渲染后 DOM、页面文字、计算样式与断言结果的 JSON。WebKit 无法截图时仍保留 JSON。`.build-state/` 已被 Git 忽略。
 
-测试用 macOS 自带的 WKWebView 离屏加载设置页原文件，以默认窗口尺寸 1060 × 640 分别渲染深色和浅色。两种外观都使用假节点和订阅渲染分流编辑器，再用只剩内置「直连」的夹具渲染欢迎页。夹具每次从 Go 的 `routingWindow.publish` 导出，预设、目的地分行、目标库和各行线路都走设置窗口的发布路径。导出时使用已缓存的 `vm-go` 模块依赖。页面发出的消息由测试程序接收，整个过程无需 Node、外网或运行中的子电脑。
+测试用 macOS 自带的 WKWebView 离屏加载设置页原文件，以默认窗口尺寸 1060 × 640 分别渲染深色和浅色。两种外观都使用假节点和订阅渲染分流编辑器，再用只剩内置「直连」的夹具渲染欢迎页。夹具从 Go 的 `routingWindow.publish` 导出，预设、目的地分行、目标库和各行线路都走设置窗口的发布路径。`scripts/check.sh` 在常规 `vm-go` 测试里生成夹具，再交给 WebKit。单独运行 `scripts/check-page.sh` 时，脚本用当前 Go 环境已缓存的 `vm-go` 依赖离线生成夹具。页面发出的消息由测试程序接收，渲染无需 Node、外网或运行中的子电脑。
 
 断言检查每行的目的地文字与分行、Claude 行的节点和跳数、Grok 等未放置的目的地是否在目标库、UDP 菱形和网站圆点的计算样式、欢迎页与输入控件、深浅外观是否生效、脚本异常和 `console.error`，以及示例文字的横向溢出。分流图本身可以横向滚动。截图仅供人工查看。缩放后的排版、拖拽手感和像素细节留给人工预览，真实网络分流单独验收。
+
+### 开发包的代理回滚测试
+
+把本次构建的开发包路径传给 `tests/ai-cli-control.py`。
+
+```sh
+mkdir -p .build-state
+stage=$(mktemp -d "$PWD/.build-state/cli-smoke.XXXXXXXX")
+AVM_BUILD_STATE="$PWD/.build-state" scripts/build-go-vm.sh "$stage/avm.app" debug development
+python3 tests/ai-cli-control.py "$stage/avm.app"
+```
+
+测试在临时配置目录中启动包内网关，通过 socketpair 模拟网卡，用子电脑 Agent 替身返回出口探测结果。它检查成功应用、探测失败后的退出码，以及配置文件和网关实际加载哈希的恢复。
 
 ## 待人工验收
 

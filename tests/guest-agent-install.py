@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 
-with tempfile.TemporaryDirectory(dir="logs") as scratch:
+with tempfile.TemporaryDirectory(prefix="guest-agent-install-") as scratch:
     fixture = Path(scratch).resolve()
     home = fixture / "Guest User"
     shutil.copy("scripts/install-guest-agent.sh", fixture)
@@ -43,6 +43,7 @@ esac
     previous = plist.read_bytes()
     assert plistlib.loads(previous)["ProgramArguments"] == [str(agent)]
     assert agent.read_bytes() == b"first agent"
+    assert (home / "loaded").is_file()
 
     source_agent.write_bytes(b"second agent")
     (home / "reject-once").touch()
@@ -63,5 +64,6 @@ esac
 
     subprocess.run(command, env=env, check=True, capture_output=True)
     assert agent.read_bytes() == b"second agent"
+    assert (home / "loaded").is_file()
 
 print("PASS: Guest Agent registration, rollback on rejection or TERM, and successful retry")
