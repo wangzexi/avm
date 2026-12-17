@@ -144,6 +144,23 @@ func usedNodes(inUse []map[string]Rule) map[string]bool {
 	return used
 }
 
+// KeepDraftNodes 保留订阅刷新提交时尚未保存的草稿引用。
+func (p *Plan) KeepDraftNodes(before []Node, drafts map[string]Rule) {
+	if len(before) == 0 {
+		return
+	}
+	used := usedNodes([]map[string]Rule{drafts})
+	for _, n := range p.Nodes {
+		delete(used, n.ID)
+	}
+	for _, n := range before {
+		if used[n.ID] && p.Link(n.Source) != "" {
+			n.Missing = true
+			p.Nodes = append(p.Nodes, n)
+		}
+	}
+}
+
 // Subscription is what the page may know about a saved link: never the link.
 type Subscription struct {
 	ID   string `json:"id"`

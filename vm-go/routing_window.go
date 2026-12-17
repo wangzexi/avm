@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,8 +61,11 @@ type routingWindow struct {
 	exits   map[string]string
 	pending map[string]bool
 	// delays is how long each node last took to answer, in milliseconds.
-	delays    map[string]int
-	detection *nodeDetection
+	delays          map[string]int
+	detection       *nodeDetection
+	openingReadings *nodeReadings
+	openingMeasured time.Time
+	refreshRemoved  []plan.Node
 }
 
 func (w *routingWindow) handle(action int, input string) error {
@@ -91,8 +95,7 @@ func (w *routingWindow) handle(action int, input string) error {
 	if action == actionReady {
 		// After the page has been sent the nodes.
 		defer func() {
-			// All of them again: how fast a node answers changes.
-			go w.measureNodes(true)
+			w.processes.start(func(ctx context.Context) { w.refreshAndMeasure(ctx, os.Stderr) })
 			if w.firstRun {
 				go w.show(idle(w.root))
 			}
@@ -183,9 +186,11 @@ func (w *routingWindow) open() error {
 }
 
 const (
-	actionReady   = C.avmActionReady
-	actionLayout  = 36
-	actionRestore = 37
+	actionReady                  = C.avmActionReady
+	actionLayout                 = 36
+	actionRestore                = 37
+	actionSubscriptionsRefreshed = 38
+	openingMeasurementsMaxAge    = 10 * time.Minute
 )
 
 type rulesRequest struct {
@@ -241,7 +246,10 @@ func (w *routingWindow) editRules(input string) {
 		case request.Rules == nil:
 			message = "线路配置无效"
 		default:
-			if err := w.change(func() { w.body.Rules = request.Rules }); err != nil {
+			if err := w.change(func() {
+				w.body.KeepDraftNodes(w.refreshRemoved, request.Rules)
+				w.body.Rules = request.Rules
+			}); err != nil {
 				message = err.Error()
 			} else {
 				message = "线路已保存，等待网关加载"
@@ -255,11 +263,16 @@ func (w *routingWindow) restoreDefault(ctx context.Context) string {
 	w.mu.Lock()
 	err := w.reload()
 	hash := w.hash
+	readings := w.openingReadings
+	useOpening := readings != nil && len(readings.exits) > 0 && time.Since(w.openingMeasured) < openingMeasurementsMaxAge &&
+		readings.nodeHash == nodeHash(w.body.Nodes)
 	w.mu.Unlock()
 	if err != nil {
 		return err.Error()
 	}
-	readings := w.detectNodes(ctx, true, true)
+	if !useOpening {
+		readings = w.detectNodes(ctx, true, true)
+	}
 	if readings == nil || len(readings.exits) == 0 {
 		return "节点都没连上，暂时没法恢复默认"
 	}
@@ -269,7 +282,7 @@ func (w *routingWindow) restoreDefault(ctx context.Context) string {
 		return err.Error()
 	}
 	// 订阅更新可能保留节点 ID 却换掉地址，检测期间改过的配置需要重试。
-	if readings.hash != hash || w.hash != hash {
+	if w.hash != hash || (!useOpening && readings.hash != hash) {
 		return "检测期间线路配置已变更，请重新恢复默认"
 	}
 	next := plan.Plan{Nodes: w.body.Nodes, Destinations: w.body.Destinations}
@@ -372,6 +385,8 @@ func (w *routingWindow) subscribe(input string) {
 		}
 		if err != nil {
 			message = "没有删除：" + err.Error()
+		} else {
+			w.refreshRemoved = slices.DeleteFunc(w.refreshRemoved, func(n plan.Node) bool { return n.Source == request.ID })
 		}
 		w.publish(C.avmActionSubscribe, message)
 		return
@@ -510,7 +525,7 @@ func (w *routingWindow) publish(action int, message string) {
 		payload["nodes"], payload["presets"] = nodes, w.body.Presets()
 		if layout, err := w.body.EditorLayout(); err == nil {
 			payload["layout"] = layout
-		} else if message == "" {
+		} else if message == "" && action != actionSubscriptionsRefreshed {
 			payload["message"] = err.Error()
 		}
 		payload["exits"], payload["pending"], payload["delays"] = w.exits, w.pending, w.delays

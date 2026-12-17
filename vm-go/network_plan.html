@@ -562,6 +562,7 @@ function toast(message, undo) {
 }
 // 图上的改动停手一秒后自动保存生效。saved 是当前生效的线路，previous 供撤销用。
 let saveTimer = 0, saved = null, previous = null;
+let savesPending = 0, refreshWaitingForSave = false;
 function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 1000);
@@ -570,6 +571,7 @@ function save() {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = 0;
+  savesPending++;
   send('save', {rules:JSON.stringify({rules})});
 }
 function useLayout(next) {
@@ -1401,6 +1403,13 @@ window.avmPlanUpdate = data => {
     if (gatewayState === '网关已阻断') { if (data.subscriptions?.length || subscriptions.length) toast('网络没连上'); }
     else if (data.action === 26) setTimeout(measure, 500);
   }
+  if (data.action === 25 && savesPending) savesPending--;
+  if (data.action === 38 && dirty) refreshWaitingForSave = true;
+  // 最后一份草稿的保存应答会带回它仍引用的节点。
+  if (refreshWaitingForSave && (data.action === 38 || data.action === 25 && (saveTimer || savesPending))) {
+    updateBadges(); return;
+  }
+  if (data.action === 25 || data.action === 37) refreshWaitingForSave = false;
   if (data.action === 28) {
     loading(false);
     $('status').textContent = data.message;

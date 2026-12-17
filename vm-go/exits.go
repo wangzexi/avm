@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"local.avm/vm/internal/plan"
+	"local.avm/vm/internal/profile"
 )
 
 // exitsName holds the country each node was last seen to leave from. It is kept
@@ -80,9 +81,15 @@ type nodeDetection struct {
 }
 
 type nodeReadings struct {
-	exits  map[string]string
-	delays map[string]int
-	hash   string
+	exits    map[string]string
+	delays   map[string]int
+	hash     string
+	nodeHash string
+}
+
+func nodeHash(nodes []plan.Node) string {
+	data, _ := json.Marshal(nodes)
+	return profile.Hash(data)
 }
 
 func (w *routingWindow) measureNodes(all bool, only ...string) bool {
@@ -107,11 +114,20 @@ func (w *routingWindow) detectNodes(ctx context.Context, all, restoring bool, on
 		}
 		done := w.detection.done
 		w.mu.Unlock()
-		<-done
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil
+		}
 		w.mu.Lock()
+	}
+	if ctx.Err() != nil {
+		w.mu.Unlock()
+		return nil
 	}
 	w.detection = round
 	readings.hash = w.hash
+	readings.nodeHash = nodeHash(w.body.Nodes)
 	var unknown []plan.Node
 	if !restoring && (len(only) == 0 || slices.Contains(only, plan.Direct)) {
 		unknown = append(unknown, plan.Node{ID: plan.Direct})

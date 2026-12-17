@@ -96,6 +96,27 @@ type windowProcesses struct {
 	running sync.WaitGroup
 }
 
+func (p *windowProcesses) start(work func(context.Context)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
+	ctx := p.contextLocked()
+	p.running.Add(1)
+	go func() {
+		defer p.running.Done()
+		work(ctx)
+	}()
+}
+
+func (p *windowProcesses) contextLocked() context.Context {
+	if p.ctx == nil {
+		p.ctx, p.cancel = context.WithCancel(context.Background())
+	}
+	return p.ctx
+}
+
 func (p *windowProcesses) run(timeout time.Duration, program string, args ...string) ([]byte, error) {
 	return p.runContext(context.Background(), timeout, program, args...)
 }
@@ -109,13 +130,10 @@ func (p *windowProcesses) runContext(parent context.Context, timeout time.Durati
 		p.mu.Unlock()
 		return nil, context.Canceled
 	}
-	if p.ctx == nil {
-		p.ctx, p.cancel = context.WithCancel(context.Background())
-	}
 	if deadline, ok := parent.Deadline(); ok {
 		timeout = min(timeout, time.Until(deadline))
 	}
-	ctx, cancel := context.WithTimeout(p.ctx, timeout)
+	ctx, cancel := context.WithTimeout(p.contextLocked(), timeout)
 	stop := context.AfterFunc(parent, cancel)
 	p.running.Add(1)
 	p.mu.Unlock()
@@ -186,7 +204,10 @@ func runRouting(opts options, attached, firstRun bool) error {
 	if err != nil {
 		return err
 	}
-	window := &routingWindow{root: opts.root, gateway: opts.gateway, config: config, home: home, attached: attached, firstRun: firstRun}
+	work, cancelWork := context.WithCancel(quit)
+	defer cancelWork()
+	window := &routingWindow{root: opts.root, gateway: opts.gateway, config: config, home: home, attached: attached, firstRun: firstRun,
+		processes: windowProcesses{ctx: work, cancel: cancelWork}}
 	actions := &routingActions{window: window, quit: stop}
 	if attached {
 		actions.parent = os.Getppid()
