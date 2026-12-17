@@ -97,6 +97,13 @@ type windowProcesses struct {
 }
 
 func (p *windowProcesses) run(timeout time.Duration, program string, args ...string) ([]byte, error) {
+	return p.runContext(context.Background(), timeout, program, args...)
+}
+
+func (p *windowProcesses) runContext(parent context.Context, timeout time.Duration, program string, args ...string) ([]byte, error) {
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -105,11 +112,16 @@ func (p *windowProcesses) run(timeout time.Duration, program string, args ...str
 	if p.ctx == nil {
 		p.ctx, p.cancel = context.WithCancel(context.Background())
 	}
+	if deadline, ok := parent.Deadline(); ok {
+		timeout = min(timeout, time.Until(deadline))
+	}
 	ctx, cancel := context.WithTimeout(p.ctx, timeout)
+	stop := context.AfterFunc(parent, cancel)
 	p.running.Add(1)
 	p.mu.Unlock()
 	defer p.running.Done()
 	defer cancel()
+	defer stop()
 	output, err := exec.CommandContext(ctx, program, args...).Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

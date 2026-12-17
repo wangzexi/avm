@@ -3,6 +3,7 @@ package plan
 import (
 	"maps"
 	"slices"
+	"sort"
 )
 
 var (
@@ -17,12 +18,8 @@ var (
 // Enough that one failing node does not matter, few enough to remove by hand.
 const autoFillNodes = 2
 
-// AutoFill routes a layout whose AI and other traffic nobody has set up yet,
-// so that adding a subscription is enough to get online. exits maps a node to
-// the country it was seen to leave from; nodes without one did not answer and
-// are not used. drafts are the rules on screen that have not been applied.
-// Rules already set are left alone, and it reports whether it filled anything.
-func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
+// AutoFill 只为尚未设置 AI 和其他线路的布局分配已探测到出口的节点。
+func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string, delays map[string]int) bool {
 	rules := map[string]Rule{}
 	maps.Copy(rules, p.Rules)
 	maps.Copy(rules, drafts)
@@ -50,11 +47,15 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	in := func(country string) []string {
 		var ids []string
 		for _, n := range reachable {
-			if exits[n.ID] == country && len(ids) < autoFillNodes {
+			if exits[n.ID] == country {
 				ids = append(ids, n.ID)
 			}
 		}
-		return ids
+		sort.SliceStable(ids, func(i, j int) bool {
+			a, b := delays[ids[i]], delays[ids[j]]
+			return a > 0 && (b <= 0 || a < b)
+		})
+		return ids[:min(len(ids), autoFillNodes)]
 	}
 	best := func(preferred, refused []string) []string {
 		for _, country := range preferred {
@@ -83,11 +84,9 @@ func (p *Plan) AutoFill(drafts map[string]Rule, exits map[string]string) bool {
 	return true
 }
 
-// IsDefault reports that restoring the default would change nothing on the
-// page. Without a node that answers there is no default to compare with.
-func (p Plan) IsDefault(exits map[string]string) bool {
-	trial := Plan{Nodes: p.Nodes}
-	if !trial.AutoFill(nil, exits) {
+func (p Plan) IsDefault(exits map[string]string, delays map[string]int) bool {
+	trial := Plan{Nodes: p.Nodes, Destinations: p.Destinations}
+	if !trial.AutoFill(nil, exits, delays) {
 		return false
 	}
 	want, err := trial.Layout()

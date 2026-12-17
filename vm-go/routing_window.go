@@ -56,12 +56,12 @@ type routingWindow struct {
 	hash                string
 	previewDestinations atomic.Pointer[[]plan.Destination]
 	// exits maps a node to the country it leaves from; pending are the nodes
-	// being looked at. detection lets one round run at a time.
+	// being looked at.
 	exits   map[string]string
 	pending map[string]bool
 	// delays is how long each node last took to answer, in milliseconds.
 	delays    map[string]int
-	detection sync.Mutex
+	detection *nodeDetection
 }
 
 func (w *routingWindow) handle(action int, input string) error {
@@ -183,8 +183,9 @@ func (w *routingWindow) open() error {
 }
 
 const (
-	actionReady  = C.avmActionReady
-	actionLayout = 36
+	actionReady   = C.avmActionReady
+	actionLayout  = 36
+	actionRestore = 37
 )
 
 type rulesRequest struct {
@@ -223,14 +224,20 @@ func (w *routingWindow) editRules(input string) {
 		}
 		send(payload)
 		return
+	case request.Default:
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		message := w.restoreDefault(ctx)
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.publish(actionRestore, message)
+		return
 	}
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if message == "" {
 		switch {
-		case request.Default:
-			message = w.restoreDefault()
 		case request.Rules == nil:
 			message = "线路配置无效"
 		default:
@@ -244,22 +251,51 @@ func (w *routingWindow) editRules(input string) {
 	w.publish(C.avmActionSave, message)
 }
 
-// restoreDefault routes as a first subscription would. Without a node that
-// answers there is nothing to route through, so the plan is left as it was.
-func (w *routingWindow) restoreDefault() string {
-	if trial := (plan.Plan{Nodes: w.body.Nodes}); !trial.AutoFill(nil, w.exits) {
-		return "节点都还没连上，暂时没法恢复默认"
+func (w *routingWindow) restoreDefault(ctx context.Context) string {
+	w.mu.Lock()
+	err := w.reload()
+	hash := w.hash
+	w.mu.Unlock()
+	if err != nil {
+		return err.Error()
 	}
-	// Filled again inside, as the nodes may have been read anew.
-	if err := w.change(func() {
-		next := plan.Plan{Nodes: w.body.Nodes}
-		if next.AutoFill(nil, w.exits) {
-			w.body.Rules = next.Rules
-		}
-	}); err != nil {
+	readings := w.detectNodes(ctx, true, true)
+	if readings == nil || len(readings.exits) == 0 {
+		return "节点都没连上，暂时没法恢复默认"
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := w.reload(); err != nil {
+		return err.Error()
+	}
+	// 订阅更新可能保留节点 ID 却换掉地址，检测期间改过的配置需要重试。
+	if readings.hash != hash || w.hash != hash {
+		return "检测期间线路配置已变更，请重新恢复默认"
+	}
+	next := plan.Plan{Nodes: w.body.Nodes, Destinations: w.body.Destinations}
+	if !next.AutoFill(nil, readings.exits, readings.delays) {
+		return "节点都没连上，暂时没法恢复默认"
+	}
+	before := w.body.Rules
+	w.body.Rules = next.Rules
+	if err := w.commit(); err != nil {
+		w.body.Rules = before
 		return err.Error()
 	}
 	return "线路已保存，等待网关加载"
+}
+
+func (w *routingWindow) reload() error {
+	current, err := savedHash(w.config)
+	if err != nil || current == w.hash {
+		return err
+	}
+	body, err := plan.Load(w.config)
+	if err != nil {
+		return err
+	}
+	w.body, w.hash = body, current
+	return nil
 }
 
 // change edits the plan and saves it, or leaves it as it was. What the node
@@ -268,12 +304,8 @@ func (w *routingWindow) restoreDefault() string {
 // on since it was read, by the daily refresh or the command line, so it is read
 // again before editing.
 func (w *routingWindow) change(edit func()) error {
-	if current, err := savedHash(w.config); err == nil && current != w.hash {
-		body, err := plan.Load(w.config)
-		if err != nil {
-			return err
-		}
-		w.body, w.hash = body, current
+	if err := w.reload(); err != nil {
+		return err
 	}
 	before, err := json.Marshal(w.body)
 	if err != nil {
@@ -405,10 +437,7 @@ func (w *routingWindow) subscribe(input string) {
 	w.publish(C.avmActionSubscribe, message)
 	w.mu.Unlock()
 	if changed {
-		w.measureNodes(true)
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		w.autoFill(request.Rules)
+		w.autoFill(request.Rules, true)
 	}
 }
 
@@ -429,18 +458,19 @@ func (w *routingWindow) addNodes(typed string, drafts map[string]plan.Rule) {
 	w.publish(C.avmActionSubscribe, message)
 	w.mu.Unlock()
 	if added > 0 {
-		w.measureNodes(false)
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		w.autoFill(drafts)
+		w.autoFill(drafts, false)
 	}
 }
 
-// autoFill routes and applies a first subscription, so pasting the link is all
-// it takes to get online.
-func (w *routingWindow) autoFill(drafts map[string]plan.Rule) {
+// autoFill 让首次导入的节点无需手工分配就能用于线路。
+func (w *routingWindow) autoFill(drafts map[string]plan.Rule, all bool) {
+	for !w.measureNodes(all) {
+		// 恢复默认优先探测，导入仍需完成自己的检测后再分配线路。
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	before := w.body.Rules
-	if !w.body.AutoFill(drafts, w.exits) {
+	if !w.body.AutoFill(drafts, w.exits, nil) {
 		return
 	}
 	if err := w.commit(); err != nil {
@@ -487,7 +517,7 @@ func (w *routingWindow) publish(action int, message string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		payload["router"] = routerAddress(ctx)
-		payload["atDefault"] = w.body.IsDefault(w.exits)
+		payload["atDefault"] = w.body.IsDefault(w.exits, w.delays)
 		// The links themselves never reach the page.
 		payload["subscriptions"] = w.body.Listed()
 		if action == actionReady && w.body.Outdated(w.config) {

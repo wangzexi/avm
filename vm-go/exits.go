@@ -8,6 +8,7 @@ package main
 import "C"
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -38,7 +39,7 @@ func loadExits(root string) map[string]string {
 // visit took. A node that does not answer has neither. Direct is this Mac's own
 // line, asked of a domestic service because a home router may
 // send foreign sites out elsewhere.
-func (w *routingWindow) measureNode(node plan.Node) (string, int) {
+func (w *routingWindow) measureNode(ctx context.Context, node plan.Node) (string, int) {
 	// The local network, which otherwise starts out direct, is switched off so
 	// the trial has no way out but the one asked about.
 	rule, target := "other", traceLookup
@@ -61,7 +62,7 @@ func (w *routingWindow) measureNode(node plan.Node) (string, int) {
 		// The lookup service takes its time answering; a static file does not.
 		urls = append(urls, domesticPing)
 	}
-	results, err := w.fetchThrough(data, urls)
+	results, err := w.fetchThrough(ctx, data, urls)
 	if err != nil || results[0].Code != 200 {
 		return "", 0
 	}
@@ -73,19 +74,46 @@ func (w *routingWindow) measureNode(node plan.Node) (string, int) {
 	return parseCountry(results[0].Body), ms
 }
 
-// measureNodes finds where nodes come out and how long they take: those named in only, or else those not
-// known yet, or all of them. The page hears of each as it comes in.
-func (w *routingWindow) measureNodes(all bool, only ...string) {
-	w.detection.Lock()
-	defer w.detection.Unlock()
+type nodeDetection struct {
+	done   chan struct{}
+	cancel context.CancelFunc
+}
+
+type nodeReadings struct {
+	exits  map[string]string
+	delays map[string]int
+	hash   string
+}
+
+func (w *routingWindow) measureNodes(all bool, only ...string) bool {
+	return w.detectNodes(context.Background(), all, false, only...) != nil
+}
+
+func (w *routingWindow) detectNodes(ctx context.Context, all, restoring bool, only ...string) *nodeReadings {
+	readings := &nodeReadings{exits: map[string]string{}, delays: map[string]int{}}
 	if w.gateway == "" {
-		return
+		return readings
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	round := &nodeDetection{done: make(chan struct{}), cancel: cancel}
+	defer close(round.done)
 	w.mu.Lock()
-	// Where a direct connection leaves from changes when this Mac moves, so it is
-	// looked up every time.
+	for w.detection != nil {
+		// 恢复默认有独立时限，需要优先于后台检测。
+		if restoring {
+			w.detection.cancel()
+			break
+		}
+		done := w.detection.done
+		w.mu.Unlock()
+		<-done
+		w.mu.Lock()
+	}
+	w.detection = round
+	readings.hash = w.hash
 	var unknown []plan.Node
-	if len(only) == 0 || slices.Contains(only, plan.Direct) {
+	if !restoring && (len(only) == 0 || slices.Contains(only, plan.Direct)) {
 		unknown = append(unknown, plan.Node{ID: plan.Direct})
 	}
 	for _, n := range w.body.Nodes {
@@ -107,40 +135,69 @@ func (w *routingWindow) measureNodes(all bool, only ...string) {
 	for _, n := range unknown {
 		w.pending[n.ID] = true
 	}
-	w.publishExits()
+	w.publishExits(false)
 	w.mu.Unlock()
 
 	var group sync.WaitGroup
 	slots := make(chan struct{}, exitTrials)
+trials:
 	for _, n := range unknown {
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			break trials
+		case slots <- struct{}{}:
+		}
 		group.Add(1)
-		slots <- struct{}{}
 		go func() {
 			defer group.Done()
-			country, ms := w.measureNode(n)
-			<-slots
+			defer func() { <-slots }()
+			country, ms := w.measureNode(ctx, n)
 			w.mu.Lock()
 			defer w.mu.Unlock()
+			if w.detection != round {
+				return
+			}
 			delete(w.pending, n.ID)
 			if country == "" {
 				delete(w.exits, n.ID)
 				delete(w.delays, n.ID)
 			} else {
 				w.exits[n.ID], w.delays[n.ID] = country, ms
+				readings.exits[n.ID], readings.delays[n.ID] = country, ms
 			}
-			w.publishExits()
+			w.publishExits(all && !restoring && len(w.pending) == 0)
 		}()
 	}
 	group.Wait()
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.detection != round {
+		return nil
+	}
+	w.detection = nil
+	if len(w.pending) > 0 {
+		for id := range w.pending {
+			delete(w.exits, id)
+			delete(w.delays, id)
+		}
+		clear(w.pending)
+		w.publishExits(false)
+	}
 	if data, err := json.Marshal(w.exits); err == nil && w.root != "" {
 		_ = replaceFile(filepath.Join(w.root, exitsName), data)
 	}
+	return readings
 }
 
 // publishExits is called with w.mu held.
-func (w *routingWindow) publishExits() {
-	send(map[string]any{"action": C.avmActionExits, "exits": maps.Clone(w.exits), "pending": maps.Clone(w.pending), "delays": maps.Clone(w.delays)})
+func (w *routingWindow) publishExits(checkDefault bool) {
+	payload := map[string]any{"action": C.avmActionExits, "exits": maps.Clone(w.exits), "pending": maps.Clone(w.pending), "delays": maps.Clone(w.delays)}
+	if checkDefault {
+		payload["atDefault"] = w.body.IsDefault(w.exits, w.delays)
+	}
+	send(payload)
 }

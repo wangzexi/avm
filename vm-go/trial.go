@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -39,13 +40,13 @@ func (w *routingWindow) trialFile(config []byte) (path string, remove func(), er
 
 // fetchThrough has the gateway binary fetch urls through the routes of a
 // configuration that is not live.
-func (w *routingWindow) fetchThrough(config []byte, urls []string) ([]fetched, error) {
+func (w *routingWindow) fetchThrough(ctx context.Context, config []byte, urls []string) ([]fetched, error) {
 	file, remove, err := w.trialFile(config)
 	if err != nil {
 		return nil, err
 	}
 	defer remove()
-	output, err := w.processes.run(20*time.Second, w.gateway, append([]string{"measure", file}, urls...)...)
+	output, err := w.processes.runContext(ctx, 20*time.Second, w.gateway, append([]string{"measure", file}, urls...)...)
 	var results []fetched
 	if err != nil || json.Unmarshal(output, &results) != nil || len(results) != len(urls) {
 		return nil, errors.New("这条线路试测失败")

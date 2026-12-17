@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -117,7 +118,7 @@ func TestDomesticLookupFollowsTheDomesticRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &routingWindow{gateway: gateway, config: filepath.Join(t.TempDir(), "singbox.json")}
-	results, err := w.fetchThrough(data, []string{domesticLookup, "https://www.cloudflare.com/cdn-cgi/trace"})
+	results, err := w.fetchThrough(context.Background(), data, []string{domesticLookup, "https://www.cloudflare.com/cdn-cgi/trace"})
 	if err != nil || results[0].Code != 200 || results[1].Code != 0 {
 		t.Fatalf("%+v %v", results, err)
 	}
@@ -131,7 +132,7 @@ func TestDirectNodeIsAskedDomestically(t *testing.T) {
 		t.Skip("set AVM_TEST_GATEWAY")
 	}
 	w := &routingWindow{gateway: gateway, config: filepath.Join(t.TempDir(), "singbox.json")}
-	country, ms := w.measureNode(plan.Node{ID: plan.Direct})
+	country, ms := w.measureNode(context.Background(), plan.Node{ID: plan.Direct})
 	if country == "" {
 		t.Fatal("no country")
 	}

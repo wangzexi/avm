@@ -420,7 +420,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
   </aside>
   <main class="rules" id="rules" aria-label="线路图">
     <div id="tryHolder" hidden><div id="sitebox"><input id="site" type="text" spellcheck="false" placeholder="试一个网址，比如 youtube.com" aria-label="试一个网址" autocomplete="off"><span id="journeyText" aria-live="polite"></span><button class="tiny" id="journeyClose" aria-label="结束演示" hidden>×</button></div><button id="go">试一下</button></div>
-    <button id="restore"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>恢复默认</button>
+    <button id="restore"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg><span id="restoreLabel" aria-live="polite">恢复默认</span></button>
     <div id="canvas"></div>
   </main>
 </div>
@@ -586,6 +586,8 @@ function undoSave(before) {
 }
 // 不用确认：会盖掉手工配的线路，但提示里能撤销。
 $('restore').onclick = () => {
+  $('restore').disabled = true;
+  $('restoreLabel').textContent = '正在检测节点…';
   clearTimeout(saveTimer);
   saveTimer = 0;
   previous = saved;
@@ -1377,6 +1379,7 @@ window.avmPlanUpdate = data => {
     checking = pending;
     renderNodes();
     if (moved) renderRules();
+    if (data.atDefault !== undefined && !dirty && !$('restore').disabled && !$('editor').hidden) $('restore').hidden = data.atDefault;
     return;
   }
   if (data.action === 27) {
@@ -1427,7 +1430,12 @@ window.avmPlanUpdate = data => {
   if (saveTimer || data.action === 28 && dirty) dropMissing();
   else useLayout(data.layout || {rows:[], library:[]});
   // 保存失败时后台发回的还是原来生效的线路，图跟着退回去。
-  const applying = data.action === 25, ok = applying && data.message.startsWith('线路已保存');
+  const restored = data.action === 37;
+  if (restored) {
+    $('restore').disabled = false;
+    $('restoreLabel').textContent = '恢复默认';
+  }
+  const applying = data.action === 25 || restored, ok = applying && data.message.startsWith('线路已保存');
   if (!saveTimer && (data.action !== 28 || !dirty)) { dirty = false; saved = {...layout, rules:structuredClone(rules)}; }
   if (data.stale) { dirty = true; previous = null; scheduleSave(); }
   // 订阅操作的结果显示在订阅窗口里。
@@ -1441,7 +1449,7 @@ window.avmPlanUpdate = data => {
   $('sitebox').hidden = $('go').hidden = first;
   $('editor').hidden = first;
   // 已经是默认就没什么可恢复的。
-  $('restore').hidden = first || !dirty && !!data.atDefault;
+  $('restore').hidden = first || !$('restore').disabled && !dirty && !!data.atDefault;
   $('manage').hidden = first;
   if (data.action === 23) measure();
 };

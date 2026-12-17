@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,7 +63,7 @@ func (w *routingWindow) probeDraft(id string, rules map[string]plan.Rule) (readi
 	for _, sample := range samples {
 		urls = append(urls, sample.URL)
 	}
-	results, err := w.fetchThrough(data, urls)
+	results, err := w.fetchThrough(context.Background(), data, urls)
 	if err != nil {
 		return reading{}, err
 	}
