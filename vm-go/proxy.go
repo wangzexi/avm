@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,6 +15,10 @@ import (
 )
 
 func saveProxyIf(gateway, active string, data []byte, expected *string) error {
+	return (&windowProcesses{}).saveProxyIf(gateway, active, data, expected)
+}
+
+func (p *windowProcesses) saveProxyIf(gateway, active string, data []byte, expected *string) error {
 	lock, err := proxylock.Acquire(filepath.Dir(active))
 	if err != nil {
 		return err
@@ -45,10 +48,11 @@ func saveProxyIf(gateway, active string, data []byte, expected *string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if output, err := exec.CommandContext(ctx, gateway, "check", tmp.Name()).CombinedOutput(); err != nil {
-		if ctx.Err() != nil {
+	if output, err := p.run(15*time.Second, gateway, "check", tmp.Name()); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return err
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
 			return errors.New("代理配置检查超时")
 		}
 		return fmt.Errorf("代理配置检查失败：%s", strings.TrimSpace(string(output)))

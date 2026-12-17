@@ -15,6 +15,13 @@ type Group struct {
 	Saved   bool
 }
 
+func (g Group) effectiveRule() Rule {
+	if g.Lead == LAN && !g.Saved {
+		return Rule{Stages: [][]string{{Direct}}}
+	}
+	return g.Rule
+}
+
 func presetIndex(id string) int {
 	return slices.IndexFunc(Presets, func(p Preset) bool { return p.ID == id })
 }
@@ -42,7 +49,7 @@ func (p Plan) Layout() ([]Group, error) {
 				continue
 			}
 			if placed[id] != "" {
-				return nil, errors.New("分组里有重复的目的地")
+				return nil, errors.New("同一行有重复的目的地")
 			}
 			placed[id] = lead
 			members[lead] = append(members[lead], id)

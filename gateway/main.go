@@ -41,10 +41,10 @@ func main() {
 		return
 	}
 	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: avm-gateway <config.json> <guest-mac>   (guest NIC datagram socket on stdin)")
-		fmt.Fprintln(os.Stderr, "       avm-gateway check <config.json>          (validate and probe a chain)")
-		fmt.Fprintln(os.Stderr, "       avm-gateway measure <config.json> <url>...  (try URLs through its routes)")
-		fmt.Fprintln(os.Stderr, "       avm-gateway trace <config.json> <url>       (report which route one URL takes)")
+		fmt.Fprintln(os.Stderr, "用法：avm-gateway <config.json> <guest-mac>（指定子电脑 MAC 地址，从标准输入接收网卡的数据报套接字）")
+		fmt.Fprintln(os.Stderr, "       avm-gateway check <config.json>          （校验配置，旧格式另做线路探测）")
+		fmt.Fprintln(os.Stderr, "       avm-gateway measure <config.json> <url>...  （通过配置的线路探测网址）")
+		fmt.Fprintln(os.Stderr, "       avm-gateway trace <config.json> <url>       （报告网址命中的规则和所选线路）")
 		os.Exit(2)
 	}
 	if err := run(os.Args[1], os.Args[2]); err != nil {

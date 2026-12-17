@@ -3,17 +3,21 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"syscall"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"local.avm/vm/internal/profile"
 )
 
 var variant = "development"
@@ -25,6 +29,7 @@ type launcher struct {
 	window         *mygo.Window
 	root, binaries string
 	problem        string
+	child          childProcess
 }
 
 func main() {
@@ -100,6 +105,21 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &launcher{root: *root, binaries: filepath.Dir(executable)}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		<-signals
+		s.child.stop()
+		mygo.App.Quit()
+	}()
+	mygo.App.OnBeforeQuit(func(event *mygo.QuitEvent) {
+		if event.SessionEnding || systemQuitRequested() {
+			s.child.stop()
+		} else if s.child.requestQuit() {
+			event.PreventDefault()
+		}
+	})
 	mygo.App.WhenReady(func() {
 		// The programs it starts have the windows and the Dock icon. Without this
 		// there would be a second icon that does nothing.
@@ -107,9 +127,16 @@ func main() {
 		s.window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "avm", Width: 360, Height: 180, Content: ui.View(s.view),
 		})
-		s.open()
+		s.window.OnClosed(mygo.App.Quit)
+		if s.child.isStopping() {
+			mygo.App.Quit()
+		} else {
+			s.open()
+		}
 	})
-	if err := mygo.App.Run(); err != nil {
+	err = mygo.App.Run()
+	s.child.stop()
+	if err != nil {
 		log.Fatal(err)
 	}
 }
@@ -143,8 +170,8 @@ func (s *launcher) setUp() {
 	s.window.Hide()
 	s.run(func() *exec.Cmd {
 		return exec.Command(filepath.Join(s.binaries, "avm-network"), "-network", "-setup", "-root", s.root, "-gateway", filepath.Join(s.binaries, "avm-gateway"))
-	}, func() {
-		if s.guestExists() {
+	}, func(open bool) {
+		if open && s.guestExists() {
 			s.open()
 		} else {
 			mygo.App.Quit()
@@ -156,7 +183,7 @@ func (s *launcher) start(extra ...string) {
 	s.run(func() *exec.Cmd {
 		args := append([]string{"-root", s.root}, s.desktopArgs()...)
 		return exec.Command(filepath.Join(s.binaries, "avm-vm-go"), append(args, extra...)...)
-	}, func() {
+	}, func(bool) {
 		// Deleting the guest closes it, and the next thing to do is make another.
 		if s.guestExists() {
 			mygo.App.Quit()
@@ -168,7 +195,7 @@ func (s *launcher) start(extra ...string) {
 
 // run starts a process with its output in launcher.log and calls then when it
 // has ended well.
-func (s *launcher) run(command func() *exec.Cmd, then func()) {
+func (s *launcher) run(command func() *exec.Cmd, then func(bool)) {
 	fail := func(problem string) {
 		s.problem = problem
 		s.window.Show()
@@ -183,24 +210,30 @@ func (s *launcher) run(command func() *exec.Cmd, then func()) {
 		cmd.Stdout, cmd.Stderr = logFile, logFile
 		return cmd
 	}
-	cmd := logged()
-	if err := cmd.Start(); err != nil {
+	cmd, err := s.child.start(logged)
+	if err != nil || cmd == nil {
 		_ = logFile.Close()
-		fail(err.Error())
+		if err != nil {
+			fail(err.Error())
+		}
 		return
 	}
 	go func() {
-		err := waitThroughRestarts(cmd, logged)
+		err := s.child.wait(cmd, logged)
 		_ = logFile.Close()
 		s.window.Update(func() {
 			var exit *exec.ExitError
 			switch {
+			case s.child.isStopping():
+				mygo.App.Quit()
+			case errors.As(err, &exit) && exit.ExitCode() == profile.SetupOpenStatus:
+				then(true)
 			case errors.As(err, &exit):
 				fail(fmt.Sprintf("进程退出（%d），详情见 launcher.log", exit.ExitCode()))
 			case err != nil:
 				fail(err.Error())
 			default:
-				then()
+				then(false)
 			}
 		})
 	}()
@@ -254,7 +287,7 @@ func startFromCommandLine(root string) int {
 	}
 	s := &launcher{root: root, binaries: filepath.Dir(executable)}
 	if !s.guestExists() {
-		log.Fatal("no guest in this profile; install one first")
+		log.Fatal("还没有子电脑，请先运行 avm create")
 	}
 	lock, err := os.OpenFile(filepath.Join(root, "launcher.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
@@ -269,10 +302,16 @@ func startFromCommandLine(root string) int {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		return cmd
 	}
-	cmd := command()
-	err = cmd.Start()
-	if err == nil {
-		err = waitThroughRestarts(cmd, command)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	watch := context.AfterFunc(ctx, s.child.stop)
+	defer watch()
+	cmd, err := s.child.start(command)
+	if err == nil && cmd != nil {
+		err = s.child.wait(cmd, command)
+	}
+	if s.child.isStopping() {
+		return 0
 	}
 	if err != nil {
 		var exit *exec.ExitError

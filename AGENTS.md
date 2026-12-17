@@ -13,8 +13,9 @@
 
 ## 工程约束
 
-- 核心不变式(fail-closed):**VM 的流量只能经由已配置的出站离开。** 不允许存在任何直连、降级或自动回退的代码路径。(用户明确要求的例外:线路页显式选择的「宿主直连」、「局域网」规则,来宾访问 `host` 到宿主回环的中继,以及启用后仅 Tailscale 隧道自身的控制面、DERP、WireGuard 打洞与传输走宿主网络(出口节点的载荷仍经 AVM 分流),见 `docs/design/tailnet-integration.md`、`docs/design/go-gateway.md` 和 `docs/design/network-plan.md`。)每引入一条新的出站相关路径,就要有对应的测试证明失败时是阻断而不是直连。
-- 语言:网络核心、VM 与界面都用 Go(`gofmt`、`go vet` 通过);来宾 Agent 用 Swift(Swift Package)。
+- 核心不变式（fail-closed）为**子电脑的流量只能经由已配置的出站离开**。禁止直连、降级和自动回退。用户明确要求的例外限于在线路页显式选择的「宿主直连」「本地网络」、子电脑访问 `host` 到宿主回环的中继，以及启用 Tailscale 后隧道自身的控制面、DERP、WireGuard 打洞与传输。Tailscale 出口的负载仍须按 AVM 规则分流。实现、现有默认行为与测试见 [出口类型与例外](docs/design/egress-policy.md)。每引入一条新的出站相关路径，都要有测试证明失败时阻断，不会直连。
+- 网络核心、启动器及 VM 管理由 Go 实现（`gofmt`、`go vet` 通过），桌面与设置窗口通过 Objective-C 桥接 AppKit、Virtualization 和 WebKit。子电脑内的 AVM Agent 使用 Swift Package。
+- 文档和注释用中文，对用户统一称「子电脑」。线路用语见 [术语表](docs/glossary.md)。
 - 不复制或改写 Tart、UTM 的源码(许可证问题);只参考行为和 Apple 的公开文档。新增依赖要在 `docs/third-party.md` 登记名称、版本和许可证;项目整体按 GPL-3.0 开源,sing-box 可以链接进 Go 网关;其他 GPL/LGPL 依赖仍需先登记再使用,Tart 必须保持为独立外部程序。
 - 每个任务带测试。注释风格保持克制:只写"为什么",不复述代码。
 - 提交前运行 `scripts/check.sh`。

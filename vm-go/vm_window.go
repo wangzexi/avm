@@ -11,6 +11,10 @@ package main
 import "C"
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"runtime/cgo"
 	"time"
@@ -27,62 +31,91 @@ type actionHandler interface {
 
 // vmWindow handles the title bar of the VM process.
 type vmWindow struct {
-	opts     options
-	shutdown func() error
+	opts    options
+	vm      *vz.VirtualMachine
+	quit    context.Context
+	stop    context.CancelFunc
+	routing *routingProcess
 }
 
 func (w vmWindow) handle(action int, input string) error {
 	switch action {
+	case C.avmActionRequestQuit:
+		if guestStopped(w.vm) {
+			w.stop()
+		} else if w.quit.Err() == nil {
+			C.avmDesktopConfirmQuit()
+		}
 	case C.avmActionShutdown:
-		return w.shutdown()
+		w.stop()
 	case C.avmActionOpenNetwork:
-		return openRouting(w.opts)
+		if w.quit.Err() == nil {
+			return w.routing.open(w.opts)
+		}
 	}
 	return nil
 }
 
-func openDesktop(vm *vz.VirtualMachine, actions vmWindow) error {
-	view, err := vz.NewVirtualMachineView(vm)
+func openDesktop(w vmWindow, requests <-chan struct{}, session func(func(bool)) error) error {
+	view, err := vz.NewVirtualMachineView(w.vm)
 	if err != nil {
-		return err
+		w.stop()
+		return errors.Join(err, session(func(bool) {}))
 	}
 	defer view.Close()
 	if err := view.SetAutomaticallyReconfiguresDisplay(true); err != nil {
-		return err
+		w.stop()
+		return errors.Join(err, session(func(bool) {}))
 	}
-	handle := cgo.NewHandle(actionHandler(actions))
+	handle := cgo.NewHandle(actionHandler(w))
 	defer handle.Delete()
-	changed := make(chan vz.VirtualMachineState, 1)
-	unsubscribe, err := vm.StateChangedNotify(changed)
-	if err != nil {
-		return err
-	}
-	defer unsubscribe()
 	if err := view.WithNativeView(func(pointer unsafe.Pointer) error {
 		C.avmDesktopPrepare(pointer, C.uintptr_t(handle))
 		return nil
 	}); err != nil {
-		return err
+		w.stop()
+		return errors.Join(err, session(func(bool) {}))
 	}
 	done := make(chan struct{})
 	defer close(done)
-	go showNetworkState(actions.opts, done)
+	go showNetworkState(w.opts, done)
 	go func() {
 		for {
-			state := vm.State()
-			if state == vz.VirtualMachineStateStopped || state == vz.VirtualMachineStateError {
-				C.avmDesktopStop()
-				return
-			}
 			select {
-			case <-changed:
+			case <-requests:
+				_ = w.handle(C.avmActionRequestQuit, "")
 			case <-done:
 				return
 			}
 		}
 	}()
+	closing := func(active bool) {
+		if active {
+			C.avmDesktopClosing(1, 0)
+		} else if w.quit.Err() == nil {
+			C.avmDesktopClosing(0, 0)
+		}
+	}
+	stopShowing := context.AfterFunc(w.quit, func() { C.avmDesktopClosing(1, 1) })
+	defer stopShowing()
+	finished := make(chan error, 1)
+	go func() {
+		finished <- session(closing)
+		C.avmDesktopStop()
+	}()
 	C.avmDesktopRun()
-	return nil
+	select {
+	case err := <-finished:
+		if err != nil && !errors.Is(err, errRestart) && w.quit.Err() != nil {
+			// 启动器收到普通退出状态后才会直接退出。
+			fmt.Fprintln(os.Stderr, "avm-vm-go:", err)
+			return nil
+		}
+		return err
+	default:
+		w.stop()
+		return <-finished
+	}
 }
 
 // showNetworkState keeps the full screen toolbar's network light current.

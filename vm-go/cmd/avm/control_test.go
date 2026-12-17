@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -27,7 +26,7 @@ func TestSwitchingHostControlOffStopsTheCommand(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "config.json"), []byte(`{"folders":[],"hostControl":false}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if status, err := runInGuest(root, []string{"vm", "true"}); status == 0 || err == nil || !strings.Contains(err.Error(), "关掉") {
+	if status, err := runInGuest(root, []string{"vm", "true"}); status == 0 || err == nil || err.Error() != "avm: 「宿主 AI 可以操作子电脑」已经关掉。在「子电脑设置 → 互联互通」里打开。" {
 		t.Errorf("got %d %v", status, err)
 	}
 }

@@ -1,72 +1,50 @@
-# Dependencies
+# 第三方依赖
 
-## Go VM process (`vm-go/`)
+AVM 按根目录的 GPL-3.0 许可证发布，Go 网关链接 sing-box。macOS 提供 Virtualization、AppKit、WebKit 等系统框架。发行包不包含 Tart、IPSW 或子电脑磁盘。Tart 如用于独立开发验证，仍以外部程序运行。
 
-| Dependency | Version | License | Use |
+下表登记主要模块及规则数据。实际 Go 版本以两个 `go.mod` 为准。CI 发版用 [collect-notices.py](../scripts/collect-notices.py) 记录构建所用的 Go 模块版本，复制各模块的许可与声明文件，缺材料则失败。这一步检查文件存在，完整的许可证合规审计仍需单独完成。[发行流程](release.md)
+
+## 子电脑进程与启动器
+
+| 依赖 | 版本 | 许可证 | 用途 |
 | --- | --- | --- | --- |
-| golang.org/x/sys | v0.50.0 | BSD-3-Clause | `clonefile(2)` for APFS clones of a template guest |
-| github.com/willscott/go-nfs | v0.1.0 | Apache-2.0 | NFSv3 server that shares host folders with the guest |
-| github.com/go-git/go-billy/v5 | v5.9.2 | Apache-2.0 | Filesystem interface go-nfs serves |
-| github.com/willscott/go-nfs-client | v0.0.0-20261119163802-435f28074572 | BSD-2-Clause | XDR encoding used by go-nfs |
-| github.com/rasky/go-xdr | v0.0.0-20170124162913-1a41d1a06c93 | ISC | XDR decoding used by go-nfs |
-| github.com/google/uuid | v1.6.0 | BSD-3-Clause | NFS file handles |
-| github.com/hashicorp/golang-lru/v2 | v2.0.7 | MPL-2.0 | NFS file handle cache |
+| github.com/Code-Hex/vz/v4 | v4.0.0-20261123071726-0ec4d9e82d53 | MIT | 调用 Virtualization.framework |
+| github.com/egoist/mygo | v0.9.2 | MIT | Go 启动器窗口 |
+| github.com/ebitengine/purego | v0.11.3 | Apache-2.0 | macOS 框架桥接 |
+| github.com/go-text/typesetting | v0.3.5 | Unlicense OR BSD-3-Clause | MyGo 排版 |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause | APFS 克隆等系统调用 |
+| golang.org/x/mod | v0.43.0 | BSD-3-Clause | Go 模块工具 |
+| golang.org/x/image | v0.46.0 | BSD-3-Clause | MyGo 间接依赖 |
+| golang.org/x/net | v0.59.0 | BSD-3-Clause | MyGo 间接依赖 |
+| golang.org/x/text | v0.43.0 | BSD-3-Clause | MyGo 间接依赖 |
+| github.com/willscott/go-nfs | v0.1.0 | Apache-2.0 | 文件共享的 NFSv3 服务 |
+| github.com/go-git/go-billy/v5 | v5.9.2 | Apache-2.0 | NFS 文件系统接口 |
+| github.com/willscott/go-nfs-client | v0.0.0-20261119163802-435f28074572 | BSD-2-Clause | NFS XDR 编码 |
+| github.com/rasky/go-xdr | v0.0.0-20170124162913-1a41d1a06c93 | ISC | NFS XDR 解码 |
+| github.com/google/uuid | v1.6.0 | BSD-3-Clause | NFS 文件句柄 |
+| github.com/hashicorp/golang-lru/v2 | v2.0.7 | MPL-2.0 | NFS 文件句柄缓存 |
 
-## Go gateway (`gateway/`)
+## Go 网关
 
-| Dependency | Version | License | Use |
+| 依赖 | 版本 | 许可证 | 用途 |
 | --- | --- | --- | --- |
-| github.com/sagernet/sing-box | v1.13.14 | GPL-3.0-or-later | Embedded proxy core: outbound protocols and `detour` chains |
-| github.com/miekg/dns | v1.1.72 | BSD-3-Clause | Decode and encode guest DNS messages for the embedded sing-box DNS router |
-| github.com/sagernet/sing | v0.8.11 | GPL-3.0-or-later | sing-box foundation library |
+| github.com/sagernet/sing-box | v1.13.14 | GPL-3.0-or-later | 嵌入的代理、路由和 DNS 核心 |
+| github.com/miekg/dns | v1.1.72 | BSD-3-Clause | DNS 消息编解码 |
+| github.com/sagernet/sing | v0.8.11 | GPL-3.0-or-later | sing-box 基础库 |
+| github.com/sagernet/gvisor | v0.0.0-20250811.0-sing-box-mod.1 | Apache-2.0 | 用户态 TCP/IP 栈 |
 | github.com/sagernet/tailscale | v1.92.4-sing-box-1.13-mod.7 | BSD-3-Clause | WireGuard 隧道、ACL 与 Tailscale 登录 |
-| github.com/go-json-experiment/json | v0.0.0-20260214004413-d219187c3433 | BSD-3-Clause | Tailscale 间接依赖，兼容 Go 1.27 的标准库 JSON API |
-| github.com/sagernet/gvisor | v0.0.0-20250811.0-sing-box-mod.1 | Apache-2.0 | User-space TCP/IP stack that terminates the guest's flows |
+| github.com/sagernet/quic-go | v0.59.0-sing-box-mod.4 | MIT | QUIC 支持，网关端到端测试也直接使用 |
+| go4.org/netipx | v0.0.0-20231129151722-fdeea329fbba | BSD-3-Clause | Tailscale 测试的 IP 地址集合 |
+| github.com/go-json-experiment/json | v0.0.0-20260214004413-d219187c3433 | BSD-3-Clause | Tailscale 间接依赖 |
 
-Many further modules are pulled in transitively by sing-box.
-`scripts/collect-notices.py` copies the license and notice files of every Go
-module linked into the release and fails when one has none; the licenses
-themselves have not been audited. avm as a whole is released under GPL-3.0
-because sing-box is linked in; Tart stays an external program.
+## 规则包和图标
 
-Apple frameworks are supplied by macOS;
-the distribution script does not bundle Tart, a macOS IPSW, or a guest image.
+更新脚本从 SagerNet 的 `rule-set` 分支取数据，网关只使用随构建嵌入的文件。表中的日期和提交是仓库原有的导入记录，发版重新拉取时会变化。[规则嵌入](../gateway/rules.go) · [更新脚本](../scripts/update-rules.sh)
 
-## Package verification
-
-The release script requires a Developer ID Application identity and a
-notarytool keychain profile. The audit machine currently has an Apple
-Development identity. Developer ID signing and notarization are pending.
-
-The distribution bundle uses `local.avm` and stores its guest under
-`~/.avm`. Development builds use
-`local.avm.go.dev` and `~/.avm-dev`. The distribution
-bundle ignores the development profile environment variable and rejects
-the development profile CLI flag. Share selection protects both data
-directories.
-
-## Go virtual machine development build
-
-These dependencies are used by the separate Go development build.
-
-| Dependency | Version | License | Use |
+| 文件或素材 | 来源 | 许可证 | 用途 |
 | --- | --- | --- | --- |
-| Code-Hex/vz/v4 | v4.0.0-20261123071726-0ec4d9e82d53 | MIT | Apple Virtualization.framework and the native VM window |
-| purego | v0.11.3 | Apache-2.0 | macOS framework bridge |
-| golang.org/x/mod | v0.43.0 | BSD-3-Clause | Module and version utilities |
-
-| Go launcher dependency | Version | License |
-| --- | --- | --- |
-| MyGo | v0.9.2 | MIT |
-| go-text/typesetting | v0.3.5 | Unlicense OR BSD-3-Clause |
-| golang.org/x/image | v0.46.0 | BSD-3-Clause |
-| golang.org/x/net | v0.59.0 | BSD-3-Clause |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause |
-
-| Bundled data | Source commit (rule-set branch) | License | Use |
-| --- | --- | --- | --- |
-| geosite-cn.srs | SagerNet/sing-geosite 2e7430fc | GPL-3.0; built from v2fly/domain-list-community (MIT) | Domestic domain matching |
-| geosite-openai.srs, geosite-google-deepmind.srs, geosite-anthropic.srs, geosite-xai.srs | SagerNet/sing-geosite rule-set branch, fetched 2026-12-15 | GPL-3.0; built from v2fly/domain-list-community (MIT) | ChatGPT and Gemini domain matching, once split off the AI rule |
-| geosite-google.srs, geosite-youtube.srs, geosite-apple.srs, geosite-microsoft.srs, geosite-github.srs, geosite-telegram.srs, geosite-twitter.srs, geosite-netflix.srs | SagerNet/sing-geosite rule-set branch, fetched 2026-12-16 | GPL-3.0; built from v2fly/domain-list-community (MIT) | Rules the user can drag onto the routing page |
-| geoip-cn.srs | SagerNet/sing-geoip 66c864fc | GPL-3.0 build scripts; MaxMind GeoLite2 data (CC BY-SA 4.0, attribution required) | Domestic address matching |
-| Lucide icons zap, ban, loader-circle (inline in network_plan.html) | lucide-icons/lucide | ISC | Routing page icons |
+| `geosite-cn.srs` | SagerNet/sing-geosite，原记录 `2e7430fc` | GPL-3.0，数据来自 MIT 的 v2fly/domain-list-community | 中国大陆域名 |
+| `geosite-openai.srs`、`geosite-google-deepmind.srs`、`geosite-anthropic.srs`、`geosite-xai.srs` | SagerNet/sing-geosite，原记录 2026-12-15 | 同上 | ChatGPT、Gemini、Claude、Grok 域名 |
+| `geosite-google.srs`、`geosite-youtube.srs`、`geosite-apple.srs`、`geosite-microsoft.srs`、`geosite-github.srs`、`geosite-telegram.srs`、`geosite-twitter.srs`、`geosite-netflix.srs` | SagerNet/sing-geosite，原记录 2026-12-16 | 同上 | 目标库的常见网站 |
+| `geoip-cn.srs` | SagerNet/sing-geoip，原记录 `66c864fc` | 构建脚本 GPL-3.0，MaxMind GeoLite2 数据 CC BY-SA 4.0，需署名 | 中国大陆 IP 地址 |
+| `zap`、`ban`、`loader-circle` | lucide-icons/lucide | ISC | 线路页内联图标 |

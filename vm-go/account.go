@@ -91,7 +91,7 @@ func finishSetup(bundle string) error {
 	}
 	fmt.Println("avm-vm-go: setting up the account")
 	if err := prepareGuestDisk(filepath.Join(bundle, "disk.img"), who, string(password)); err != nil {
-		return fmt.Errorf("setting up the new guest: %w", err)
+		return fmt.Errorf("设置新子电脑失败：%w", err)
 	}
 	if err := saveAccount(bundle); err != nil {
 		return err

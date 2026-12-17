@@ -25,7 +25,7 @@ const personalizeMarker = "personalize-pending"
 // replaced on its first boot by the personalize script.
 func cloneGuest(opts options, bundle string) error {
 	if _, err := os.Lstat(bundle); err == nil {
-		return errors.New("a guest already exists")
+		return errors.New("已经有子电脑了")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -44,7 +44,7 @@ func cloneGuest(opts options, bundle string) error {
 	}
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.New("the template guest is running; shut it down first")
+		return errors.New("模板子电脑正在运行，请先关机")
 	}
 	source := filepath.Join(template, "Guest.vm")
 	data, err := os.ReadFile(filepath.Join(source, "settings.json"))

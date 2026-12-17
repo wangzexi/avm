@@ -2,6 +2,7 @@ package plan
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -77,7 +78,9 @@ func (p *Plan) Merge(link string, fresh []Node, inUse ...map[string]Rule) Change
 		return Node{}, false
 	}
 	nodes := make([]Node, 0, len(p.Nodes)+len(fresh))
+	ids := make(map[string]bool, len(p.Nodes))
 	for _, old := range p.Nodes {
+		ids[old.ID] = true
 		if old.Source != source {
 			nodes = append(nodes, old)
 			continue
@@ -97,7 +100,6 @@ func (p *Plan) Merge(link string, fresh []Node, inUse ...map[string]Rule) Change
 			changes.Removed++
 		}
 	}
-	stamp := time.Now().UnixNano()
 	for i, n := range fresh {
 		if claimed[i] {
 			continue
@@ -106,7 +108,13 @@ func (p *Plan) Merge(link string, fresh []Node, inUse ...map[string]Rule) Change
 			changes.Dropped++
 			continue
 		}
-		n.ID, n.Source = fmt.Sprintf("subscription-%d-%d", stamp, i), source
+		// 一次刷新会连续合并多份订阅，时钟无法区分同一刻度内新增的节点。
+		n.ID = "subscription-" + rand.Text()
+		for ids[n.ID] {
+			n.ID = "subscription-" + rand.Text()
+		}
+		ids[n.ID] = true
+		n.Source = source
 		nodes = append(nodes, n)
 		changes.Added++
 	}

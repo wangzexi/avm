@@ -54,7 +54,7 @@ func listenExec(path string, vm *vz.VirtualMachine) (*net.UnixListener, error) {
 func dialGuest(vm *vz.VirtualMachine) (net.Conn, error) {
 	devices := vm.SocketDevices()
 	if len(devices) != 1 {
-		return nil, errors.New("guest command socket unavailable")
+		return nil, errors.New("子电脑命令套接字不可用")
 	}
 	conn, err := devices[0].Connect(guest.Port)
 	if err != nil {

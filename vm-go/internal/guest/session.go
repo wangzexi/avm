@@ -86,7 +86,7 @@ func Run(conn io.ReadWriteCloser, request Request, stdin io.Reader, stdout, stde
 	}()
 	for {
 		if _, err := io.ReadFull(conn, header[:]); err != nil {
-			return 0, inputError(false, fmt.Errorf("和来宾的连接断了: %w", err))
+			return 0, inputError(false, fmt.Errorf("与子电脑的连接断开：%w", err))
 		}
 		size := int64(binary.BigEndian.Uint32(header[1:]))
 		to := io.Discard

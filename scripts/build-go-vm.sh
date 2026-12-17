@@ -39,7 +39,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDisplayName</key><string>avm</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.0.0</string>
-<key>NSMicrophoneUsageDescription</key><string>Allow avm to send your Mac microphone input to this virtual machine when enabled.</string>
+<key>NSMicrophoneUsageDescription</key><string>启用麦克风后，AVM 会将宿主的麦克风输入传给子电脑。</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <!-- The launcher only supervises; the programs with windows show themselves in the Dock. -->

@@ -33,7 +33,7 @@ func TestApplyDoesNotChangeConfigWithoutGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := proxyCommand(root, bin, []string{"apply", filepath.Join(root, "candidate.json")})
-	if err == nil || !strings.Contains(err.Error(), "Agent") {
+	if err == nil || err.Error() != "子电脑 Agent 不可用，未更改配置" {
 		t.Fatalf("expected guest failure: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(root, "singbox.json"))

@@ -66,12 +66,12 @@ func TestRestoreDefault(t *testing.T) {
 			Dial: map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": 1}}}, Rules: mine}}
 	w.hash, _ = savedHash(w.config)
 	// No node has answered: the routes someone set up stay as they are.
-	w.save("default")
+	w.restoreDefault()
 	if len(w.body.Rules["claude"].Stages) != 2 {
 		t.Errorf("routes changed without a node to use: %v", w.body.Rules)
 	}
 	w.exits = map[string]string{"n1": "JP"}
-	if message := w.save("default"); message != "线路已保存，等待网关加载" {
+	if message := w.restoreDefault(); message != "线路已保存，等待网关加载" {
 		t.Fatal(message)
 	}
 	cn := w.body.Rules["cn"].Stages

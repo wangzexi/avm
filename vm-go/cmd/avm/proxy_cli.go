@@ -148,7 +148,7 @@ func proxyCommand(root, binaries string, args []string) error {
 	defer lock.Close()
 	reply, err := guestExec(root, "/usr/bin/true")
 	if err != nil || reply.Status != 0 {
-		return errors.New("来宾 Agent 不可用，未更改配置")
+		return errors.New("子电脑 Agent 不可用，未更改配置")
 	}
 	if _, err = profile.ReadStatus(root); err != nil {
 		return errors.New("网关状态不可用，未更改配置")
@@ -176,7 +176,7 @@ func proxyCommand(root, binaries string, args []string) error {
 		var trace guest.Reply
 		trace, err = guestExec(root, "/usr/bin/curl", "-fsS", "--max-time", "12", "https://www.cloudflare.com/cdn-cgi/trace")
 		if err == nil && trace.Status != 0 {
-			err = errors.New("来宾出口探测失败")
+			err = errors.New("无法探测子电脑的出口地址")
 		}
 		if err == nil {
 			ip, loc, err = parseExitTrace(trace.Output)
@@ -202,6 +202,6 @@ func proxyCommand(root, binaries string, args []string) error {
 		}
 		return fmt.Errorf("应用失败：%v；已恢复并确认原有配置", err)
 	}
-	fmt.Printf("配置已生效，来宾出口 %s，地区 %s\n", ip, loc)
+	fmt.Printf("配置已生效，子电脑的出口地址为 %s，出口地区为 %s\n", ip, loc)
 	return nil
 }

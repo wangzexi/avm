@@ -41,7 +41,7 @@ func prepareGuestDisk(disk string, who account, password string) error {
 	}
 	agent, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(executable)), "Resources", "bootstrap", "avm-agent"))
 	if err != nil {
-		return fmt.Errorf("the bundled Guest Agent is missing: %w", err)
+		return fmt.Errorf("缺少随应用提供的子电脑 Agent：%w", err)
 	}
 	return withDataVolume(disk, func(volume string) error {
 		return writeFirstBoot(volume, agent, who, password)
@@ -87,14 +87,14 @@ func writeBootDaemon(volume string, scriptArguments ...string) (err error) {
 `
 	original, err := os.ReadFile(at(rootOwned))
 	if err != nil {
-		return fmt.Errorf("unexpected guest disk layout: %w", err)
+		return fmt.Errorf("子电脑磁盘布局异常：%w", err)
 	}
 	info, err := os.Stat(at(rootOwned))
 	if err != nil {
 		return err
 	}
 	if _, err := os.Stat(at("Library/LaunchDaemons")); err != nil {
-		return fmt.Errorf("unexpected guest disk layout: %w", err)
+		return fmt.Errorf("子电脑磁盘布局异常：%w", err)
 	}
 	if err := os.Rename(at(rootOwned), at(daemonPath)); err != nil {
 		return err
@@ -117,13 +117,19 @@ func writeBootDaemon(volume string, scriptArguments ...string) (err error) {
 	return os.WriteFile(at(rootOwned), original, 0644)
 }
 
-// withDataVolume mounts the data volume of a raw macOS disk for the duration of
-// use.
-func withDataVolume(disk string, use func(mountPoint string) error) (err error) {
-	attached, err := plistCommand("/usr/bin/hdiutil", "attach", "-nomount", "-noverify",
-		"-imagekey", "diskimage-class=CRawDiskImage", "-plist", disk)
+func withDataVolume(disk string, use func(mountPoint string) error) error {
+	return mountDataVolume(disk, false, use)
+}
+
+func mountDataVolume(disk string, readOnly bool, use func(mountPoint string) error) (err error) {
+	args := []string{"attach", "-nomount", "-noverify", "-imagekey", "diskimage-class=CRawDiskImage", "-plist"}
+	if readOnly {
+		// 从整张磁盘起就禁止写入，避免自检导致 APFS 或 SQLite 改动磁盘。
+		args = append(args, "-readonly")
+	}
+	attached, err := plistCommand("/usr/bin/hdiutil", append(args, disk)...)
 	if err != nil {
-		return fmt.Errorf("opening the guest disk: %w", err)
+		return fmt.Errorf("打开子电脑磁盘失败：%w", err)
 	}
 	var image struct {
 		Entities []struct {
@@ -131,7 +137,7 @@ func withDataVolume(disk string, use func(mountPoint string) error) (err error) 
 		} `json:"system-entities"`
 	}
 	if err := json.Unmarshal(attached, &image); err != nil || len(image.Entities) == 0 {
-		return errors.New("the guest disk has no partitions")
+		return errors.New("子电脑磁盘没有分区")
 	}
 	var devices []string
 	for _, e := range image.Entities {
@@ -141,7 +147,7 @@ func withDataVolume(disk string, use func(mountPoint string) error) (err error) 
 	whole := slices.MinFunc(devices, func(a, b string) int { return len(a) - len(b) })
 	defer func() {
 		if out, detach := exec.Command("/usr/bin/hdiutil", "detach", "/dev/"+whole).CombinedOutput(); detach != nil {
-			err = errors.Join(err, fmt.Errorf("closing the guest disk: %s", bytes.TrimSpace(out)))
+			err = errors.Join(err, fmt.Errorf("关闭子电脑磁盘失败：%s", bytes.TrimSpace(out)))
 		}
 	}()
 	listed, err := plistCommand("/usr/sbin/diskutil", "apfs", "list", "-plist")
@@ -157,12 +163,17 @@ func withDataVolume(disk string, use func(mountPoint string) error) (err error) 
 		return err
 	}
 	defer os.Remove(mountPoint)
-	if out, err := exec.Command("/usr/sbin/diskutil", "mount", "nobrowse", "-mountPoint", mountPoint, volume).CombinedOutput(); err != nil {
-		return fmt.Errorf("mounting the guest disk: %s", bytes.TrimSpace(out))
+	mount := []string{"mount"}
+	if readOnly {
+		mount = append(mount, "readOnly")
+	}
+	mount = append(mount, "nobrowse", "-mountPoint", mountPoint, volume)
+	if out, err := exec.Command("/usr/sbin/diskutil", mount...).CombinedOutput(); err != nil {
+		return fmt.Errorf("挂载子电脑磁盘失败：%s", bytes.TrimSpace(out))
 	}
 	defer func() {
 		if out, unmount := exec.Command("/usr/sbin/diskutil", "unmount", mountPoint).CombinedOutput(); unmount != nil {
-			err = errors.Join(err, fmt.Errorf("unmounting the guest disk: %s", bytes.TrimSpace(out)))
+			err = errors.Join(err, fmt.Errorf("卸载子电脑磁盘失败：%s", bytes.TrimSpace(out)))
 		}
 	}()
 	return use(mountPoint)
@@ -203,7 +214,7 @@ func dataVolume(listed []byte, devices []string) (string, error) {
 			return data, nil
 		}
 	}
-	return "", errors.New("the guest disk has no macOS data volume")
+	return "", errors.New("子电脑磁盘没有 macOS 数据卷")
 }
 
 // plistCommand runs a command that prints a property list and returns it as

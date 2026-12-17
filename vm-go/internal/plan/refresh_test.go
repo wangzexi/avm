@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func TestMergeKeepsRoutesWorkingAcrossRefresh(t *testing.T) {
@@ -76,19 +77,28 @@ func TestUnsubscribeTakesEveryNodeAndNeverShortensARoute(t *testing.T) {
 	node := func(name string) Node {
 		return Node{Name: name, Kind: "socks", Dial: map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": 1080}}
 	}
-	p.Merge("https://a.example/s?token=secret", []Node{node("HK"), node("US")})
-	p.Merge("https://b.example/s", []Node{node("JP")})
+	// 固定时钟，让两份订阅的首个节点在同一时刻导入。
+	synctest.Test(t, func(t *testing.T) {
+		p.Merge("https://a.example/s?token=secret", []Node{node("HK"), node("US")})
+		p.Merge("https://b.example/s", []Node{node("JP")})
+	})
 	list := p.Listed()
 	if len(list) != 2 || list[0].Name != "a.example" {
 		t.Fatalf("%+v", list)
 	}
 	hk, jp := p.Nodes[0].ID, p.Nodes[2].ID
+	if hk == jp {
+		t.Fatalf("两份订阅的节点共用了 ID %q", hk)
+	}
 	p.Rules = map[string]Rule{
 		// Two hops, one of which goes: exiting by the other would be elsewhere.
 		"claude": {Stages: [][]string{{jp}, {hk}}},
 		// A hop with another node keeps working.
 		"other": {Stages: [][]string{{hk, jp}}},
 		"cn":    {Stages: [][]string{{Direct}}},
+	}
+	if _, err := p.Compile(); err != nil {
+		t.Fatalf("合并后的线路无法保存：%v", err)
 	}
 	removed, blocked := p.Unsubscribe(list[0].ID, nil)
 	if removed != 2 || len(p.Nodes) != 1 || p.Nodes[0].ID != jp || !slices.Equal(blocked, []string{"Claude、ChatGPT、Gemini、UDP"}) {

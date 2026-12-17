@@ -10,10 +10,11 @@ if [[ -n ${AVM_BUILD_STATE:-} ]]; then
 fi
 python3 tests/guest-agent-install.py
 if command -v node >/dev/null; then
-  for test in route-editor ai-split tailnet-settings; do node tests/$test.js; done
+  for test in route-editor tailnet-settings; do node tests/$test.js; done
 else
   echo "skip page tests: no node"
 fi
+scripts/check-page.sh
 (cd app && swift build "${swift_flags[@]}")
 # The host side of the command channel is tested against the agent itself.
 (cd vm-go && AVM_AGENT="$PWD/../app/.build/debug/avm-agent" go test ./... && go vet ./...)

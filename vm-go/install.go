@@ -36,7 +36,7 @@ func installGuest(opts options, bundle string) error {
 		return err
 	}
 	if _, err := os.Lstat(bundle); err == nil {
-		return errors.New("a guest already exists")
+		return errors.New("已经有子电脑了")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -137,7 +137,7 @@ func installGuest(opts options, bundle string) error {
 	err = installer.Install(ctx)
 	close(finished)
 	if err != nil {
-		return fmt.Errorf("restoring guest: %w", err)
+		return fmt.Errorf("恢复子电脑系统失败：%w", err)
 	}
 	// The installer still holds the disk, so the account is set up when the
 	// guest is first started.

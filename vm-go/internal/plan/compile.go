@@ -31,10 +31,7 @@ func (p Plan) Compile() ([]byte, error) {
 	}
 	targets, resolvers := map[string]string{}, map[string]string{}
 	for _, group := range groups {
-		rule := group.Rule
-		if group.Lead == LAN && !group.Saved {
-			rule = Rule{Stages: [][]string{{Direct}}}
-		}
+		rule := group.effectiveRule()
 		target := Block
 		if !rule.Disabled {
 			target, err = compileRule(group.Lead, rule, nodes, &outbounds)

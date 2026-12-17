@@ -412,11 +412,11 @@ body.setup > nav, body.setup > .page { display:none !important; }
     <div id="nodes"></div>
     </section>
     <section class="shelf" id="ruleShelf">
-    <div class="listhead"><span>目标</span></div>
+    <div class="listhead"><span>目标库</span></div>
     <div id="library"></div>
     </section>
   </aside>
-  <main class="rules" id="rules" aria-label="分流规则">
+  <main class="rules" id="rules" aria-label="线路图">
     <div id="tryHolder" hidden><div id="sitebox"><input id="site" type="text" spellcheck="false" placeholder="试一个网址，比如 youtube.com" aria-label="试一个网址" autocomplete="off"><span id="journeyText" aria-live="polite"></span><button class="tiny" id="journeyClose" aria-label="结束演示" hidden>×</button></div><button id="go">试一下</button></div>
     <button id="restore"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>恢复默认</button>
     <div id="canvas"></div>
@@ -432,8 +432,8 @@ body.setup > nav, body.setup > .page { display:none !important; }
     </div>
     <h2>AI 互相操作</h2>
     <div class="card">
-      <div class="row"><div><b>本电脑 AI 可以操作子电脑</b></div><button class="tiny" id="copy-hostControl">复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="本电脑 AI 可以操作子电脑"></div>
-      <div class="row"><div><b>子电脑 AI 可以操作本电脑</b><small class="warn">它能完全控制本电脑</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑 AI 可以操作本电脑"></div>
+      <div class="row"><div><b>宿主 AI 可以操作子电脑</b></div><button class="tiny" id="copy-hostControl">复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="宿主 AI 可以操作子电脑"></div>
+      <div class="row"><div><b>子电脑 AI 可以操作宿主</b><small class="warn">它能完全控制宿主</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑 AI 可以操作宿主"></div>
       <div class="row sub" id="perm-shell" hidden><div><b>已开启的权限</b></div><span class="granted" id="grantedList"></span></div>
       <div class="row sub" id="perm-screen" hidden><div><b>屏幕录制</b></div><button class="primary" id="ask-screen">去开启</button></div>
       <div class="row sub" id="perm-input" hidden><div><b>辅助功能</b></div><button class="primary" id="ask-input">去开启</button></div>
@@ -495,9 +495,9 @@ body.setup > nav, body.setup > .page { display:none !important; }
   </div>
   <div id="status" aria-live="polite"></div>
 </dialog>
-<dialog id="confirmControl" aria-label="允许子电脑 AI 操作本电脑">
-  <b>让子电脑里的 AI 操作本电脑？</b>
-  <p>子电脑里的程序能在这台电脑上做任何事，包括读取和删除你的文件，而且不走子电脑的网络线路。</p>
+<dialog id="confirmControl" aria-label="允许子电脑 AI 操作宿主">
+  <b>让子电脑里的 AI 操作宿主？</b>
+  <p>子电脑里的程序能在宿主上做任何事，包括读取和删除你的文件，而且不走子电脑的网络线路。</p>
   <div class="choices">
     <button id="refuse">取消</button>
     <button id="grant" class="danger">允许</button>
@@ -505,7 +505,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
 </dialog>
 <dialog id="confirm" aria-label="删除子电脑">
   <b>删除子电脑？</b>
-  <p>子电脑会关机，里面装的软件和存的文件全部删掉，找不回来。你电脑上的文件和网络设置保留。</p>
+  <p>子电脑会关机，里面装的软件和存的文件全部删掉，找不回来。宿主上的文件和网络设置保留。</p>
   <div class="choices">
     <button id="keep">取消</button>
     <button id="reallyDelete" class="danger">删除子电脑</button>
@@ -533,6 +533,7 @@ const button = (label, fn, cls, description) => {
 };
 let nodes = [], presets = [], rules = {}, selected = {}, applied = false, latency = {}, router = '', sites = {}, tested = {}, gatewayState = '', dirty = false;
 let toastTimer;
+let layout = {rows:[], library:[]};
 // running 是正在量的线路和量它时的样子；again 是量到一半又改了、回来要重量的；
 // asked 是用户亲手点的，只有这些和没有结果的才显示成在忙。
 const running = new Map(), again = new Set(), asked = new Set();
@@ -547,7 +548,7 @@ function toast(message, undo) {
   toastTimer = setTimeout(() => { box.classList.remove('show'); box.textContent = ''; }, undo ? 20000 : 4000);
 }
 // 图上的改动停手一秒后自动保存生效。saved 是当前生效的线路，previous 供撤销用。
-let saveTimer = 0, saved = {}, previous = null;
+let saveTimer = 0, saved = null, previous = null;
 function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 1000);
@@ -556,10 +557,15 @@ function save() {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = 0;
-  send('save', {rules:JSON.stringify(rules)});
+  send('save', {rules:JSON.stringify({rules})});
+}
+function useLayout(next) {
+  layout = next;
+  rules = structuredClone(next.rules || {});
 }
 function undoSave(before) {
-  rules = structuredClone(before);
+  pendingLayout = null;
+  useLayout(before);
   sites = {}; tested = {};
   previous = null;
   renderNodes();
@@ -572,11 +578,16 @@ $('restore').onclick = () => {
   previous = saved;
   sites = {}; tested = {};
   endJourney();
-  send('save', {rules:'default'});
+  pendingLayout = null;
+  send('save', {rules:JSON.stringify({default:true})});
 };
 // 离开窗口时不等那一秒。
-addEventListener('blur', save);
-addEventListener('pagehide', save);
+function flushSave() {
+  if (pendingLayout) pendingLayout.flush = true;
+  save();
+}
+addEventListener('blur', flushSave);
+addEventListener('pagehide', flushSave);
 // 几条线路同时量；同一条不重复发。
 function start(id) {
   if (running.has(id)) {
@@ -584,7 +595,7 @@ function start(id) {
     return;
   }
   running.set(id, routeOf(id));
-  // 改动还没保存出去时带上页面上的线路，由宿主机试测。
+  // 改动还没保存出去时带上页面上的线路，由宿主试测。
   send('probe', {rule:JSON.stringify({id, rules:dirty ? rules : undefined})});
 }
 // 图标取自 Lucide（ISC 许可），内联是因为页面不能联网加载。
@@ -602,7 +613,7 @@ function test(id) {
 }
 function measure() {
   if (dirty) return;
-  groupsNow().map(g => g.lead).filter(id => ruleFor(id).stages.length && (id !== lan || lanDirect())).forEach(start);
+  layout.rows.map(g => g.lead).filter(id => ruleFor(id).stages.length && (id !== lan || lanDirect())).forEach(start);
   updateBadges();
 }
 // undoing 时保存完不再给撤销。
@@ -614,120 +625,54 @@ function change(undoing) {
   renderRules();
   scheduleSave();
 }
-// 目的地按分组摆成行：同一行的目的地共用一条线路。规则存在每组的第一个目的地名下，
-// members 是组里的其余目的地，row 是第几行。没被放置的目的地（比如旧布局里的
-// ChatGPT、Gemini）默认跟着 Claude 那一组；extra 的和用户拿下去的留在目标库里，
-// 它们的流量跟「其他」走。这套推导和 Go 里的 Layout 一致。
-function groupsNow() {
-  const at = id => presets.findIndex(p => p.id === id);
-  const placed = {}, members = {}, leads = Object.keys(rules).filter(id => at(id) >= 0).sort((x, y) => at(x) - at(y));
-  for (const id of leads) placed[id] = id;
-  for (const lead of leads) {
-    for (const id of rules[lead].members || []) {
-      if (at(id) >= 0 && !placed[id]) { placed[id] = lead; (members[lead] ||= []).push(id); }
-    }
-  }
-  const off = rules[other]?.off || [];
-  for (const preset of presets) {
-    if (placed[preset.id]) continue;
-    if (preset.extra || preset.id !== lan && preset.id !== other && off.includes(preset.id)) continue;
-    const lead = preset.follows && placed[preset.follows];
-    if (lead) { placed[preset.id] = lead; (members[lead] ||= []).push(preset.id); }
-    else { placed[preset.id] = preset.id; leads.push(preset.id); }
-  }
-  const rank = lead => lead === other ? 1e9 : rules[lead]?.row || 1000 + at(lead);
-  return leads.map(lead => ({lead, modules: [lead, ...(members[lead] || [])], rule: ruleFor(lead)}))
-    .sort((x, y) => rank(x.lead) - rank(y.lead));
-}
 const moduleName = id => presets.find(p => p.id === id).name;
 const samplesOf = group => group.modules.flatMap(id => presets.find(p => p.id === id).samples || []);
-// 把分组写回规则：每组的规则放在第一个目的地名下。
-function writeGroups(groups) {
-  const next = {};
-  groups.forEach((g, i) => {
-    const rule = {...g.rule, row: i + 1};
-    delete rule.members;
-    if (g.modules.length > 1) rule.members = g.modules.slice(1);
-    next[g.modules[0]] = rule;
-  });
-  rules = next;
-  // 组长变了，旧的测速读数对不上。
-  sites = {}; tested = {};
-  renderNodes();
-  change();
+let pendingLayout = null, layoutRequest = 0;
+function editLayout(op, id, target, before) {
+  if (pendingLayout) return;
+  pendingLayout = {edit:{op, id, target}, before};
+  requestLayout();
 }
-const cloneGroups = () => groupsNow().map(g => ({modules: [...g.modules], rule: structuredClone(g.rule)}));
-// to 是 {merge: 组长} 或 {at: 第几行之前}。「其他」永远自己一行、排在最后。
-function moveModule(id, to) {
-  if (id === other) return;
-  const groups = cloneGroups(), from = groups.findIndex(g => g.modules.includes(id)), source = groups[from];
-  if (!source) return placeModule(groups, id, to);
-  if (to.merge) {
-    const target = groups.find(g => g.modules[0] === to.merge);
-    if (!target || target === source || target.modules[0] === other) return;
-    source.modules = source.modules.filter(m => m !== id);
-    target.modules.push(id);
-    if (id === lan || target.modules.includes(lan)) {
-      if (target.rule.stages.some(stage => !stage.includes(direct))) toast('本地网络会和这一行走同一条线路。');
-    }
-  } else {
-    if (source.modules.length === 1 && (to.at === from || to.at === from + 1)) return;
-    const moved = {modules: [id], rule: structuredClone(source.rule)};
-    source.modules = source.modules.filter(m => m !== id);
-    groups.splice(Math.min(to.at, groups.length - 1), 0, moved);
+function requestLayout() {
+  const request = ++layoutRequest;
+  const input = JSON.stringify({edit:pendingLayout.edit, rules, request});
+  if (new TextEncoder().encode(input).length > 64 * 1024) {
+    pendingLayout = null;
+    return toast('线路配置太长');
   }
-  writeGroups(groups.filter(g => g.modules.length));
+  pendingLayout.base = JSON.stringify(rules);
+  send('save', {rules:input});
 }
-// 从目标库拖进来。单独成行时先照抄「其他」的线路：拖进来本身不改变流量走向，
-// 之后换节点才改。
-function placeModule(groups, id, to) {
-  const rest = groups[groups.length - 1].rule;
-  if (rest.off) rest.off = rest.off.filter(x => x !== id);
-  if (to.merge) {
-    const target = groups.find(g => g.modules[0] === to.merge);
-    if (!target || target.modules[0] === other) return;
-    target.modules.push(id);
-  } else {
-    const rule = {stages: structuredClone(rest.stages || [])};
-    if (rest.disabled) rule.disabled = true;
-    groups.splice(Math.min(to.at, groups.length - 1), 0, {modules: [id], rule});
+function showLayoutEdit(data) {
+  if (!pendingLayout || data.request !== layoutRequest) return;
+  // 节点编辑或订阅刷新可能先完成，用新草稿重试同一个落点。
+  if (pendingLayout.base !== JSON.stringify(rules)) return requestLayout();
+  const {before, flush} = pendingLayout;
+  pendingLayout = null;
+  if (data.message) toast(data.message);
+  if (data.layout) {
+    useLayout(data.layout);
+    sites = {}; tested = {};
+    renderNodes();
+    change();
   }
-  writeGroups(groups);
-}
-// 拖回目标库。本地网络和「其他」一直在图上。
-function shelveModule(id) {
-  if (id === other || id === lan) return toast('这一条不能从图上拿下去');
-  const groups = cloneGroups(), source = groups.find(g => g.modules.includes(id));
-  if (!source) return;
-  source.modules = source.modules.filter(m => m !== id);
-  const rest = groups[groups.length - 1].rule;
-  if (!presets.find(p => p.id === id).extra) rest.off = [...new Set([...(rest.off || []), id])];
-  writeGroups(groups.filter(g => g.modules.length));
+  settle(before);
+  if (flush) save();
 }
 function renderLibrary() {
-  const shown = new Set(groupsNow().flatMap(g => g.modules));
-  const waiting = presets.filter(p => !shown.has(p.id));
-  $('library').replaceChildren(...waiting.map(preset => {
-    const mod = make('span', preset.name, 'mod');
-    mod.dataset.id = preset.id;
+  $('library').replaceChildren(...layout.library.map(id => {
+    const mod = make('span', moduleName(id), 'mod');
+    mod.dataset.id = id;
     mod.draggable = true;
-    mod.title = '拖到图上单独成行，或拖到某一行里';
-    mod.ondragstart = e => { dragged = preset.id; e.dataTransfer.setData(modDrag, preset.id); e.dataTransfer.effectAllowed = 'move'; spread(); };
+    mod.title = '拖到行间分行，或拖到某一行里';
+    mod.ondragstart = e => { dragged = id; e.dataTransfer.setData(modDrag, id); e.dataTransfer.effectAllowed = 'move'; spread(); };
     return mod;
   }));
-  if (!waiting.length) $('library').append(make('span', '都在图上了', 'emptylib'));
-}
-function moveRow(lead, at) {
-  if (lead === other) return;
-  const groups = cloneGroups(), from = groups.findIndex(g => g.modules[0] === lead);
-  if (at === from || at === from + 1) return;
-  const [row] = groups.splice(from, 1);
-  groups.splice(Math.min(at > from ? at - 1 : at, groups.length - 1), 0, row);
-  writeGroups(groups);
+  if (!layout.library.length) $('library').append(make('span', '都在图上了', 'emptylib'));
 }
 function ruleFor(id) {
-  // 局域网从未设置过时默认走宿主机。
-  return rules[id] || {stages: id === lan ? [[direct]] : []};
+  const rule = rules[id];
+  return {...rule, stages:rule?.stages || layout.rows.find(row => row.lead === id)?.defaultStages || []};
 }
 function nodeFor(id) {
   return nodes.find(n => n.id === id);
@@ -1062,8 +1007,7 @@ function acceptsGroups(box, onDrop, modulesOnly, holds) {
     const dropped = e.dataTransfer.types.includes(modDrag) ? ['module', e.dataTransfer.getData(modDrag)] : ['row', e.dataTransfer.getData(rowDrag)];
     const before = rowTops();
     document.body.classList.remove('dragging', 'dragmod');
-    onDrop(dropped);
-    settle(before);
+    onDrop(dropped, before);
   };
 }
 // 每个目的地所在行的位置。放下后整张图重画了，按目的地认出是哪一行。
@@ -1092,15 +1036,11 @@ function renderRules() {
   wires.setAttribute('aria-hidden', 'true');
   flow.append(wires, source, rows);
   $('canvas').replaceChildren(flow);
-  const groups = groupsNow();
-  const gap = at => {
-    const slot = make('div', '', 'rowgap');
-    acceptsGroups(slot, ([kind, id]) => kind === 'module' ? moveModule(id, {at}) : moveRow(id, at));
-    return slot;
-  };
-  rows.append(gap(0));
-  groups.forEach((group, row) => {
-    const preset = presets.find(p => p.id === group.lead), lead = group.lead, rule = group.rule;
+  for (const group of layout.rows) {
+    const lead = group.lead, rule = ruleFor(lead);
+    const gap = make('div', '', 'rowgap');
+    acceptsGroups(gap, ([kind, id], before) => editLayout(kind === 'module' ? 'split' : 'row', id, lead, before));
+    rows.append(gap);
     const fixed = lead === other;
     const lane = make('section', '', 'rule');
     lane.dataset.rule = lead;
@@ -1120,16 +1060,16 @@ function renderRules() {
     const mods = make('div', '', 'mods');
     what.append(mods);
     for (const id of group.modules) {
-      const mod = make('span', fixed ? '其它' : moduleName(id), fixed ? 'mod fixed' : 'mod');
+      const mod = make('span', fixed ? '其他' : moduleName(id), fixed ? 'mod fixed' : 'mod');
       mod.dataset.id = id;
       if (!fixed) {
         mod.draggable = true;
-        mod.title = '拖到别的行合并，拖到行与行之间单独成行';
+        mod.title = '拖到别的行合并，拖到行间分行';
         mod.ondragstart = e => { dragged = id; e.dataTransfer.setData(modDrag, id); e.dataTransfer.effectAllowed = 'move'; spread(); };
       }
       mods.append(mod);
     }
-    if (!fixed) acceptsGroups(what, ([kind, id]) => { if (kind === 'module') moveModule(id, {merge: lead}); }, true, id => group.modules.includes(id));
+    if (!fixed) acceptsGroups(what, ([, id], before) => editLayout('merge', id, lead, before), true, id => group.modules.includes(id));
     const path = make('div', '', 'path');
     rule.stages.forEach((stage, i) => {
       const box = make('div', '', stage.length > 1 ? 'stage group' : 'stage');
@@ -1183,7 +1123,7 @@ function renderRules() {
     const badge = make('span', '', 'state'); badge.id = 'state-' + lead;
     const summary = make('span', '', 'summary'); summary.id = 'ms-' + lead;
     // 本地网络并在别的行里、且这一行直连时，路由器也是这一行的一个测试对象。
-    const routerHere = group.modules.includes(lan) && lead !== lan && rule.stages.length === 1 && rule.stages[0].length === 1 && rule.stages[0][0] === direct && !rule.disabled;
+    const routerHere = group.modules.includes(lan) && lead !== lan && rule.stages.length === 1 && rule.stages[0].length === 1 && rule.stages[0][0] === direct;
     const samplesHere = [...samplesOf(group), ...(routerHere || lead === lan && lanDirect() ? [{name: router || '路由器'}] : [])];
     target.append(badge);
     // 阻断的行没有可测的东西，末端框只写「阻断」。
@@ -1212,8 +1152,7 @@ function renderRules() {
     }
     lane.append(what, path, target);
     rows.append(lane);
-    if (row < groups.length - 1) rows.append(gap(row + 1));
-  });
+  }
   updateBadges();
   renderLibrary();
   drawWires();
@@ -1404,6 +1343,7 @@ $('site').onkeydown = e => {
 $('site').oninput = () => { if ($('sitebox').className) endJourney(); };
 $('journeyClose').onclick = endJourney;
 window.avmPlanUpdate = data => {
+  if (data.action === 36) return showLayoutEdit(data);
   if (data.action === 33) return showSetup(data.setup);
   if (data.action === 35) return showJourney(data);
   if (data.action === 29) {
@@ -1475,17 +1415,15 @@ window.avmPlanUpdate = data => {
   presets = data.presets || [];
   // 图上还有没保存出去的改动时，别让后台发来的旧线路盖掉它。
   if (saveTimer || data.action === 28 && dirty) dropMissing();
-  else rules = data.rules || {};
-  // 页面没有开关，命令行停用的规则显示为没有节点。
-  for (const [id, rule] of Object.entries(rules)) if (rule.disabled) rules[id] = {...rule, stages:[], disabled:false};
+  else useLayout(data.layout || {rows:[], library:[]});
   // 保存失败时后台发回的还是原来生效的线路，图跟着退回去。
   const applying = data.action === 25, ok = applying && data.message.startsWith('线路已保存');
-  if (!saveTimer && (data.action !== 28 || !dirty)) { dirty = false; saved = structuredClone(rules); }
+  if (!saveTimer && (data.action !== 28 || !dirty)) { dirty = false; saved = {...layout, rules:structuredClone(rules)}; }
   if (data.stale) { dirty = true; previous = null; scheduleSave(); }
   // 订阅操作的结果显示在订阅窗口里。
   if (ok) {
     const before = previous;
-    if (!saveTimer) toast('已生效', before && JSON.stringify(before) !== JSON.stringify(saved) ? () => undoSave(before) : null);
+    if (!saveTimer) toast('已生效', before && JSON.stringify(before.rules) !== JSON.stringify(saved.rules) ? () => undoSave(before) : null);
   } else if (data.message && data.action !== 28) toast(applying ? '没有生效：' + data.message : data.message);
   renderNodes(); renderRules();
   const first = !subscriptions.length && !nodes.some(n => n.id !== direct);
@@ -1570,7 +1508,7 @@ new ResizeObserver(drawWires).observe($('canvas'));
 addEventListener('dragstart', () => setTimeout(() => document.body.classList.add('dragging')));
 addEventListener('dragend', () => document.body.classList.remove('dragging', 'dragmod'));
 // 把图上的标签拖回目标库就是拿下去。
-acceptsGroups($('ruleShelf'), ([, id]) => shelveModule(id), true);
+acceptsGroups($('ruleShelf'), ([, id], before) => editLayout('shelve', id, '', before), true);
 $('manage').onclick = () => openDialog();
 $('done').onclick = () => $('dialog').close();
 $('subscribe').onclick = addLink;

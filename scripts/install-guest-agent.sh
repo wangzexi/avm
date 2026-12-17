@@ -26,7 +26,7 @@ cleanup() {
         fi
         if (( was_loaded )); then
             launchctl bootstrap "$domain" "$plist" ||
-                printf 'Could not restart the previous Guest Agent.\n' >&2
+                printf '无法重新启动先前安装的子电脑 Agent。\n' >&2
         fi
     fi
     for file in "$stage"/{avm-agent,next.plist,previous-agent,previous.plist}; do
@@ -58,4 +58,4 @@ mv -f "$stage/avm-agent" "$agent"
 mv -f "$stage/next.plist" "$plist"
 launchctl bootstrap "$domain" "$plist"
 rollback=0
-printf 'Guest Agent registered. Verify it from the host with avm exec -- /usr/bin/sw_vers.\n'
+printf '子电脑 Agent 已注册。请在宿主运行 avm exec -- /usr/bin/sw_vers 验证。\n'

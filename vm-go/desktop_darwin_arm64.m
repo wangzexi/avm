@@ -25,9 +25,13 @@ extern void avmDesktopAction(uintptr_t callback, int action, char *path);
 - (void)place;
 @end
 
-@interface AVMDesktop : NSObject <NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
+@interface AVMDesktop : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
 @property (strong) AVMToolbar *toolbar;
 @property (strong) NSWindow *window;
+@property (strong) NSAlert *quitAlert;
+@property (strong) NSBox *closingStatus;
+@property BOOL systemQuit;
+@property BOOL quitting;
 @property (strong) NSView *guestView;
 @property (strong) NSPanel *networkPlanPanel;
 @property (strong) WKWebView *networkPlanView;
@@ -223,16 +227,36 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
     }];
 }
 
-- (void)confirmShutdown:(id)sender {
-    if (self.window.attachedSheet) return;
+- (void)confirmQuit {
+    if (!self.window || self.quitAlert || self.quitting) return;
+    [self.window deminiaturize:nil];
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
     NSAlert *alert = [NSAlert new];
-    alert.messageText = @"关闭子电脑？";
+    alert.messageText = @"退出并关闭子电脑？";
     alert.informativeText = @"子电脑里没保存的内容可能丢失。";
-    [alert addButtonWithTitle:@"关闭子电脑"];
+    [alert addButtonWithTitle:@"退出并关闭"];
     [alert addButtonWithTitle:@"取消"];
+    self.quitAlert = alert;
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
-        if (response == NSAlertFirstButtonReturn && desktop == self) avmDesktopAction(self.callback, avmActionShutdown, NULL);
+        self.quitAlert = nil;
+        if (response == NSAlertFirstButtonReturn && desktop == self) {
+            self.quitting = YES;
+            avmDesktopAction(self.callback, avmActionShutdown, NULL);
+        }
     }];
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    if (self.systemQuit || avmSystemQuitEvent()) {
+        // 等 Go 回收所有子进程后再答复 macOS。
+        self.systemQuit = YES;
+        avmDesktopAction(self.callback, avmActionShutdown, NULL);
+        return NSTerminateLater;
+    }
+    if (!self.quitAlert && !self.quitting)
+        avmDesktopAction(self.callback, avmActionRequestQuit, NULL);
+    return NSTerminateCancel;
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
@@ -266,8 +290,7 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
         NSString *request = message.body[@"request"];
         if ([request isKindOfClass:NSString.class]) avmDesktopAction(self.callback, avmActionSetup, (char *)request.UTF8String);
     } else if ([action isEqual:@"close"]) {
-        [self.networkPlanPanel close];
-        avmDesktopStop();
+        avmDesktopAction(self.callback, avmActionOpenGuest, NULL);
     }
 }
 
@@ -277,14 +300,30 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
 }
 
 - (BOOL)windowShouldClose:(NSWindow *)sender {
-    if (sender == self.networkPlanPanel) {
-        avmDesktopStop();
-        return YES;
-    }
-    [self confirmShutdown:sender];
+    if (!self.quitAlert && !self.quitting)
+        avmDesktopAction(self.callback, avmActionRequestQuit, NULL);
     return NO;
 }
 @end
+
+static void installMenu(BOOL editing) {
+    NSMenu *menu = [NSMenu new];
+    NSMenu *app = [[NSMenu alloc] initWithTitle:@"avm"];
+    [app addItemWithTitle:@"退出 avm" action:@selector(terminate:) keyEquivalent:@"q"];
+    [menu addItemWithTitle:@"avm" action:nil keyEquivalent:@""].submenu = app;
+    if (editing) {
+        NSMenu *edit = [[NSMenu alloc] initWithTitle:@"编辑"];
+        [edit addItemWithTitle:@"剪切" action:@selector(cut:) keyEquivalent:@"x"];
+        [edit addItemWithTitle:@"复制" action:@selector(copy:) keyEquivalent:@"c"];
+        [edit addItemWithTitle:@"粘贴" action:@selector(paste:) keyEquivalent:@"v"];
+        [edit addItemWithTitle:@"全选" action:@selector(selectAll:) keyEquivalent:@"a"];
+        [menu addItemWithTitle:@"编辑" action:nil keyEquivalent:@""].submenu = edit;
+    }
+    NSMenu *window = [[NSMenu alloc] initWithTitle:@"窗口"];
+    [window addItemWithTitle:@"退出 avm" action:@selector(performClose:) keyEquivalent:@"w"];
+    [menu addItemWithTitle:@"窗口" action:nil keyEquivalent:@""].submenu = window;
+    NSApp.mainMenu = menu;
+}
 
 static NSButton *titlebarButton(NSString *symbol, NSString *title, SEL action) {
     NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:title];
@@ -302,6 +341,8 @@ void avmDesktopPrepare(void *view, uintptr_t callback) {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     desktop = [AVMDesktop new];
     desktop.callback = callback;
+    NSApp.delegate = desktop;
+    installMenu(NO);
     NSRect frame = NSMakeRect(0, 0, 1152, 720);
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
         NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
@@ -351,18 +392,13 @@ void avmRoutingRun(uintptr_t callback, int inDock) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:inDock ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory];
-        NSMenu *menu = [NSMenu new];
-        NSMenu *edit = [[NSMenu alloc] initWithTitle:@"编辑"];
-        [edit addItemWithTitle:@"剪切" action:@selector(cut:) keyEquivalent:@"x"];
-        [edit addItemWithTitle:@"复制" action:@selector(copy:) keyEquivalent:@"c"];
-        [edit addItemWithTitle:@"粘贴" action:@selector(paste:) keyEquivalent:@"v"];
-        [edit addItemWithTitle:@"全选" action:@selector(selectAll:) keyEquivalent:@"a"];
-        [menu addItemWithTitle:@"编辑" action:nil keyEquivalent:@""].submenu = edit;
-        NSApp.mainMenu = menu;
         desktop = [AVMDesktop new];
         desktop.callback = callback;
+        NSApp.delegate = desktop;
+        installMenu(YES);
         avmDesktopAction(callback, avmActionOpen, NULL);
         [NSApp run];
+        NSApp.delegate = nil;
         desktop = nil;
     }
 }
@@ -377,6 +413,7 @@ void avmActivateProcess(int pid) {
 void avmDesktopRun(void) {
     @autoreleasepool {
         [NSApp run];
+        NSApp.delegate = nil;
         desktop.window.delegate = nil;
         [desktop.window close];
         desktop = nil;
@@ -384,11 +421,56 @@ void avmDesktopRun(void) {
 }
 
 void avmDesktopStop(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+        if (desktop.systemQuit) {
+            [NSApp replyToApplicationShouldTerminate:YES];
+            return;
+        }
         [NSApp stop:nil];
         [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
             location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
             subtype:0 data1:0 data2:0] atStart:YES];
+    });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
+void avmDesktopConfirmQuit(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{ [desktop confirmQuit]; });
+}
+
+void avmDesktopClosing(int active, int committed) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!desktop.window) return;
+        NSString *message = @"正在关闭子电脑…";
+        desktop.quitting = desktop.quitting || committed;
+        BOOL showing = active || desktop.quitting;
+        desktop.window.title = showing ? message : @"子电脑";
+        if (desktop.quitting && desktop.quitAlert) {
+            [desktop.window endSheet:desktop.quitAlert.window returnCode:NSModalResponseCancel];
+        }
+        if (showing && !desktop.closingStatus) {
+            NSTextField *label = [NSTextField labelWithString:message];
+            NSBox *box = [NSBox new];
+            box.boxType = NSBoxCustom;
+            box.cornerRadius = 8;
+            box.borderWidth = 0;
+            box.fillColor = NSColor.windowBackgroundColor;
+            box.translatesAutoresizingMaskIntoConstraints = NO;
+            label.translatesAutoresizingMaskIntoConstraints = NO;
+            NSView *content = desktop.window.contentView;
+            [content addSubview:box positioned:NSWindowAbove relativeTo:nil];
+            [box addSubview:label];
+            [NSLayoutConstraint activateConstraints:@[
+                [box.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+                [box.topAnchor constraintEqualToAnchor:content.topAnchor constant:32],
+                [label.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:16],
+                [label.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-16],
+                [label.topAnchor constraintEqualToAnchor:box.topAnchor constant:8],
+                [label.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-8],
+            ]];
+            desktop.closingStatus = box;
+        }
+        desktop.closingStatus.hidden = !showing;
     });
 }
 
@@ -466,13 +548,13 @@ void avmDesktopShowToolbar(void) {
 void avmDesktopMessage(const char *message) {
     NSString *text = [NSString stringWithUTF8String:message];
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (!desktop) return;
         NSWindow *host = desktop.networkPlanPanel.visible ? desktop.networkPlanPanel : desktop.window;
         NSAlert *alert = [NSAlert new];
         alert.messageText = text;
         if (!host) {
-            // The network process failed before it had a window to show.
-            [alert runModal];
-            avmDesktopStop();
+            fprintf(stderr, "avm-network: %s\n", text.UTF8String);
+            avmDesktopAction(desktop.callback, avmActionCloseSettings, NULL);
             return;
         }
         [alert beginSheetModalForWindow:host.attachedSheet ?: host completionHandler:nil];

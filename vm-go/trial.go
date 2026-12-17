@@ -3,11 +3,9 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 )
@@ -47,9 +45,7 @@ func (w *routingWindow) fetchThrough(config []byte, urls []string) ([]fetched, e
 		return nil, err
 	}
 	defer remove()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, w.gateway, append([]string{"measure", file}, urls...)...).Output()
+	output, err := w.processes.run(20*time.Second, w.gateway, append([]string{"measure", file}, urls...)...)
 	var results []fetched
 	if err != nil || json.Unmarshal(output, &results) != nil || len(results) != len(urls) {
 		return nil, errors.New("这条线路试测失败")

@@ -86,12 +86,12 @@ func standardConfig(doc boxObject) ([]byte, error) {
 	}
 	if _, exists := graph[hostDirect]; exists {
 		if !directAllowed {
-			return nil, fmt.Errorf("host direct requires an explicit avm opt-in")
+			return nil, fmt.Errorf("宿主直连需要在 AVM 配置中显式启用")
 		}
 		for _, dependencies := range graph {
 			for _, dependency := range dependencies {
 				if dependency == hostDirect {
-					return nil, fmt.Errorf("host direct cannot be a chain hop or an automatic fallback")
+					return nil, fmt.Errorf("宿主直连只能独立配置，不能作为串联线路的一跳或自动候选")
 				}
 			}
 		}
@@ -120,7 +120,7 @@ func standardConfig(doc boxObject) ([]byte, error) {
 		final = blockExit
 	}
 	if _, ok := graph[final]; !ok {
-		return nil, fmt.Errorf("route.final: unknown outbound %q", final)
+		return nil, fmt.Errorf("route.final：未知出站 %q", final)
 	}
 	if err := validateRules(route, "outbound", func(tag string) bool { _, ok := graph[tag]; return ok }); err != nil {
 		return nil, fmt.Errorf("route: %w", err)
@@ -152,7 +152,7 @@ func standardConfig(doc boxObject) ([]byte, error) {
 	}
 	if lanRoute != "" {
 		if _, ok := graph[lanRoute]; lanRoute != lanViaHost && (!ok || lanRoute == hostDirect) {
-			return nil, fmt.Errorf("avm_lan_route: unknown outbound %q", lanRoute)
+			return nil, fmt.Errorf("avm_lan_route：未知出站 %q", lanRoute)
 		}
 		if err := openLAN(doc, route, dns, lanRoute); err != nil {
 			return nil, err
@@ -220,7 +220,7 @@ func validateOutbound(outbound boxObject, graph map[string][]string) (string, er
 	switch kind {
 	case "direct":
 		if tag != hostDirect {
-			return tag, fmt.Errorf("direct is reserved for the explicit host-network option")
+			return tag, fmt.Errorf("direct 保留给显式配置的宿主直连")
 		}
 		if err := useFields(outbound, "type", "tag"); err != nil {
 			return tag, err
@@ -239,12 +239,12 @@ func validateOutbound(outbound boxObject, graph map[string][]string) (string, er
 		}
 		members, err := readField[[]string](outbound, "outbounds")
 		if err != nil || len(members) == 0 {
-			return tag, fmt.Errorf("outbounds must contain at least one tag")
+			return tag, fmt.Errorf("outbounds 至少需要一个出站标签")
 		}
 		graph[tag] = members
 	default:
 		if !allowedTypes[kind] {
-			return tag, fmt.Errorf("outbound type %q is not allowed", kind)
+			return tag, fmt.Errorf("不允许使用出站类型 %q", kind)
 		}
 		if err := validateRemote(outbound); err != nil {
 			return tag, err
@@ -297,11 +297,11 @@ func validateGraph(graph map[string][]string) error {
 	var visit func(string) error
 	visit = func(tag string) error {
 		if visiting[tag] {
-			return fmt.Errorf("outbound cycle at %q", tag)
+			return fmt.Errorf("出站 %q 存在循环引用", tag)
 		}
 		children, ok := graph[tag]
 		if !ok {
-			return fmt.Errorf("unknown outbound %q", tag)
+			return fmt.Errorf("未知出站 %q", tag)
 		}
 		if done[tag] {
 			return nil
@@ -309,7 +309,7 @@ func validateGraph(graph map[string][]string) error {
 		visiting[tag] = true
 		for _, child := range children {
 			if err := visit(child); err != nil {
-				return fmt.Errorf("outbound %q: %w", tag, err)
+				return fmt.Errorf("出站 %q：%w", tag, err)
 			}
 		}
 		delete(visiting, tag)
@@ -362,7 +362,7 @@ func configureDNS(doc boxObject, graph map[string][]string, final string) error 
 			return fmt.Errorf("servers[%d]: remote DNS required", i)
 		}
 		if _, ok := graph[detour]; detourErr != nil || !ok {
-			return fmt.Errorf("servers[%d]: detour must name a configured outbound", i)
+			return fmt.Errorf("servers[%d]: detour 必须指向已配置的出站", i)
 		}
 		if err := validateRemote(server); err != nil {
 			return fmt.Errorf("servers[%d]: %w", i, err)
@@ -372,7 +372,7 @@ func configureDNS(doc boxObject, graph map[string][]string, final string) error 
 			ip, _ := netip.ParseAddr(host)
 			ip = ip.Unmap()
 			if !ip.IsGlobalUnicast() || ip.IsPrivate() || containsIP(reservedHostPrefixes, ip) {
-				return fmt.Errorf("servers[%d]: host direct DNS requires a public endpoint", i)
+				return fmt.Errorf("servers[%d]: 宿主直连的 DNS 服务器必须使用公网地址", i)
 			}
 		}
 		tags[tag] = true

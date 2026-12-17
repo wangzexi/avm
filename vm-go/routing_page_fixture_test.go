@@ -1,0 +1,77 @@
+//go:build darwin && arm64
+
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"local.avm/vm/internal/plan"
+	"local.avm/vm/internal/profile"
+)
+
+func TestExportNetworkPageFixtures(t *testing.T) {
+	output := os.Getenv("AVM_PAGE_FIXTURE_OUTPUT")
+	if output == "" {
+		t.Skip("由 scripts/check-page.sh 调用")
+	}
+
+	const link = "http://127.0.0.1:1/subscription"
+	source := plan.SourceID(link)
+	node := func(id, name, source string, port int) plan.Node {
+		return plan.Node{ID: id, Name: name, Source: source, Kind: "socks",
+			Dial: map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": port}}
+	}
+	configured := routingWindow{
+		config: filepath.Join(t.TempDir(), "singbox.json"),
+		body: plan.Plan{
+			Nodes: []plan.Node{
+				node("manual", "手动节点", "", 1080),
+				node("demo-a", "示例 A", source, 1081),
+				node("demo-b", "示例 B", source, 1082),
+			},
+			Rules: map[string]plan.Rule{
+				"claude": {Stages: [][]string{{"demo-a", "demo-b"}, {"manual"}}},
+				"cn":     {Stages: [][]string{{plan.Direct}}},
+				"other":  {},
+			},
+			Subscriptions: []string{link},
+			Names:         map[string]string{source: "示例订阅"},
+		},
+		exits:  map[string]string{"manual": "US", "demo-a": "JP", "demo-b": "SG"},
+		delays: map[string]int{"manual": 95, "demo-a": 28, "demo-b": 46},
+	}
+	config, err := configured.body.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configured.config, config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON := func(path string, value any) {
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeJSON(filepath.Join(filepath.Dir(configured.config), "gateway-status.json"), profile.Status{
+		State: "loaded", AppliedHash: profile.Hash(config), Updated: time.Now().Unix(),
+		Instance: "page-fixture", Revision: 1, Selected: map[string]string{"plan-auto-claude": "plan-claude-1-2"},
+	})
+	empty := routingWindow{config: filepath.Join(t.TempDir(), "singbox.json")}
+
+	// 走页面实际的发布路径，连同最外层字段一起检查格式。
+	fixtures := make(map[string]map[string]any)
+	defer listen(nil)
+	for name, window := range map[string]*routingWindow{"configured": &configured, "empty": &empty} {
+		listen(func(payload map[string]any) { fixtures[name] = payload })
+		window.publish(actionReady, "")
+	}
+	writeJSON(output, fixtures)
+}

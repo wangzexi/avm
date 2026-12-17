@@ -55,7 +55,8 @@ type creation struct {
 	mu      sync.Mutex
 	state   setupState
 	cancel  context.CancelFunc
-	running sync.WaitGroup
+	done    chan struct{}
+	closed  bool
 	problem string
 }
 
@@ -130,7 +131,7 @@ func (w *routingWindow) setupAction(input string) error {
 		}
 		w.create(request.Password)
 	case "cancel":
-		w.stopCreating()
+		w.stopCreating(false)
 		w.show(idle(w.root))
 	case "copy":
 		return copyText(problem)
@@ -141,30 +142,35 @@ func (w *routingWindow) setupAction(input string) error {
 }
 
 // create downloads macOS if need be, then installs it.
-func (w *routingWindow) create(password string) {
+func (w *routingWindow) create(password string) <-chan struct{} {
 	check := idle(w.root)
 	if check.Step != "welcome" {
 		w.show(check)
-		return
+		return nil
 	}
 	c := &w.creation
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.cancel != nil {
-		return
+	if c.closed || c.cancel != nil {
+		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
-	c.running.Add(1)
+	done := make(chan struct{})
+	c.done = done
 	// Downloading takes long enough for the user to walk away.
 	go askPermissions(w.root)
 	go func() {
-		defer c.running.Done()
+		defer func() {
+			c.mu.Lock()
+			c.cancel, c.done = nil, nil
+			close(done)
+			c.mu.Unlock()
+		}()
 		step, err := w.build(ctx, password)
 		stopped := ctx.Err() != nil
 		cancel()
 		c.mu.Lock()
-		c.cancel = nil
 		if err != nil {
 			c.problem = err.Error()
 		}
@@ -181,6 +187,7 @@ func (w *routingWindow) create(password string) {
 			w.show(setupState{Step: "done"})
 		}
 	}()
+	return done
 }
 
 // noSpace is what build returns when the installer would not fit.
@@ -191,13 +198,16 @@ func (e noSpace) Error() string {
 }
 
 // stopCreating ends an attempt and waits for the installer to have exited.
-func (w *routingWindow) stopCreating() {
+func (w *routingWindow) stopCreating(closing bool) {
 	w.creation.mu.Lock()
-	cancel := w.creation.cancel
+	if closing {
+		w.creation.closed = true
+	}
+	cancel, done := w.creation.cancel, w.creation.done
 	w.creation.mu.Unlock()
-	if cancel != nil {
+	if done != nil {
 		cancel()
-		w.creation.running.Wait()
+		<-done
 	}
 }
 

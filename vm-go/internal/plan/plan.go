@@ -67,8 +67,8 @@ type Plan struct {
 type Preset struct {
 	ID     string   `json:"id"`
 	Name   string   `json:"name"`
-	Suffix []string `json:"suffix,omitempty"`
-	Exact  []string `json:"exact,omitempty"`
+	Suffix []string `json:"-"`
+	Exact  []string `json:"-"`
 	// Samples are visited through the route to show whether it works. Each
 	// must be a destination the preset actually matches.
 	Samples []Sample `json:"samples,omitempty"`
@@ -77,10 +77,10 @@ type Preset struct {
 	Addresses string `json:"-"`
 	// Follows names the preset whose group this one joins until the user
 	// places it elsewhere.
-	Follows string `json:"follows,omitempty"`
+	Follows string `json:"-"`
 	// Extra presets wait in the page's library until the user drags them in;
 	// until then their traffic goes with 其他.
-	Extra bool `json:"extra,omitempty"`
+	Extra bool `json:"-"`
 	// Network limits the match to one transport. Such a preset is written after
 	// all the site lists, whatever row it sits in: it takes what they left, so
 	// a site's QUIC keeps following its site.

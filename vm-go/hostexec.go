@@ -291,7 +291,7 @@ func runHostSession(root string, conn net.Conn, reader *bufio.Reader, out *frame
 				return
 			case <-time.After(time.Second):
 				if !loadPreferences(root).GuestControl {
-					_ = out.send(frameError, []byte("avm: 宿主关闭了「子电脑 AI 可以操作本电脑」，命令已终止\n"))
+					_ = out.send(frameError, []byte("avm: 宿主关闭了「子电脑 AI 可以操作宿主」，命令已终止\n"))
 					signalGroup(syscall.SIGKILL)
 					return
 				}

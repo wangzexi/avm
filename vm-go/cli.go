@@ -29,7 +29,7 @@ import (
 // The command line does what the settings window does, through the same code,
 // so that someone's AI can set the application up without the window.
 
-const cliUsage = `命令按设置窗口分组。
+const cliUsage = `命令按设置窗口的页面列出。
 
   avm status                                  所有现状（JSON）
 
@@ -41,15 +41,14 @@ const cliUsage = `命令按设置窗口分组。
   avm network sub remove <订阅ID>
   avm network node list                        列出节点（JSON）
   avm network node show <节点>                  一个节点的完整配置（含密码）
-  avm network node add <名字> <文件|->           手动添加节点。内容是一个 sing-box 出站（outbound）JSON，
-                                              订阅里解析不了的节点用这个加。
+  avm network node add <名字> <文件|->           从单个 sing-box 出站（outbound）JSON 手动添加节点
   avm network node remove <节点>
-  avm network route list                       四条规则：ai、cn、lan、other
+  avm network route list                       列出规则、目的地和线路
   avm network route set <规则> <跳>...           每个参数是一跳；同一跳里用逗号分开的节点是几选一。
                                               多个参数是按顺序串联。直连写 direct。
   avm network route on|off <规则>               关掉的规则会阻断它的流量
-  avm network route test <规则>                 实际测一下延迟和出口地区
-  avm network route trace <网址>                实际访问一次，看它走哪条规则、哪个节点
+  avm network route test <规则>                 测量这条规则各目的地的延迟
+  avm network route trace <网址>                实际访问一次，查看命中的规则和所选线路
   avm network proxy status|check|apply         直接用整份 sing-box 配置（会取代上面的规则）
 
   例：avm network route set ai "节点A,节点B"      # AI 流量在 A、B 里选快的
@@ -66,13 +65,14 @@ Tailscale：avm tailnet ...
 互联互通：avm link ...
   avm link folder list                         共享文件夹
   avm link folder add|on|off <文件夹路径>
-  avm link hostControl on|off                  本电脑 AI 可以操作子电脑
-  avm link guestControl on|off                 子电脑 AI 可以操作本电脑
+  avm link hostControl on|off                  宿主 AI 可以操作子电脑
+  avm link guestControl on|off                 子电脑 AI 可以操作宿主
 
 高级设置：avm advanced ...
   avm advanced clipboard|audio|microphone on|off
   avm advanced cpus|memory <数字>               内存单位 GB，下次启动子电脑生效
   avm advanced disk <GB>                       硬盘下次启动子电脑扩大；生效前可改回，之后缩不回去
+  avm advanced repair-screen-sharing           关机后登记修复，下次启动时重写屏幕共享授权
   avm advanced update                          安装新版本
   avm advanced delete --yes                    删除子电脑（不删网络和共享设置）
 
@@ -162,7 +162,7 @@ func (c cli) link(args []string) error {
 }
 
 func (c cli) advanced(args []string) error {
-	usage := errors.New("用法：avm advanced clipboard|audio|microphone on|off | cpus|memory <数字> | disk <GB> | update | delete --yes")
+	usage := errors.New("用法：avm advanced clipboard|audio|microphone on|off | cpus|memory <数字> | disk <GB> | repair-screen-sharing | update | delete --yes")
 	if len(args) == 0 {
 		return usage
 	}
@@ -173,6 +173,8 @@ func (c cli) advanced(args []string) error {
 		return c.resize(name, args[1])
 	case name == "disk" && len(args) == 2:
 		return c.resize(name, args[1])
+	case name == "repair-screen-sharing" && len(args) == 1:
+		return c.repairScreenSharing()
 	case name == "update" && len(args) == 1:
 		version, err := installUpdate()
 		if err != nil {
@@ -188,6 +190,59 @@ func (c cli) advanced(args []string) error {
 		return c.delete(args[1:])
 	}
 	return usage
+}
+
+func (c cli) repairScreenSharing() error {
+	root := c.w.root
+	// 共享锁阻止启动读走标记，也让 avm stop 仍能识别子电脑已关机。
+	lock, err := os.OpenFile(filepath.Join(root, "guest.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return errors.New("请先关闭子电脑，再登记屏幕共享授权修复")
+		}
+		return fmt.Errorf("获取子电脑磁盘锁：%w", err)
+	}
+	bundle := filepath.Join(root, "Guest.vm")
+	info, err := os.Lstat(bundle)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return errors.New("还没有子电脑")
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return errors.New("子电脑目录无效")
+	}
+	marker := filepath.Join(bundle, grantMarker)
+	// 首次配置的标记已包含屏幕共享授权，也负责首次登录后的自动重启。
+	if state, err := os.ReadFile(marker); err == nil {
+		switch string(state) {
+		case "", grantRestarted, grantScreenRepair:
+		default:
+			return errors.New("待授权标记内容无法识别")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	} else {
+		// 并发登记也只会发布完整的修复标记。
+		file, err := os.CreateTemp(bundle, ".grant-pending-")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(file.Name())
+		_, err = file.WriteString(grantScreenRepair)
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+		if err := os.Rename(file.Name(), marker); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(c.out, "已登记屏幕共享授权修复。下次启动子电脑时离线写入，结果见 launcher.log 或启动终端。")
+	return nil
 }
 
 func (c cli) json(value any) error {
@@ -483,7 +538,7 @@ func (c cli) route(args []string) error {
 	// One still in the library has no route to switch or measure; set places it.
 	if args[0] != "set" {
 		if groups, err := c.w.body.Layout(); err == nil && !slices.ContainsFunc(groups, func(g plan.Group) bool { return slices.Contains(g.Modules, id) }) {
-			return errors.New("这条规则还没有放进画布，它的流量跟「其他」走；用 route set 给它单独的线路")
+			return errors.New("这个目的地还在目标库，会按图上已有规则匹配。用 route set 给它单独配置线路")
 		}
 	}
 	if id == plan.LAN && !saved {
@@ -602,7 +657,7 @@ func (c cli) toggle(name, value string) error {
 	case name == "audio" || name == "microphone":
 		fmt.Fprintln(c.out, "下次启动子电脑生效")
 	case name == "guestControl" && *target:
-		fmt.Fprintln(c.out, "已打开。子电脑里的程序现在能完全控制这台电脑。")
+		fmt.Fprintln(c.out, "已打开。子电脑里的程序现在能完全控制宿主。")
 	default:
 		fmt.Fprintln(c.out, "已生效")
 	}
@@ -763,8 +818,9 @@ func (c cli) create(args []string) error {
 		}
 	})
 	defer listen(nil)
-	c.w.create(password)
-	c.w.creation.running.Wait()
+	if done := c.w.create(password); done != nil {
+		<-done
+	}
 	switch final.Step {
 	case "done":
 		fmt.Fprintln(c.out, "创建好了。运行 avm start 打开，第一次开机会自己完成设置。")

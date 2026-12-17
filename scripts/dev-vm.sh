@@ -7,7 +7,7 @@ dev="$HOME/.avm-dev"
 app="$dev/AVM-Dev.app"
 # Rebuilding would replace binaries under a running test VM.
 if pgrep -qf 'AVM-Dev\.app/Contents/MacOS/'; then
-  print -u2 'dev 虚拟机还开着，请先关掉再运行。'
+  print -u2 '开发版子电脑仍在运行，请先关机再运行。'
   exit 1
 fi
 scripts/build-go-vm.sh "$app"

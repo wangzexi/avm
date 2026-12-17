@@ -3,27 +3,29 @@
 package main
 
 /*
-#include <stdlib.h>
 #include "desktop.h"
 */
 import "C"
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime/cgo"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 )
 
-// The routing window runs in its own process so that they can be rebuilt and
-// reopened while the VM keeps running. They share nothing with the VM process
-// but the profile files, exec.sock and the shutdown signal.
-
-var routingProcess struct {
-	sync.Mutex
-	pid int
+type routingProcess struct {
+	mu     sync.Mutex
+	pid    int
+	cancel context.CancelFunc
+	done   chan struct{}
+	closed bool
 }
 
 func routingArgs(opts options) []string {
@@ -37,63 +39,183 @@ func routingArgs(opts options) []string {
 	return args
 }
 
-func openRouting(opts options) error {
-	routingProcess.Lock()
-	defer routingProcess.Unlock()
-	if routingProcess.pid != 0 {
-		C.avmActivateProcess(C.int(routingProcess.pid))
+func (p *routingProcess) open(opts options) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return nil
+	}
+	if p.pid != 0 {
+		C.avmActivateProcess(C.int(p.pid))
 		return nil
 	}
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	command := exec.Command(filepath.Join(filepath.Dir(executable), "avm-network"), routingArgs(opts)...)
-	command.Stdout, command.Stderr = os.Stderr, os.Stderr
-	if err := command.Start(); err != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(executable), "avm-network"), routingArgs(opts)...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	// 给设置进程时间回收正在试测的网关。窗口事件循环失去响应时仍能退出。
+	cmd.WaitDelay = 3 * time.Second
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Start(); err != nil {
+		cancel()
 		return err
 	}
-	routingProcess.pid = command.Process.Pid
+	done := make(chan struct{})
+	p.pid, p.cancel, p.done = cmd.Process.Pid, cancel, done
 	go func() {
-		_ = command.Wait()
-		routingProcess.Lock()
-		routingProcess.pid = 0
-		routingProcess.Unlock()
+		_ = cmd.Wait()
+		cancel()
+		p.mu.Lock()
+		p.pid, p.cancel, p.done = 0, nil, nil
+		close(done)
+		p.mu.Unlock()
 	}()
 	return nil
 }
 
-// runRouting serves the routing window. When attached, the
-// parent is the VM process and the window closes with it. Without -attached it
-// edits a profile with no VM, for development.
+func (p *routingProcess) stop() {
+	p.mu.Lock()
+	p.closed = true
+	cancel, done := p.cancel, p.done
+	p.mu.Unlock()
+	if done != nil {
+		cancel()
+		<-done
+	}
+}
+
+// 窗口关闭时要等待试测或校验用的网关退出。
+type windowProcesses struct {
+	mu      sync.Mutex
+	ctx     context.Context
+	cancel  context.CancelFunc
+	closed  bool
+	running sync.WaitGroup
+}
+
+func (p *windowProcesses) run(timeout time.Duration, program string, args ...string) ([]byte, error) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, context.Canceled
+	}
+	if p.ctx == nil {
+		p.ctx, p.cancel = context.WithCancel(context.Background())
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, timeout)
+	p.running.Add(1)
+	p.mu.Unlock()
+	defer p.running.Done()
+	defer cancel()
+	output, err := exec.CommandContext(ctx, program, args...).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		output = append(output, exit.Stderr...)
+	}
+	if ctx.Err() != nil {
+		return output, ctx.Err()
+	}
+	return output, err
+}
+
+func (p *windowProcesses) stop() {
+	p.mu.Lock()
+	p.closed = true
+	if p.cancel != nil {
+		p.cancel()
+	}
+	p.mu.Unlock()
+	p.running.Wait()
+}
+
+type routingActions struct {
+	window *routingWindow
+	parent int
+	quit   context.CancelFunc
+	openVM atomic.Bool
+}
+
+func (r *routingActions) handle(action int, input string) error {
+	switch action {
+	case C.avmActionRequestQuit, C.avmActionShutdown:
+		if r.parent > 1 && os.Getppid() == r.parent {
+			if action == C.avmActionRequestQuit {
+				return syscall.Kill(r.parent, syscall.SIGUSR1)
+			}
+			_ = syscall.Kill(r.parent, syscall.SIGTERM)
+		}
+		r.quit()
+	case C.avmActionCloseSettings:
+		r.quit()
+	case C.avmActionOpenGuest:
+		if r.window.firstRun {
+			r.openVM.Store(true)
+			r.quit()
+		}
+	default:
+		return r.window.handle(action, input)
+	}
+	return nil
+}
+
+var errOpenGuest = errors.New("open the newly created guest")
+
 func runRouting(opts options, attached, firstRun bool) error {
+	quit, stop, requests, release := quitControl(opts.launched)
+	defer release()
 	config := opts.proxy
 	if config == "" {
 		config = filepath.Join(opts.root, "singbox.json")
-	}
-	if attached {
-		parent := os.Getppid()
-		go func() {
-			for os.Getppid() == parent {
-				time.Sleep(time.Second)
-			}
-			C.avmDesktopStop()
-		}()
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
 	window := &routingWindow{root: opts.root, gateway: opts.gateway, config: config, home: home, attached: attached, firstRun: firstRun}
-	var handler actionHandler = window
-	handle := cgo.NewHandle(handler)
+	actions := &routingActions{window: window, quit: stop}
+	if attached {
+		actions.parent = os.Getppid()
+		go func() {
+			tick := time.NewTicker(time.Second)
+			defer tick.Stop()
+			for actions.parent > 1 && os.Getppid() == actions.parent {
+				select {
+				case <-quit.Done():
+					return
+				case <-tick.C:
+				}
+			}
+			stop()
+		}()
+	}
+	handle := cgo.NewHandle(actionHandler(actions))
 	defer handle.Delete()
 	inDock := C.int(0)
 	if firstRun {
 		inDock = 1
 	}
+	finished := make(chan struct{})
+	go func() {
+		for quit.Err() == nil {
+			select {
+			case <-requests:
+				_ = actions.handle(C.avmActionRequestQuit, "")
+			case <-quit.Done():
+			}
+		}
+		window.stopCreating(true)
+		window.processes.stop()
+		close(finished)
+		C.avmDesktopStop()
+	}()
 	C.avmRoutingRun(C.uintptr_t(handle), inDock)
-	// The installer is a process of its own and must not outlive the window.
-	window.stopCreating()
+	stop()
+	<-finished
+	if actions.openVM.Load() {
+		return errOpenGuest
+	}
 	return nil
 }

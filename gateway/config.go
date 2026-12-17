@@ -97,21 +97,21 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("config dns: %w", err)
 	}
 	if len(c.Chains) == 0 {
-		return errors.New("config: no chains")
+		return errors.New("配置未定义线路（chains）")
 	}
 	if _, ok := c.Chains[c.Active]; !ok {
-		return fmt.Errorf("config: active chain %q does not exist", c.Active)
+		return fmt.Errorf("配置选中的线路（active）%q 不存在", c.Active)
 	}
 	for name, hops := range c.Chains {
 		if !chainName.MatchString(name) {
-			return fmt.Errorf("config: bad chain name %q", name)
+			return fmt.Errorf("配置中的线路名称 %q 无效", name)
 		}
 		if len(hops) == 0 || len(hops) > maxHops {
-			return fmt.Errorf("config: chain %q needs 1 to %d hops", name, maxHops)
+			return fmt.Errorf("线路 %q 必须包含 1 至 %d 跳", name, maxHops)
 		}
 		for i, raw := range hops {
 			if _, err := parseHop(raw); err != nil {
-				return fmt.Errorf("config: chain %q hop %d: %w", name, i+1, err)
+				return fmt.Errorf("线路 %q 第 %d 跳：%w", name, i+1, err)
 			}
 		}
 	}
@@ -125,7 +125,7 @@ func parseHop(raw json.RawMessage) (boxObject, error) {
 	}
 	kind, err := readField[string](hop, "type")
 	if err != nil || !allowedTypes[kind] {
-		return nil, fmt.Errorf("outbound type %q is not allowed", kind)
+		return nil, fmt.Errorf("不允许使用出站类型 %q", kind)
 	}
 	for _, field := range []string{"tag", "detour"} {
 		if _, ok := hop[field]; ok {

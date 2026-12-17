@@ -26,7 +26,7 @@ func Load(path string) (Plan, error) {
 		} `json:"route"`
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return Plan{}, errors.New("无法读取当前出口配置")
+		return Plan{}, errors.New("无法读取当前线路配置")
 	}
 	if config.Layout != nil {
 		delete(config.Layout.Rules, "paseo")

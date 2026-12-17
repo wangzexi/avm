@@ -5,6 +5,9 @@
 enum avmAction {
     avmActionShutdown = 1,
     avmActionOpenNetwork = 9,
+    avmActionRequestQuit = 10,
+    avmActionOpenGuest = 11,
+    avmActionCloseSettings = 12,
     avmActionOpen = 22,
     avmActionReady = 23,
     avmActionSave = 25,
@@ -24,6 +27,8 @@ void avmDesktopRun(void);
 void avmRoutingRun(uintptr_t callback, int inDock);
 void avmActivateProcess(int pid);
 void avmDesktopStop(void);
+void avmDesktopConfirmQuit(void);
+void avmDesktopClosing(int active, int committed);
 void avmDesktopMessage(const char *message);
 void avmDesktopNetwork(int ok);
 void avmDesktopShowToolbar(void);
@@ -33,3 +38,14 @@ void avmDesktopKey(uint16_t code, uint64_t flags);
 void avmDesktopClick(double x, double y);
 int avmDesktopSnapshot(const char *path);
 int avmDesktopVNCPort(void);
+
+#ifdef __OBJC__
+#import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
+
+static inline BOOL avmSystemQuitEvent(void) {
+    NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+    OSType reason = [event paramDescriptorForKeyword:kAEQuitReason].enumCodeValue;
+    return reason == kAEShutDown || reason == kAERestart || reason == kAEReallyLogOut || reason == kAEQuitAll;
+}
+#endif

@@ -8,11 +8,9 @@ package main
 import "C"
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/url"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -64,9 +62,7 @@ func (w *routingWindow) trace(typed string, rules map[string]plan.Rule) (traced,
 		return result, err
 	}
 	defer remove()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, w.gateway, "trace", file, target.String()).Output()
+	output, err := w.processes.run(30*time.Second, w.gateway, "trace", file, target.String())
 	var report struct {
 		Routed   bool    `json:"routed"`
 		Rule     string  `json:"rule"`

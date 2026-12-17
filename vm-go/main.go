@@ -3,19 +3,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"syscall"
+	"time"
 
 	vz "github.com/Code-Hex/vz/v4"
 
@@ -46,6 +46,7 @@ type options struct {
 	cloneFrom  string
 	microphone bool
 	mute       bool
+	launched   bool
 }
 
 func main() {
@@ -53,16 +54,17 @@ func main() {
 	var networkMode, attached, firstRun, showPermissions, commandMode bool
 	flag.BoolVar(&commandMode, "cli", false, "carry out the command in the remaining arguments for -root, then exit")
 	flag.BoolVar(&showPermissions, "permissions", false, "print which screen control permissions are granted, then exit")
-	flag.BoolVar(&networkMode, "network", false, "show the routing window for -root instead of running the VM")
-	flag.BoolVar(&attached, "attached", false, "with -network: the parent process is the running VM")
-	flag.BoolVar(&firstRun, "setup", false, "with -network: there is no guest yet; start by creating one")
+	flag.BoolVar(&networkMode, "network", false, "打开 -root 的设置窗口")
+	flag.BoolVar(&attached, "attached", false, "与 -network 一起使用，表示设置窗口由运行中的子电脑进程打开")
+	flag.BoolVar(&firstRun, "setup", false, "与 -network 一起使用，在设置窗口显示子电脑创建页")
 	flag.StringVar(&opts.root, "root", "", "isolated development profile containing Guest.vm")
 	flag.StringVar(&opts.gateway, "gateway", "", "absolute path to the avm-gateway executable")
 	flag.StringVar(&opts.proxy, "proxy", "", "gateway configuration (default <root>/singbox.json)")
-	flag.StringVar(&opts.ipsw, "install", "", "install a guest from a local IPSW, then exit")
-	flag.StringVar(&opts.cloneFrom, "clone-from", "", "clone the guest of a prepared template profile into -root, then exit")
+	flag.StringVar(&opts.ipsw, "install", "", "从本地 IPSW 安装子电脑后退出")
+	flag.StringVar(&opts.cloneFrom, "clone-from", "", "将模板目录中的子电脑克隆到 -root 后退出")
 	flag.Uint64Var(&opts.diskGiB, "disk-gib", newDiskGiB, "virtual disk size for installation")
-	flag.BoolVar(&opts.bootstrap, "bootstrap-agent", false, "expose the bundled Guest Agent installer read-only")
+	flag.BoolVar(&opts.bootstrap, "bootstrap-agent", false, "将子电脑 Agent 安装器以只读方式提供给子电脑")
+	flag.BoolVar(&opts.launched, "launcher-control", false, "receive quit requests on the launcher pipe")
 	flag.Parse()
 	if showPermissions {
 		_ = json.NewEncoder(os.Stdout).Encode(ownPermissions())
@@ -85,6 +87,9 @@ func main() {
 			err = errors.New("provide an absolute -root")
 		} else {
 			err = runRouting(opts, attached, firstRun)
+			if errors.Is(err, errOpenGuest) {
+				os.Exit(profile.SetupOpenStatus)
+			}
 		}
 	} else {
 		err = run(opts)
@@ -116,7 +121,7 @@ func run(opts options) error {
 	}
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return fmt.Errorf("acquiring guest lock: %w", err)
+		return fmt.Errorf("获取子电脑磁盘锁：%w", err)
 	}
 	// A number left by an earlier run must not be taken for this one.
 	if err := lock.Truncate(0); err != nil {
@@ -132,7 +137,9 @@ func run(opts options) error {
 	if opts.ipsw != "" {
 		return installGuest(opts, bundle)
 	}
-	// "avm stop" signals the process named here.
+	quit, stop, requests, release := quitControl(opts.launched)
+	defer release()
+	// "avm stop" 只能向持有 profile 锁的这一轮发送信号。
 	if _, err := lock.WriteAt([]byte(strconv.Itoa(os.Getpid())), 0); err != nil {
 		return err
 	}
@@ -148,7 +155,11 @@ func run(opts options) error {
 		return err
 	}
 	applyDiskTarget(bundle, s.DiskTargetGiB)
-	restartOnce := applyPendingGrant(bundle, grantShareAccess)
+	restartOnce := applyPendingGrant(bundle, grantAccess, os.Stderr)
+	var offline offlineScreenSharingCheck
+	if !restartOnce {
+		offline = checkScreenSharingBeforeBoot(bundle)
+	}
 	var startOptions []vz.VirtualMachineStartOption
 	prefs := loadPreferences(opts.root)
 	opts.microphone = prefs.Microphone
@@ -178,12 +189,16 @@ func run(opts options) error {
 	}
 	conf, err := configuration(bundle, s, opts, nic)
 	if err != nil {
-		return fmt.Errorf("configuring guest: %w", err)
+		return fmt.Errorf("配置子电脑失败：%w", err)
 	}
 	vm, err := vz.NewVirtualMachine(conf)
 	if err != nil {
 		return err
 	}
+	if quit.Err() != nil {
+		return nil
+	}
+	stopGateway := func() {}
 	if opts.gateway != "" {
 		proxy := opts.proxy
 		if proxy == "" {
@@ -193,75 +208,89 @@ func run(opts options) error {
 		if err != nil {
 			return err
 		}
-		defer stop()
+		stopGateway = sync.OnceFunc(stop)
+		defer stopGateway()
 	}
 	listener, err := listenExec(filepath.Join(opts.root, "exec.sock"), vm)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
-	done := make(chan struct{})
-	defer close(done)
-	if err := vm.Start(startOptions...); err != nil {
-		return fmt.Errorf("starting guest: %w", err)
+	stopInput, err := serveDevInput(opts.root)
+	if err != nil {
+		return err
 	}
-	go syncClipboard(opts.root, done)
-	go askPermissions(opts.root)
+	stopInput = sync.OnceFunc(stopInput)
+	defer stopInput()
+	changed := make(chan vz.VirtualMachineState, 1)
+	unsubscribe, err := vm.StateChangedNotify(changed)
+	if err != nil {
+		return err
+	}
+	defer unsubscribe()
+	if quit.Err() != nil {
+		return nil
+	}
+	if err := vm.Start(startOptions...); err != nil {
+		return fmt.Errorf("启动子电脑失败：%w", err)
+	}
+	routing := &routingProcess{}
+	background, stopBackground := context.WithCancel(context.Background())
 	config := opts.proxy
 	if config == "" {
 		config = filepath.Join(opts.root, "singbox.json")
 	}
-	go keepSubscriptionsFresh(&routingWindow{root: opts.root, gateway: opts.gateway, config: config}, done)
-	defer startSharing(opts.root, done)()
-	defer startHostControl(opts.root, done)()
-	go personalizeOnFirstBoot(opts.root, vm, done)
-	var shutdownLock sync.Mutex
-	shutdown := func() error {
-		shutdownLock.Lock()
-		defer shutdownLock.Unlock()
-		return shutdownGuest(vm)
-	}
-	go func() {
-		for {
-			select {
-			case <-signals:
-				if err := shutdown(); err != nil {
-					// Closing the VM later must not delete it.
-					_ = os.Remove(filepath.Join(opts.root, deleteMarker))
-					fmt.Fprintln(os.Stderr, "avm-vm-go:", err)
-				}
-			case <-done:
-				return
-			}
-		}
-	}()
-	var restarting atomic.Bool
+	refresh := &routingWindow{root: opts.root, gateway: opts.gateway, config: config}
+	go keepSubscriptionsFresh(refresh, background.Done())
+	go syncClipboard(opts.root, background.Done())
+	go askPermissions(opts.root)
+	stopSharing := startSharing(opts.root, background.Done())
+	stopHostControl := startHostControl(opts.root, background.Done())
+	go personalizeOnFirstBoot(opts.root, vm, background.Done())
+	restart := make(chan struct{})
 	if restartOnce {
-		go restartAfterFirstLogin(bundle, vm, done, func() {
-			restarting.Store(true)
-			if err := shutdown(); err != nil {
-				restarting.Store(false)
-				fmt.Fprintln(os.Stderr, "avm-vm-go:", err)
+		go restartAfterFirstLogin(vm, background.Done(), func() { close(restart) })
+	} else {
+		go checkScreenSharingAfterLogin(background, func(argv []string, timeout time.Duration) (int, []byte, error) {
+			return guestRun(vm, argv, timeout)
+		}, offline, os.Stderr)
+	}
+	wait, agent := guestStopFunctions(vm, changed)
+	finish := func(outcome guestExit) error {
+		stopBackground()
+		routing.stop()
+		refresh.processes.stop()
+		stopGateway()
+		_ = listener.Close()
+		stopInput()
+		stopHostControl()
+		stopSharing()
+		if !outcome.clean {
+			_ = os.Remove(filepath.Join(opts.root, deleteMarker))
+			return nil
+		}
+		if err := removeDeletedGuest(opts.root); err != nil {
+			return err
+		}
+		if outcome.restart && quit.Err() == nil {
+			if err := os.WriteFile(filepath.Join(bundle, grantMarker), []byte(grantRestarted), 0600); err != nil {
+				return err
 			}
-		})
+			return errRestart
+		}
+		return nil
 	}
 	fmt.Println("avm-vm-go: guest running")
-	stopInput, err := serveDevInput(opts.root)
-	if err != nil {
-		return errors.Join(err, shutdown())
+	actions := vmWindow{vm: vm, opts: opts, quit: quit, stop: stop, routing: routing}
+	session := func(closing func(bool)) error {
+		result := waitForGuestExit(quit, restart, vm, changed, wait, agent, closing, os.Stderr)
+		return finish(result)
 	}
-	defer stopInput()
-	windowErr := openDesktop(vm, vmWindow{opts: opts, shutdown: shutdown})
-	if err := shutdown(); err != nil {
-		return errors.Join(windowErr, err)
+	err = openDesktop(actions, requests, session)
+	if quit.Err() != nil && errors.Is(err, errRestart) {
+		return nil
 	}
-	if err := errors.Join(windowErr, removeDeletedGuest(opts.root)); err != nil || !restarting.Load() {
-		return err
-	}
-	return errRestart
+	return err
 }
 
 var errRestart = errors.New("restart the guest")
@@ -368,7 +397,7 @@ func configuration(bundle string, s settings, opts options, nic *os.File) (*vz.V
 		return nil, err
 	}
 	if !valid {
-		return nil, errors.New("Apple rejected the VM configuration")
+		return nil, errors.New("Apple 虚拟化框架拒绝了子电脑配置")
 	}
 	return conf, nil
 }

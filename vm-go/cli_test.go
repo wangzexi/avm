@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"local.avm/vm/internal/plan"
@@ -143,5 +144,69 @@ func TestCommandLineTailnetSwitchesAndStatus(t *testing.T) {
 	}
 	if raw, err := run("tailnet", "status"); err != nil || !strings.Contains(raw, `"state": "disabled"`) {
 		t.Fatalf("tailnet status after logout = %s (%v)", raw, err)
+	}
+}
+
+func TestCommandLineQueuesScreenSharingRepairWhileStopped(t *testing.T) {
+	root, run := testCLI(t)
+	repair := func() (string, error) { return run("advanced", "repair-screen-sharing") }
+	if _, err := repair(); err == nil {
+		t.Fatal("没有子电脑时不应登记修复")
+	}
+	bundle := filepath.Join(root, "Guest.vm")
+	if err := os.Mkdir(bundle, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(bundle, grantMarker)
+	lock, err := os.Open(filepath.Join(root, "guest.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repair(); err == nil || !strings.Contains(err.Error(), "请先关闭子电脑") {
+		t.Fatalf("磁盘锁未释放时的修复结果：%v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("磁盘锁未释放时不应改动标记：%v", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	for _, pending := range []string{"", grantRestarted, grantScreenRepair} {
+		if err := os.WriteFile(marker, []byte(pending), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repair(); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(marker); err != nil || string(got) != pending {
+			t.Fatalf("现有待授权标记 %q 被覆盖成 %q：%v", pending, got, err)
+		}
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		out string
+		err error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			out, err := repair()
+			results <- result{out, err}
+		}()
+	}
+	for range 2 {
+		got := <-results
+		if got.err != nil || !strings.Contains(got.out, "下次启动") {
+			t.Errorf("登记修复：%q %v", got.out, got.err)
+		}
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != grantScreenRepair {
+		t.Fatalf("待授权标记：%q %v", got, err)
 	}
 }

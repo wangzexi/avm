@@ -46,8 +46,9 @@ type routingWindow struct {
 	// attached means a running VM opened the window.
 	attached bool
 	// firstRun means there is no guest yet and the window starts by making one.
-	firstRun bool
-	creation creation
+	firstRun  bool
+	creation  creation
+	processes windowProcesses
 
 	mu   sync.Mutex
 	body plan.Plan
@@ -81,7 +82,11 @@ func (w *routingWindow) handle(action int, input string) error {
 	if action == C.avmActionSettings || action == C.avmActionAddShare {
 		return w.settingsAction(action, input)
 	}
-	if action == C.avmActionReady {
+	if action == C.avmActionSave {
+		w.editRules(input)
+		return nil
+	}
+	if action == actionReady {
 		// After the page has been sent the nodes.
 		defer func() {
 			// All of them again: how fast a node answers changes.
@@ -93,14 +98,10 @@ func (w *routingWindow) handle(action int, input string) error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	message := ""
-	switch action {
-	case C.avmActionOpen:
+	if action == C.avmActionOpen {
 		return w.open()
-	case C.avmActionSave:
-		message = w.save(input)
 	}
-	w.publish(action, message)
+	w.publish(action, "")
 	return nil
 }
 
@@ -177,21 +178,63 @@ func (w *routingWindow) open() error {
 	return nil
 }
 
-func (w *routingWindow) save(input string) string {
-	if len(input) > 64<<10 {
-		return "线路配置太长"
+const (
+	actionReady  = C.avmActionReady
+	actionLayout = 36
+)
+
+type rulesRequest struct {
+	Rules   map[string]plan.Rule `json:"rules"`
+	Edit    *plan.LayoutEdit     `json:"edit"`
+	Request int                  `json:"request"`
+	Default bool                 `json:"default"`
+}
+
+func (w *routingWindow) editRules(input string) {
+	var request rulesRequest
+	message := ""
+	switch {
+	case len(input) > 64<<10:
+		message = "线路配置太长"
+	case json.Unmarshal([]byte(input), &request) != nil:
+		message = "线路配置无效"
+	case request.Edit != nil:
+		// 拖拽只用页面带来的草稿，可在网关保存或订阅更新期间照常重画。
+		draft := plan.Plan{Rules: request.Rules}
+		next, note, err := draft.EditLayout(*request.Edit)
+		payload := map[string]any{"action": actionLayout, "request": request.Request, "message": note}
+		if err == nil && next != nil {
+			draft.Rules = next
+			var layout plan.EditorLayout
+			layout, err = draft.EditorLayout()
+			if err == nil {
+				payload["layout"] = layout
+			}
+		}
+		if err != nil {
+			payload["message"] = err.Error()
+		}
+		send(payload)
+		return
 	}
-	if input == "default" {
-		return w.restoreDefault()
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if message == "" {
+		switch {
+		case request.Default:
+			message = w.restoreDefault()
+		case request.Rules == nil:
+			message = "线路配置无效"
+		default:
+			if err := w.change(func() { w.body.Rules = request.Rules }); err != nil {
+				message = err.Error()
+			} else {
+				message = "线路已保存，等待网关加载"
+			}
+		}
 	}
-	var rules map[string]plan.Rule
-	if json.Unmarshal([]byte(input), &rules) != nil || rules == nil {
-		return "线路配置无效"
-	}
-	if err := w.change(func() { w.body.Rules = rules }); err != nil {
-		return err.Error()
-	}
-	return "线路已保存，等待网关加载"
+	w.publish(C.avmActionSave, message)
 }
 
 // restoreDefault routes as a first subscription would. Without a node that
@@ -246,7 +289,7 @@ func (w *routingWindow) commit() error {
 		return nil
 	}
 	if err == nil {
-		err = saveProxyIf(w.gateway, w.config, data, &w.hash)
+		err = w.processes.saveProxyIf(w.gateway, w.config, data, &w.hash)
 	}
 	if err == nil {
 		w.hash = profile.Hash(data)
@@ -421,16 +464,15 @@ func (w *routingWindow) publish(action int, message string) {
 	payload := map[string]any{"action": action, "message": message, "state": state, "applied": applied, "selected": selected}
 	if action != C.avmActionStatus {
 		nodes := []plan.Node{{ID: plan.Direct, Name: "直连", Kind: "direct"}}
-		known := map[string]plan.Node{}
 		for _, n := range w.body.Nodes {
 			nodes = append(nodes, plan.Node{ID: n.ID, Name: n.Name, Kind: n.Kind, Missing: n.Missing, Source: n.Source})
-			known[n.ID] = n
 		}
-		rules := map[string]plan.Rule{}
-		for id, rule := range w.body.Rules {
-			rules[id] = plan.Rule{Stages: rule.Hops(known), Disabled: rule.Disabled, Members: rule.Members, Row: rule.Row, Off: rule.Off}
+		payload["nodes"], payload["presets"] = nodes, plan.Presets
+		if layout, err := w.body.EditorLayout(); err == nil {
+			payload["layout"] = layout
+		} else if message == "" {
+			payload["message"] = err.Error()
 		}
-		payload["nodes"], payload["rules"], payload["presets"] = nodes, rules, plan.Presets
 		payload["exits"], payload["pending"], payload["delays"] = w.exits, w.pending, w.delays
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -438,7 +480,7 @@ func (w *routingWindow) publish(action int, message string) {
 		payload["atDefault"] = w.body.IsDefault(w.exits)
 		// The links themselves never reach the page.
 		payload["subscriptions"] = w.body.Listed()
-		if action == C.avmActionReady && w.body.Outdated(w.config) {
+		if action == actionReady && w.body.Outdated(w.config) {
 			payload["stale"], payload["message"] = true, "分流名单已更新"
 		}
 	}

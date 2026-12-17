@@ -10,7 +10,7 @@ set -eu
 avm=$1 profile=$2
 here=${0:A:h}
 script=$(base64 < "$here/guest-personalize.sh" | tr -d '\n')
-printf 'Guest administrator password: ' >&2
+printf '请输入子电脑的管理员密码：' >&2
 read -rs password; echo >&2
 target='/Library/Application Support/avm/personalize'
 rule='%admin ALL=(root) NOPASSWD: /Library/Application\ Support/avm/personalize'
@@ -22,7 +22,7 @@ AVM_PW=\$(printf '%s' '$(printf '%s' "$password" | base64)' | base64 -D)
 # the way, and nothing can unlock it unattended.
 s sysadminctl -autologin set -userName \"\$(id -un)\" -password \"\$AVM_PW\"
 sysadminctl -screenLock off -password \"\$AVM_PW\"
-sysadminctl -screenLock status 2>&1 | grep -qi 'screenLock is off' || { echo 'screen lock is still on' >&2; exit 1; }
+sysadminctl -screenLock status 2>&1 | grep -qi 'screenLock is off' || { echo '子电脑的锁屏仍然开启' >&2; exit 1; }
 defaults -currentHost write com.apple.screensaver idleTime -int 0
 s defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
 tmp=\$(mktemp)
@@ -33,5 +33,5 @@ printf '%s\n' '$rule' > \"\$tmp\"
 s visudo -c -f \"\$tmp\" > /dev/null
 s install -o root -g wheel -m 440 \"\$tmp\" /etc/sudoers.d/avm-personalize
 rm -f \"\$tmp\"
-sudo -n -l '$target' > /dev/null && echo 'template prepared: no login or screen lock; personalize runs without a password'
+sudo -n -l '$target' > /dev/null && echo '子电脑模板已准备好。已启用自动登录、关闭锁屏，个性化脚本可免密码运行。'
 "

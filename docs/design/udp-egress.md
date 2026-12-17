@@ -1,25 +1,11 @@
-# 子电脑的 UDP 出口
+# 子电脑的 UDP 分流
 
-## 规则
+子电脑网卡的非 DNS UDP 和 TCP 交给同一个 sing-box 路由器。规则选中的出站或串联的某一层无法承载 UDP 时丢弃，不切换到其他规则或直连。切换策略也会断开旧 UDP 会话。保留「只传 DNS」会阻断本可经线路转发的 QUIC、NTP 和 WebRTC。在启动时一次性判断 UDP 能力也不够，因为不同目的地可能使用不同线路。
 
-UDP 和 TCP 走同一个 sing-box 路由器、同一套规则。选中的出站不支持 UDP,或者串联链上的某一层带不动,这个包就丢弃:路由器直接报错,不换别的出站,网关也没有另一条发送路径。切换线路时已有的 UDP 会话一起断开。
+UDP 443 最多读取 8 个包、等 5 秒提取 QUIC 握手的域名。取到域名才路由，避免浏览器改用 QUIC 后从「其他」线路出去。取不到就丢弃，支持回退的客户端可自行改用 TCP。一律丢弃 UDP 443 更简单，但会放弃线路已有的 QUIC 能力。UDP 会话空闲 5 分钟后回收，避免仍在使用的 QUIC 流因后续包不含域名而过早失去会话。
 
-备选是维持"只放行 DNS"。它同样不会直连,但比 fail-closed 要求的更严:节点明明带得动,QUIC、NTP、打洞和只走 UDP 的工具也用不了。另一个备选是启动时检测整条链都支持 UDP 才开放,但分流规则下不同目的地走不同节点,按目的地判断才对。
+「UDP」目的地用于网站规则之后剩余的 UDP，例如部分 WebRTC 和 NTP 流量。默认跟 Claude 等目的地同一行，可以分行选择线路或阻断。无论它放在哪一行，都排在网站规则之后，免得抢走按域名匹配的 QUIC。此目的地没有自己的 DNS 规则和测速网站。
 
-## QUIC
+宿主直连与本地网络的范围见[出口总表](egress-policy.md)。`host` 回环中继只有 TCP。旧 `chains` 格式和 Tailscale 出口节点都不转发非 DNS UDP，Tailscale 节点自身的 UDP 端口转发仍可用。网关丢包时不主动发 ICMP。
 
-按域名分流的网站,浏览器可能改用 QUIC(UDP 443)访问。如果只按 IP 分流,它会从"其他"那条线路出去,和 TCP 访问的出口不一致。所以网关先读出 QUIC 握手里的域名再选线路,最长等 5 秒;读不出就丢弃,浏览器退回 TCP。备选是一律丢弃 UDP 443,实现更简单,但节点带得动时没有必要。
-
-会话空闲 5 分钟后回收。QUIC 的后续包里没有域名,回收太早会让还在用的连接认不出来。
-
-## 范围
-
-- 「宿主直连」的 UDP 和 TCP 一样只允许公网地址,每个包都检查。「局域网」规则在打开时同样适用于 UDP。
-- 来宾访问 `host`(宿主回环)仍只有 TCP。
-- 旧的 `chains` 配置格式仍只转发 TCP 和 DNS。
-- 子电脑作为 Tailscale 出口节点时,其他设备的非 DNS UDP 仍丢弃。
-- 被丢弃的包没有任何回应(网关不发 ICMP),应用要等超时。
-
-## 依据
-
-出站不支持 UDP 时拒绝、不回退,来自 sing-box 1.13.14 `route/route.go` 的行为,由 `gateway/route_udp_test.go` 覆盖;升级 sing-box 后这些测试必须仍然通过。
+实现见 [route_udp.go](../../gateway/route_udp.go)和[规则编译](../../vm-go/internal/plan/compile.go)。[UDP 测试](../../gateway/route_udp_test.go)覆盖选中出站无法转发时丢弃、QUIC 域名分流和策略切换时结束会话。 [分行编译测试](../../vm-go/internal/plan/plan_test.go)中的 `TestPlanUDPRowBlocksAndComesAfterTheSiteRules` 校验规则顺序。真实节点能否传递 STUN、QUIC 或 NTP 需要实机验证。
