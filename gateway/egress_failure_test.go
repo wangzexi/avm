@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"syscall"
 	"testing"
@@ -207,6 +208,29 @@ func TestHostTailscaleDNSIsInstalledOnlyForHostLAN(t *testing.T) {
 				if !ok || guard.server != netip.MustParseAddr("100.100.100.100") {
 					t.Fatalf("Tailscale DNS transport = %#v", transport)
 				}
+			}
+		})
+	}
+}
+
+func TestMagicDNSPTRUsesOnlyHostLAN(t *testing.T) {
+	for _, route := range []string{"", "ordinary", "host"} {
+		t.Run("lan="+route, func(t *testing.T) {
+			exit, attempts := startFailurePolicy(t, fmt.Sprintf(`{
+				"avm_lan_route":%q,"outbounds":[%s],"route":{"final":"ordinary"}
+			}`, route, ordinaryTestOutbound))
+			if got := discoverMagicDNSSuffix(t.Context(), magicDNSHostAddresses, exit.lanDNS); got != "" {
+				t.Errorf("failed upstream returned suffix %q", got)
+			}
+			var want []string
+			if route == "host" {
+				want = []string{"udp4 100.100.100.100:53"}
+			}
+			if calls := attempts.direct.take(); !slices.Equal(calls, want) {
+				t.Errorf("host DNS attempts = %v, want %v", calls, want)
+			}
+			if calls := attempts.fallback.take(); len(calls) != 0 {
+				t.Errorf("ordinary upstream received %v", calls)
 			}
 		})
 	}

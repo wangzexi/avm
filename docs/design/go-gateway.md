@@ -41,6 +41,14 @@
 
 实现见 [TCP](../../gateway/route_tcp.go)、[DNS](../../gateway/dns.go)、[标准策略](../../gateway/standard.go)。测试包括 [网络数据面](../../gateway/gateway_test.go)、[多跳故障](../../gateway/chain_test.go)和[两种入口的分流](../../gateway/routing_policy_test.go)。
 
+## Tailscale MagicDNS 搜索域
+
+「本地网络」走主电脑直连时，网关异步枚举主电脑的 `100.64.0.0/10` 接口地址，通过现有 `avm-lan-dns` 传输向 `100.100.100.100:53` 发出 PTR 查询，从 `<主机名>.<tailnet>.ts.net.` 提取合法的 DNS 后缀。单轮最多等待 2 秒，未找到后每 60 秒重试，找到后每 10 分钟复核。重新登录后可以发现新的 tailnet，复核失败会清除搜索域。
+
+PTR 复用网关已经授权的 Tailscale 解析器，也能适配主电脑上不同的 Tailscale 安装形态。使用 Tailscale CLI 需要额外启动进程，使用 LocalAPI 依赖安装形态提供的访问入口和权限，手动填写则会增加一个需要随登录状态维护的设置。
+
+网关在 DHCP Offer 和 ACK 中用 option 15 和 [RFC 3397](https://www.rfc-editor.org/rfc/rfc3397.html) 的 option 119 下发同一个域。子电脑取得或续租时应用搜索域，系统解析器因而能将短名补全为 `ts.net` 内的完整名。租约仍为 3600 秒。「本地网络」切到代理节点或阻断时，网关立即清除搜索域，后续 DHCP 回复省略这两个选项，因为完整名的专用解析路径已撤销。[搜索域发现](../../gateway/magic_dns.go) · [DHCP](../../gateway/dhcp.go) · [出口授权](egress-policy.md)
+
 ## 应用、切换与观察
 
 线路页将布局编译为标准配置，经网关校验后原子保存。网关每 500 毫秒检查文件是否变化，启动新实例，切换时取消旧实例并断开原连接。采用重建实例可以让路由、DNS 缓存和节点拓扑一同更新，生命周期比只切换 selector 更清楚。编译成相同策略的修改只更新状态，避免改备注或更新未使用节点时断开连接。

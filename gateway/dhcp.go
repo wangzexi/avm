@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"strings"
 )
 
 var (
@@ -28,7 +29,7 @@ func ipChecksum(b []byte) uint16 {
 // dhcpReply answers a DHCP DISCOVER/REQUEST from the guest with the fixed
 // lease. Anything that is not a well-formed request for that lease yields nil,
 // so a foreign server address or address is never acknowledged.
-func dhcpReply(frame []byte, guestMAC [6]byte) []byte {
+func dhcpReply(frame []byte, guestMAC [6]byte, searchDomain string) []byte {
 	if len(frame) < 282 || frame[12] != 8 || frame[13] != 0 || frame[14] != 0x45 ||
 		frame[20]&0x3f != 0 || frame[21] != 0 || frame[23] != 17 ||
 		!bytes.Equal(frame[34:38], []byte{0, 68, 0, 67}) {
@@ -99,8 +100,18 @@ func dhcpReply(frame []byte, guestMAC [6]byte) []byte {
 		51, 4, 0, 0, 14, 16,
 		1, 4, 255, 255, 255, 0,
 		3, 4, 10, 77, 0, 1,
-		6, 4, 10, 77, 0, 1,
-		255)
+		6, 4, 10, 77, 0, 1)
+	if searchDomain != "" {
+		body = append(body, 15, byte(len(searchDomain)))
+		body = append(body, searchDomain...)
+		body = append(body, 119, byte(len(searchDomain)+2))
+		for label := range strings.SplitSeq(searchDomain, ".") {
+			body = append(body, byte(len(label)))
+			body = append(body, label...)
+		}
+		body = append(body, 0)
+	}
+	body = append(body, 255)
 	for len(body) < 300 {
 		body = append(body, 0)
 	}

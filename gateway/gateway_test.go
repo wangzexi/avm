@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -333,7 +334,7 @@ func dhcpRequest(kind byte, extra ...byte) []byte {
 }
 
 func TestDHCPOfferAndAck(t *testing.T) {
-	offer := dhcpReply(dhcpRequest(1), testMAC)
+	offer := dhcpReply(dhcpRequest(1), testMAC, "")
 	if offer == nil {
 		t.Fatal("no offer")
 	}
@@ -343,7 +344,7 @@ func TestDHCPOfferAndAck(t *testing.T) {
 	if ipChecksum(offer[14:34]) != 0 {
 		t.Fatal("bad IP checksum")
 	}
-	ack := dhcpReply(dhcpRequest(3, 50, 4, 10, 77, 0, 2, 54, 4, 10, 77, 0, 1), testMAC)
+	ack := dhcpReply(dhcpRequest(3, 50, 4, 10, 77, 0, 2, 54, 4, 10, 77, 0, 1), testMAC, "")
 	if ack == nil || ack[282] != 53 || ack[284] != 5 {
 		t.Fatalf("ack = %v", ack)
 	}
@@ -351,6 +352,28 @@ func TestDHCPOfferAndAck(t *testing.T) {
 	body := ack[282:]
 	if !containsOption(body, 3, gatewayIP[:]) || !containsOption(body, 6, gatewayIP[:]) {
 		t.Fatal("router or DNS option is not the gateway")
+	}
+	for _, reply := range []struct {
+		frame []byte
+		kind  byte
+	}{{offer, 2}, {ack, 5}} {
+		want := make([]byte, 342)
+		copy(want, []byte{
+			255, 255, 255, 255, 255, 255, 2, 0, 0, 77, 0, 1, 8, 0,
+			0x45, 0, 1, 72, 0, 0, 0, 0, 64, 17, 0x6f, 0x58, 10, 77, 0, 1, 255, 255, 255, 255,
+			0, 67, 0, 68, 1, 52, 0, 0,
+			2, 1, 6, 0, 0x10, 0x20, 0x30, 0x40,
+		})
+		copy(want[58:], []byte{10, 77, 0, 2})
+		copy(want[70:], testMAC[:])
+		copy(want[278:], []byte{
+			99, 130, 83, 99, 53, 1, reply.kind, 54, 4, 10, 77, 0, 1,
+			51, 4, 0, 0, 14, 16, 1, 4, 255, 255, 255, 0, 3, 4, 10, 77, 0, 1,
+			6, 4, 10, 77, 0, 1, 255,
+		})
+		if !bytes.Equal(reply.frame, want) {
+			t.Errorf("DHCP reply type %d changed:\n got %x\nwant %x", reply.kind, reply.frame, want)
+		}
 	}
 }
 
@@ -375,12 +398,12 @@ func TestDHCPRefusesOtherAddressesAndServers(t *testing.T) {
 		"other server":  dhcpRequest(3, 50, 4, 10, 77, 0, 2, 54, 4, 10, 77, 0, 9),
 		"truncated":     dhcpRequest(1, 50, 4, 10),
 	} {
-		if dhcpReply(frame, testMAC) != nil {
+		if dhcpReply(frame, testMAC, "") != nil {
 			t.Errorf("%s was answered", name)
 		}
 	}
 	other := dhcpRequest(1)
-	if dhcpReply(other, [6]byte{2, 0, 0, 77, 0, 9}) != nil {
+	if dhcpReply(other, [6]byte{2, 0, 0, 77, 0, 9}, "") != nil {
 		t.Error("request from another MAC was answered")
 	}
 }

@@ -24,6 +24,7 @@ type SingExit struct {
 	cancel   context.CancelFunc
 	dns      string
 	router   adapter.DNSRouter
+	lanDNS   dnsResolver
 	// lan is set when the configuration routes private addresses somewhere.
 	lan bool
 }
@@ -61,6 +62,9 @@ func StartExit(parent context.Context, c *Config) (*SingExit, error) {
 		if e.router == nil || len(instance.Inbound().Inbounds()) != 0 {
 			e.Close()
 			return nil, errors.New("sing-box gateway integration unavailable")
+		}
+		if transport, ok := service.FromContext[adapter.DNSTransportManager](ctx).Transport(lanDNS); ok {
+			e.lanDNS = transport.Exchange
 		}
 		return e, nil
 	}

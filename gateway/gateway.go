@@ -70,6 +70,9 @@ type Gateway struct {
 	flows    map[*flow]struct{}
 	pending  map[stack.TransportEndpointID]struct{}
 	dnsSlots chan struct{}
+
+	magicDNSChanged chan struct{}
+	magicDNSSuffix  string
 }
 
 // NewGateway attaches to a datagram socket that carries the guest's Ethernet
@@ -78,9 +81,10 @@ func NewGateway(link net.Conn, mac [6]byte, exit Exit, dns string) (*Gateway, er
 	ctx, cancel := context.WithCancel(context.Background())
 	g := &Gateway{
 		link: link, mac: mac, dns: dns, exit: exit, ctx: ctx, cancel: cancel,
-		flows:    map[*flow]struct{}{},
-		pending:  map[stack.TransportEndpointID]struct{}{},
-		dnsSlots: make(chan struct{}, maxDNS),
+		flows:           map[*flow]struct{}{},
+		pending:         map[stack.TransportEndpointID]struct{}{},
+		dnsSlots:        make(chan struct{}, maxDNS),
+		magicDNSChanged: make(chan struct{}),
 	}
 	// No IPv6 and no ICMP protocol is registered, so those packets are dropped
 	// by the stack rather than answered.
@@ -149,7 +153,7 @@ func (g *Gateway) ingress(frame []byte) {
 		}
 	case 0x0800:
 		if len(frame) >= 38 && frame[23] == 17 && frame[34] == 0 && frame[35] == 68 && frame[36] == 0 && frame[37] == 67 {
-			reply := dhcpReply(frame, g.mac)
+			reply := dhcpReply(frame, g.mac, g.magicDNSSearchDomain())
 			if reply != nil {
 				_, _ = g.link.Write(reply)
 			}
@@ -346,6 +350,11 @@ func (g *Gateway) SwitchExit(exit Exit) {
 	}
 	g.epoch.Add(1)
 	g.exit = exit
+	if routed, ok := exit.(*SingExit); !ok || routed.lanDNS == nil {
+		g.magicDNSSuffix = ""
+	}
+	close(g.magicDNSChanged)
+	g.magicDNSChanged = make(chan struct{})
 	flows := g.activeFlows()
 	g.mu.Unlock()
 	for _, f := range flows {

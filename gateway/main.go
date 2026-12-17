@@ -119,6 +119,7 @@ func run(configPath, macText string) error {
 		return err
 	}
 	r.gateway = g
+	go g.watchMagicDNS(net.InterfaceAddrs)
 	go r.watch()
 	tailnetDone := make(chan struct{})
 	go func() {
