@@ -95,5 +95,38 @@ func TestExportNetworkPageFixtures(t *testing.T) {
 	if !ok || len(layout.Rows) < 2 || layout.Rows[len(layout.Rows)-2].Lead != customID {
 		t.Fatalf("自定义目的地拖放回复：%v", reply)
 	}
+
+	originalPermissions := hostPermissions
+	t.Cleanup(func() { hostPermissions = originalPermissions })
+	controls := make(map[string]any)
+	for _, tc := range []struct {
+		name   string
+		prefs  preferences
+		ssh    bool
+		grants permissions
+	}{
+		{name: "off"},
+		{name: "ssh-missing", prefs: preferences{HostControl: true, GuestShell: true}},
+		{name: "screen-missing", prefs: preferences{GuestScreen: true}},
+		{name: "mixed", prefs: preferences{HostScreen: true, GuestScreen: true}, grants: permissions{Screen: true}},
+		{name: "granted", prefs: preferences{HostControl: true, HostScreen: true, GuestShell: true, GuestScreen: true},
+			ssh: true, grants: permissions{Screen: true, Input: true}},
+	} {
+		w := routingWindow{root: t.TempDir(), home: t.TempDir()}
+		hostPermissions = func() permissions { return tc.grants }
+		if err := profile.SaveSettings(w.root, tc.prefs); err != nil {
+			t.Fatal(err)
+		}
+		if tc.ssh {
+			if err := setPreference(w.root, w.home, "hostControl", true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		listen(func(payload map[string]any) { controls[tc.name] = payload })
+		if err := w.handle(29, `{"op":"get"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixtures["link-settings"] = controls
 	writeJSON(output, fixtures)
 }

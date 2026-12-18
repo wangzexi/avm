@@ -61,6 +61,7 @@ nav button[aria-current=page] { background:var(--card); color:var(--text); font-
 
 /* 卡片列表 */
 h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); }
+#page-link .group-note { margin-top:-4px; margin-bottom:8px; padding-left:4px; display:block; color:var(--text-2); font-size:12px; }
 .head { display:flex; justify-content:space-between; align-items:center; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:var(--r-l); margin-bottom:20px; }
 .row { display:flex; align-items:center; gap:12px; padding:11px 16px; min-height:48px; }
@@ -432,17 +433,41 @@ body.setup > nav, body.setup > .page { display:none !important; }
       <div id="folders"></div>
       <button id="addFolder" class="action">＋ 添加文件夹</button>
     </div>
-    <h2>主电脑控制子电脑</h2>
-    <div class="card">
-      <div class="row"><div><b>命令行</b></div><button class="tiny" id="addSSHInclude" hidden>添加 SSH 配置</button><button class="tiny" id="copy-hostControl" hidden>复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="命令行"></div>
-      <div class="row"><div><b>查看和操作屏幕</b><small>主电脑可截取子电脑画面并点击、输入。与「命令行」独立。</small></div><input type="checkbox" class="switch" id="hostScreen" aria-label="查看和操作屏幕"></div>
+    <h2 id="host-control-title">主电脑控制子电脑</h2>
+    <small class="group-note" id="host-control-note">让您（或主电脑上的 AI）操作子电脑。</small>
+    <div class="card" role="group" aria-labelledby="host-control-title" aria-describedby="host-control-note">
+      <div class="row">
+        <div><b>SSH</b><small>开启后，主电脑可用 ssh、scp、rsync 免密码登录子电脑，运行命令、传文件和转发端口。</small><small class="warn">它能完全控制子电脑</small></div>
+        <button class="tiny" id="copy-hostControl" hidden>复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="SSH">
+      </div>
+      <div class="row sub" id="ssh-config" hidden>
+        <div><b>SSH 配置</b></div>
+        <button class="primary" id="addSSHInclude" hidden>添加 SSH 配置</button><span class="granted" id="ssh-config-granted" hidden>✓ 已添加到 ~/.ssh/config</span>
+      </div>
+      <div class="row">
+        <div><b>查看和操作屏幕</b><small>开启后，主电脑可截取子电脑的画面，并模拟点击和输入，适合操作没有命令行的应用。</small><small class="warn">它能完全控制子电脑</small></div>
+        <button class="tiny" id="copy-hostScreen" hidden>复制说明</button><input type="checkbox" class="switch" id="hostScreen" aria-label="查看和操作屏幕">
+      </div>
     </div>
-    <h2>子电脑控制主电脑</h2>
-    <div class="card">
-      <div class="row"><div><b>子电脑 AI 可以操作主电脑</b><small class="warn">它能完全控制主电脑</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑 AI 可以操作主电脑"></div>
-      <div class="row sub" id="perm-shell" hidden><div><b>已开启的权限</b></div><span class="granted" id="grantedList"></span></div>
-      <div class="row sub" id="perm-screen" hidden><div><b>屏幕录制</b></div><button class="primary" id="ask-screen">去开启</button></div>
-      <div class="row sub" id="perm-input" hidden><div><b>辅助功能</b></div><button class="primary" id="ask-input">去开启</button></div>
+    <h2 id="guest-control-title">子电脑控制主电脑</h2>
+    <small class="group-note" id="guest-control-note">让子电脑里的 AI 操作主电脑，默认全部关闭。</small>
+    <div class="card" role="group" aria-labelledby="guest-control-title" aria-describedby="guest-control-note">
+      <div class="row">
+        <div><b>运行命令</b><small>开启后，子电脑里的 AI 可在主电脑上执行命令（<code>avm host "命令"</code>）。</small><small class="warn">它能完全控制主电脑</small></div>
+        <button class="tiny" id="copy-guestShell" hidden>复制说明</button><input type="checkbox" class="switch" id="guestShell" aria-label="运行命令">
+      </div>
+      <div class="row">
+        <div><b>查看和操作屏幕</b><small>开启后，子电脑里的 AI 可截取主电脑的屏幕，并模拟点击和输入（<code>avm host screen …</code>）。</small><small class="warn">它能完全控制主电脑</small></div>
+        <button class="tiny" id="copy-guestScreen" hidden>复制说明</button><input type="checkbox" class="switch" id="guestScreen" aria-label="查看和操作屏幕">
+      </div>
+      <div class="row sub" id="perm-screen" hidden>
+        <div><b>屏幕录制</b><small>让子电脑里的 AI 看到主电脑的屏幕画面。</small></div>
+        <button class="primary" id="ask-screen" hidden>去开启</button><span class="granted" id="granted-screen" hidden>✓ 已开启</span>
+      </div>
+      <div class="row sub" id="perm-input" hidden>
+        <div><b>辅助功能</b><small>让子电脑里的 AI 代替您在主电脑上点击和打字。</small></div>
+        <button class="primary" id="ask-input" hidden>去开启</button><span class="granted" id="granted-input" hidden>✓ 已开启</span>
+      </div>
     </div>
     <h2>Tailscale</h2>
     <div class="card">
@@ -527,12 +552,20 @@ body.setup > nav, body.setup > .page { display:none !important; }
     <button id="enableHostScreen" class="primary">允许</button>
   </div>
 </dialog>
-<dialog id="confirmControl" aria-label="允许子电脑 AI 操作主电脑">
-  <b>让子电脑里的 AI 操作主电脑？</b>
-  <p>子电脑里的程序能在主电脑上做任何事，包括读取和删除你的文件，而且不走子电脑的网络线路。</p>
+<dialog id="confirmGuestShell" aria-label="允许子电脑在主电脑上运行命令">
+  <b>允许子电脑在主电脑上运行命令？</b>
+  <p>子电脑里的程序会以您的主电脑用户身份执行命令，可以读取或删除主电脑文件，并使用主电脑的网络。</p>
   <div class="choices">
-    <button id="refuse">取消</button>
-    <button id="grant" class="danger">允许</button>
+    <button id="cancelGuestShell">取消</button>
+    <button id="enableGuestShell" class="danger">允许</button>
+  </div>
+</dialog>
+<dialog id="confirmGuestScreen" aria-label="允许子电脑查看和操作主电脑屏幕">
+  <b>允许子电脑查看和操作主电脑屏幕？</b>
+  <p>授予对应权限后，子电脑里的程序可以截取主电脑的屏幕，并代替您点击或输入。</p>
+  <div class="choices">
+    <button id="cancelGuestScreen">取消</button>
+    <button id="enableGuestScreen" class="danger">允许</button>
   </div>
 </dialog>
 <dialog id="confirm" aria-label="删除子电脑">
@@ -1669,21 +1702,7 @@ function showSettings(value) {
   $('clipboard').checked = value.clipboard;
   $('audio').checked = value.audio;
   $('microphone').checked = value.microphone;
-  for (const name of ['hostControl', 'guestControl']) {
-    $(name).checked = value[name];
-    $('copy-' + name).hidden = !value[name];
-  }
-  $('hostScreen').checked = !!value.hostScreen;
-  $('addSSHInclude').hidden = !value.hostControl || value.sshInclude;
-  $('copy-hostControl').hidden = !value.hostControl || !value.sshInclude;
-  $('perm-shell').hidden = !value.guestControl;
-  const granted = ['命令行'];
-  for (const [name, label] of [['screen', '屏幕录制'], ['input', '辅助功能']]) {
-    const has = !!value.permissions?.[name];
-    if (has) granted.push(label);
-    $('perm-' + name).hidden = !value.permissions || has;
-  }
-  $('grantedList').textContent = '✓ ' + granted.join('、');
+  showControls(value);
   $('machine').hidden = $('danger').hidden = !value.guest;
   $('version').textContent = value.updatable ? value.version : '开发版';
   $('update').hidden = !value.updatable;
@@ -1733,40 +1752,45 @@ for (const name of ['clipboard', 'audio', 'microphone']) $(name).onchange = () =
 };
 $('addFolder').onclick = () => send('pickFolder');
 $('update').onclick = () => { $('update').disabled = true; toast('正在检查更新…'); sendSetting({op:'update'}); };
-const setSwitch = (name, on) => sendSetting({op:'pref', name, on});
-$('hostControl').onchange = () => {
-  if (!$('hostControl').checked) return setSwitch('hostControl', false);
-  $('hostControl').checked = false;
-  $('confirmSSH').showModal();
-};
-$('addSSHInclude').onclick = () => $('confirmSSH').showModal();
-$('cancelSSH').onclick = () => $('confirmSSH').close();
-$('confirmSSHInclude').onclick = () => { $('confirmSSH').close(); sendSetting({op:'pref', name:'hostControl', on:true, confirmed:true}); };
-$('hostScreen').onchange = () => {
-  if (!$('hostScreen').checked) return setSwitch('hostScreen', false);
-  $('hostScreen').checked = false;
-  $('confirmHostScreen').showModal();
-};
-$('cancelHostScreen').onclick = () => $('confirmHostScreen').close();
-$('enableHostScreen').onclick = () => {
-  $('confirmHostScreen').close();
-  sendSetting({op:'pref', name:'hostScreen', on:true, confirmed:true});
-};
-// 打开前先确认，关掉立即生效。
-$('guestControl').onchange = () => {
-  if (!$('guestControl').checked) return setSwitch('guestControl', false);
-  $('guestControl').checked = false;
-  $('confirmControl').showModal();
-};
-$('refuse').onclick = () => $('confirmControl').close();
-$('grant').onclick = () => { $('confirmControl').close(); setSwitch('guestControl', true); };
-for (const name of ['hostControl', 'guestControl']) {
+const controlSwitches = [
+  ['hostControl', 'confirmSSH', 'cancelSSH', 'confirmSSHInclude'],
+  ['hostScreen', 'confirmHostScreen', 'cancelHostScreen', 'enableHostScreen'],
+  ['guestShell', 'confirmGuestShell', 'cancelGuestShell', 'enableGuestShell'],
+  ['guestScreen', 'confirmGuestScreen', 'cancelGuestScreen', 'enableGuestScreen'],
+];
+function showControls(value) {
+  for (const [name] of controlSwitches) {
+    $(name).checked = !!value[name];
+    $('copy-' + name).hidden = !value[name];
+  }
+  $('ssh-config').hidden = !value.hostControl;
+  $('addSSHInclude').hidden = !value.hostControl || !!value.sshInclude;
+  $('ssh-config-granted').hidden = !value.hostControl || !value.sshInclude;
+  for (const name of ['screen', 'input']) {
+    const granted = !!value.permissions?.[name];
+    $('perm-' + name).hidden = !value.guestScreen;
+    $('ask-' + name).hidden = !value.guestScreen || granted;
+    $('granted-' + name).hidden = !value.guestScreen || !granted;
+  }
+}
+for (const [name, dialog, cancel, confirm] of controlSwitches) {
+  $(name).onchange = () => {
+    if (!$(name).checked) return sendSetting({op:'pref', name, on:false});
+    $(name).checked = false;
+    $(dialog).showModal();
+  };
+  $(cancel).onclick = () => $(dialog).close();
+  $(confirm).onclick = () => {
+    $(dialog).close();
+    sendSetting({op:'pref', name, on:true, confirmed:true});
+  };
   $('copy-' + name).onclick = () => { sendSetting({op:'copy', name}); toast('已复制，粘贴给 AI 就行'); };
 }
+$('addSSHInclude').onclick = () => $('confirmSSH').showModal();
 for (const name of ['screen', 'input']) $('ask-' + name).onclick = () => sendSetting({op:'permission', name});
 // 用户在系统设置里打开开关后，这里自己变成「已开启」。
 setInterval(() => {
-  const missing = settings && settings.permissions && !(settings.permissions.screen && settings.permissions.input);
+  const missing = settings?.guestScreen && !(settings.permissions?.screen && settings.permissions?.input);
   if (missing && !$('page-link').hidden && !document.hidden) sendSetting({op:'get'});
 }, 3000);
 $('delete').onclick = () => $('confirm').showModal();

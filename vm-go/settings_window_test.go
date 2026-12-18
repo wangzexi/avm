@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"local.avm/vm/internal/guestssh"
+	"local.avm/vm/internal/profile"
 )
 
 func fakeGuest(t *testing.T) (root string) {
@@ -64,11 +67,51 @@ func TestSettingsPagesChangeTheProfile(t *testing.T) {
 
 func TestSettingsRequireSSHIncludeConfirmation(t *testing.T) {
 	w := routingWindow{root: fakeGuest(t), home: t.TempDir()}
-	if _, err := w.changeSettings(`{"op":"pref","name":"hostControl","on":true}`); err == nil {
-		t.Fatal("未确认便开启了 SSH 配置")
+	config := filepath.Join(w.home, ".ssh", "config")
+	for _, initiallyOn := range []bool{true, false} {
+		if err := profile.SaveSettings(w.root, map[string]bool{"hostControl": initiallyOn}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.changeSettings(`{"op":"pref","name":"hostControl","on":true}`); err == nil {
+			t.Fatal("未确认便开启了 SSH 配置")
+		}
+		state, err := readSettingsState(w.root, w.home)
+		if err != nil || state.HostControl != initiallyOn || state.SSHInclude {
+			t.Fatalf("未确认时的 SSH 状态：%+v，%v", state, err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(w.home, ".ssh")); !os.IsNotExist(err) {
 		t.Fatalf("未确认便创建了 SSH 目录：%v", err)
+	}
+	if err := os.Mkdir(filepath.Dir(config), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const original = "Host example.invalid\n  User example\n"
+	if err := os.WriteFile(config, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	include, err := guestssh.Include(w.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		request string
+		on      bool
+		content string
+	}{
+		{`{"op":"pref","name":"hostControl","on":true,"confirmed":true}`, true, include + "\n" + original},
+		{`{"op":"pref","name":"hostControl","on":false}`, false, original},
+	} {
+		if _, err := w.changeSettings(step.request); err != nil {
+			t.Fatal(err)
+		}
+		state, err := readSettingsState(w.root, w.home)
+		if err != nil || state.HostControl != step.on || state.SSHInclude != step.on {
+			t.Fatalf("确认后的 SSH 状态：%+v，%v", state, err)
+		}
+		if got, err := os.ReadFile(config); err != nil || string(got) != step.content {
+			t.Fatalf("SSH 配置：%q，%v", got, err)
+		}
 	}
 }
 
@@ -123,7 +166,7 @@ func checkPreferenceSwitches(t *testing.T, root string, change func(string, bool
 		want *bool
 	}{
 		{"clipboard", &want.Clipboard}, {"audio", &want.Audio}, {"microphone", &want.Microphone},
-		{"hostControl", &want.HostControl}, {"guestControl", &want.GuestControl},
+		{"hostControl", &want.HostControl}, {"guestShell", &want.GuestShell}, {"guestScreen", &want.GuestScreen},
 	} {
 		for _, on := range []bool{!*pref.want, *pref.want} {
 			if err := change(pref.name, on); err != nil {
@@ -140,7 +183,7 @@ func checkPreferenceSwitches(t *testing.T, root string, change func(string, bool
 func TestHostScreenPreferenceIsIndependent(t *testing.T) {
 	root := fakeGuest(t)
 	w := &routingWindow{root: root, home: t.TempDir()}
-	if err := savePreferences(root, preferences{GuestControl: true}); err != nil {
+	if err := profile.SaveSettings(root, preferences{GuestShell: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.changeSettings(`{"op":"pref","name":"hostScreen","on":true}`); err == nil || loadPreferences(root).HostScreen {
@@ -152,7 +195,7 @@ func TestHostScreenPreferenceIsIndependent(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := loadPreferences(root)
-		if got.HostControl || got.HostScreen != on || !got.GuestControl {
+		if got.HostControl || got.HostScreen != on || !got.GuestShell || got.GuestScreen {
 			t.Fatalf("修改屏幕开关后的三个开关：%+v", got)
 		}
 		state, err := readSettingsState(root, w.home)
@@ -165,6 +208,91 @@ func TestHostScreenPreferenceIsIndependent(t *testing.T) {
 	}
 	if loadPreferences(root).HostScreen {
 		t.Fatal("无效配置启用了屏幕开关")
+	}
+}
+
+func TestGuestControlSettingsConfirmAndGatePermissionRequests(t *testing.T) {
+	w := &routingWindow{root: t.TempDir(), home: t.TempDir()}
+	originalQuery, originalRequest := hostPermissions, requestPermission
+	t.Cleanup(func() { hostPermissions, requestPermission = originalQuery, originalRequest })
+	var queries int
+	hostPermissions = func() permissions { queries++; return permissions{Screen: true} }
+	var prompts []string
+	requestPermission = func(name string) error { prompts = append(prompts, name); return nil }
+	change := func(op, name string, on, confirmed bool) error {
+		return w.applySettings(settingsRequest{Op: op, Name: name, On: on, Confirmed: confirmed})
+	}
+	for _, name := range []string{"guestShell", "guestScreen"} {
+		if err := change("pref", name, true, false); err == nil {
+			t.Fatalf("%s 未经确认即开启", name)
+		}
+	}
+	if err := change("pref", "guestShell", true, true); err != nil {
+		t.Fatal(err)
+	}
+	state, err := readSettingsState(w.root, w.home)
+	if err != nil || !state.GuestShell || state.GuestScreen || state.Permissions != nil || queries != 0 {
+		t.Fatalf("只开启运行命令时的设置：%+v，查询 %d 次，%v", state, queries, err)
+	}
+	for _, name := range []string{"screen", "input"} {
+		if err := change("permission", name, false, false); err == nil {
+			t.Fatalf("屏幕开关关闭时允许请求 %s", name)
+		}
+	}
+	if len(prompts) != 0 {
+		t.Fatalf("运行命令触发了系统授权：%v", prompts)
+	}
+	if err := change("pref", "guestScreen", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := change("pref", "guestShell", false, false); err != nil {
+		t.Fatal(err)
+	}
+	state, err = readSettingsState(w.root, w.home)
+	if err != nil || state.GuestShell || !state.GuestScreen || state.Permissions == nil ||
+		*state.Permissions != (permissions{Screen: true}) || queries != 1 {
+		t.Fatalf("只开启屏幕时的设置：%+v，查询 %d 次，%v", state, queries, err)
+	}
+	for _, name := range []string{"screen", "input"} {
+		if err := change("permission", name, false, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := change("pref", "guestScreen", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := change("permission", "screen", false, false); err == nil || !slices.Equal(prompts, []string{"screen", "input"}) {
+		t.Fatalf("屏幕权限请求：%v，%v", prompts, err)
+	}
+}
+
+func TestControlGuidesUseTheProfileAliasAndSeparateDirections(t *testing.T) {
+	w := &routingWindow{root: t.TempDir(), home: t.TempDir()}
+	alias := guestssh.Alias(w.root, w.home)
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"hostControl", []string{"SSH", "ssh " + alias, "scp " + alias + ":~/example.txt ."}},
+		{"hostScreen", []string{"您在主电脑", "avm screen list", "avm screen shot", "avm screen click 100 200", `avm screen type "hello"`, "avm screen key return", "最近一次 shot 的像素"}},
+		{"guestShell", []string{"您在子电脑", `avm host "sw_vers"`}},
+		{"guestScreen", []string{"您在子电脑", "avm host screen list", "avm host screen shot", "avm host screen click", "avm host screen type", "avm host screen key", "最近一次 shot 的像素"}},
+	} {
+		guide, err := w.controlGuide(tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range tc.want {
+			if !strings.Contains(guide, text) {
+				t.Errorf("%s 的说明缺少 %q：%s", tc.name, text, guide)
+			}
+		}
+		if tc.name == "guestShell" && strings.Contains(guide, "avm host screen") {
+			t.Errorf("运行命令的说明包含屏幕命令：%s", guide)
+		}
+	}
+	if _, err := w.controlGuide("unknown"); err == nil {
+		t.Fatal("接受了未知的复制说明")
 	}
 }
 

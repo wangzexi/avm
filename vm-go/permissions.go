@@ -40,7 +40,7 @@ func askPermissions(root string) {
 		}
 	}
 	// macOS confirms screen recording once more at the first picture taken.
-	if prefs.GuestControl && hostPermissions().Screen {
+	if loadPreferences(root).GuestScreen && hostPermissions().Screen {
 		_, _ = screenshot(context.Background(), 1)
 	}
 }

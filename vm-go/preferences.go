@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 
 	"golang.org/x/sys/unix"
 
@@ -17,16 +18,38 @@ import (
 	"local.avm/vm/internal/profile"
 )
 
-// preferences are the switches of the settings window. The VM process reads
-// the file the window writes.
 type preferences struct {
 	Clipboard  bool `json:"clipboard"`
 	Audio      bool `json:"audio"`
 	Microphone bool `json:"microphone"`
-	// 保留 hostControl 键，继承已有 profile 的命令行设置。
-	HostControl  bool `json:"hostControl"`
-	HostScreen   bool `json:"hostScreen"`
-	GuestControl bool `json:"guestControl"`
+	// 保留 hostControl 键，继承已有 profile 的 SSH 设置。
+	HostControl bool `json:"hostControl"`
+	HostScreen  bool `json:"hostScreen"`
+	GuestShell  bool `json:"guestShell"`
+	GuestScreen bool `json:"guestScreen"`
+}
+
+func (p *preferences) UnmarshalJSON(data []byte) error {
+	type storedPreferences preferences
+	saved := struct {
+		*storedPreferences
+		Legacy json.RawMessage `json:"guestControl"`
+		Shell  json.RawMessage `json:"guestShell"`
+		Screen json.RawMessage `json:"guestScreen"`
+	}{storedPreferences: (*storedPreferences)(p)}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	if saved.Shell == nil && saved.Screen == nil {
+		saved.Shell, saved.Screen = saved.Legacy, saved.Legacy
+	}
+	for _, value := range []json.RawMessage{saved.Shell, saved.Screen} {
+		if value != nil && string(value) != "true" && string(value) != "false" {
+			return errors.New("子电脑控制主电脑的设置无效")
+		}
+	}
+	p.GuestShell, p.GuestScreen = string(saved.Shell) == "true", string(saved.Screen) == "true"
+	return nil
 }
 
 // 无法读取配置时，恢复默认设置，屏幕和子电脑控制主电脑保持关闭。
@@ -39,21 +62,40 @@ func loadPreferences(root string) preferences {
 	return p
 }
 
-func savePreferences(root string, p preferences) error {
-	return profile.SaveSettings(root, p)
-}
-
 var errUnknownPreference = errors.New("设置请求无效")
 
 func setPreference(root, home, name string, on bool) error {
 	switch name {
 	case "hostControl":
 		return guestssh.SetEnabled(home, root, on)
-	case "clipboard", "audio", "microphone", "guestControl", "hostScreen":
+	case "clipboard", "audio", "microphone", "hostScreen":
 		return profile.SaveSettings(root, map[string]bool{name: on})
+	case "guestShell", "guestScreen":
+		return setGuestPermissions(root, map[string]bool{name: on})
 	default:
 		return errUnknownPreference
 	}
+}
+
+func setGuestPermissions(root string, changes map[string]bool) error {
+	return profile.UpdateSettings(root, func(all map[string]json.RawMessage) error {
+		data, err := json.Marshal(all)
+		if err != nil {
+			return err
+		}
+		var current preferences
+		if json.Unmarshal(data, &current) != nil {
+			current = preferences{}
+		}
+		// 第一次修改时同时保存两项，避免撤销后重新继承旧授权。
+		all["guestShell"] = json.RawMessage(strconv.FormatBool(current.GuestShell))
+		all["guestScreen"] = json.RawMessage(strconv.FormatBool(current.GuestScreen))
+		for name, on := range changes {
+			all[name] = json.RawMessage(strconv.FormatBool(on))
+		}
+		delete(all, "guestControl")
+		return nil
+	})
 }
 
 func replaceFile(path string, data []byte) error {

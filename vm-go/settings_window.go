@@ -10,6 +10,7 @@ import "C"
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,16 +38,16 @@ type bootedWith struct {
 const bootedFile = "booted.json"
 
 type settingsState struct {
-	Booted       *bootedWith  `json:"booted,omitempty"`
-	Folders      []menuFolder `json:"folders"`
-	Clipboard    bool         `json:"clipboard"`
-	Audio        bool         `json:"audio"`
-	Microphone   bool         `json:"microphone"`
-	HostControl  bool         `json:"hostControl"`
-	SSHInclude   bool         `json:"sshInclude"`
-	HostScreen   bool         `json:"hostScreen"`
-	GuestControl bool         `json:"guestControl"`
-	// Permissions is only looked up while the guest may control this Mac.
+	Booted        *bootedWith  `json:"booted,omitempty"`
+	Folders       []menuFolder `json:"folders"`
+	Clipboard     bool         `json:"clipboard"`
+	Audio         bool         `json:"audio"`
+	Microphone    bool         `json:"microphone"`
+	HostControl   bool         `json:"hostControl"`
+	SSHInclude    bool         `json:"sshInclude"`
+	HostScreen    bool         `json:"hostScreen"`
+	GuestShell    bool         `json:"guestShell"`
+	GuestScreen   bool         `json:"guestScreen"`
 	Permissions   *permissions `json:"permissions"`
 	CPUs          int          `json:"cpus"`
 	Memory        int          `json:"memory"`
@@ -82,8 +83,14 @@ func tilde(home, path string) string {
 
 func readSettingsState(root, home string) (settingsState, error) {
 	p := loadPreferences(root)
-	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: guestssh.Enabled(root), SSHInclude: guestssh.HasInclude(home, root), HostScreen: p.HostScreen, GuestControl: p.GuestControl, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
-	if p.GuestControl {
+	state := settingsState{
+		DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")),
+		Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone,
+		HostControl: guestssh.Enabled(root), SSHInclude: guestssh.HasInclude(home, root), HostScreen: p.HostScreen,
+		GuestShell: p.GuestShell, GuestScreen: p.GuestScreen,
+		Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory,
+	}
+	if p.GuestScreen {
 		granted := hostPermissions()
 		state.Permissions = &granted
 	}
@@ -164,11 +171,15 @@ func (w *routingWindow) applySettings(request settingsRequest) error {
 	case "share":
 		return toggleShare(w.root, w.home, request.Path)
 	case "pref":
-		if request.Name == "hostControl" && request.On && !request.Confirmed {
-			return errors.New("请先确认添加 SSH 配置")
-		}
-		if request.Name == "hostScreen" && request.On && !request.Confirmed {
-			return errors.New("请先确认开启「查看和操作屏幕」")
+		if request.On && !request.Confirmed {
+			switch request.Name {
+			case "hostControl":
+				return errors.New("请先确认添加 SSH 配置")
+			case "hostScreen", "guestScreen":
+				return errors.New("请先确认开启「查看和操作屏幕」")
+			case "guestShell":
+				return errors.New("请先确认开启「运行命令」")
+			}
 		}
 		return setPreference(w.root, w.home, request.Name, request.On)
 	case "reveal":
@@ -180,11 +191,14 @@ func (w *routingWindow) applySettings(request settingsRequest) error {
 			return revealFolder(filepath.Join(w.home, "Downloads"))
 		}
 	case "permission":
+		if !loadPreferences(w.root).GuestScreen {
+			return errors.New("请先开启「子电脑控制主电脑」中的「查看和操作屏幕」")
+		}
 		return requestPermission(request.Name)
 	case "copy":
-		text := guestGuide
-		if request.Name == "hostControl" {
-			text = hostGuide(w.root, w.home)
+		text, err := w.controlGuide(request.Name)
+		if err != nil {
+			return err
 		}
 		return copyText(text)
 	case "resources":
@@ -258,10 +272,34 @@ func listShares(root, home string) ([]menuFolder, error) {
 	return items, nil
 }
 
-const guestGuide = "你在一台 macOS 子电脑里。在主电脑上执行命令：~/.local/bin/avm host \"命令\"；截取主电脑屏幕：~/.local/bin/avm host screen shot。详见 ~/.local/bin/avm help。"
+func (w *routingWindow) controlGuide(name string) (string, error) {
+	switch name {
+	case "hostControl":
+		alias := guestssh.Alias(w.root, w.home)
+		return fmt.Sprintf(`您在主电脑上，可通过 SSH 免密码连接子电脑。系统 ssh 和 scp 需要在 AVM 设置里添加 SSH 配置。
+登录子电脑：ssh %s
+从子电脑复制文件：scp %s:~/example.txt .`, alias, alias), nil
+	case "hostScreen":
+		return "您在主电脑上。请让子电脑窗口保持打开、未最小化，并位于当前空间。\n" +
+			screenGuide("avm screen", "输入 ASCII 文字", "hello"), nil
+	case "guestShell":
+		return `您在子电脑里，可用 ~/.local/bin/avm host "sw_vers" 在主电脑运行命令。
+命令以主电脑用户身份执行，路径也在主电脑上解析。`, nil
+	case "guestScreen":
+		return "您在子电脑里。查看主电脑画面需要「屏幕录制」，发送键鼠输入需要「辅助功能」。\n" +
+			screenGuide("~/.local/bin/avm host screen", "输入文字", "你好"), nil
+	default:
+		return "", errUnknownPreference
+	}
+}
 
-func hostGuide(root, home string) string {
-	return "主电脑上有一台子电脑。使用 ssh " + guestssh.Alias(root, home) + " 在子电脑里执行命令。"
+func screenGuide(command, typeLabel, sample string) string {
+	return fmt.Sprintf(`查看画面尺寸：%[1]s list
+截图：%[1]s shot
+点击：%[1]s click 100 200
+%[2]s：%[1]s type "%[3]s"
+按键：%[1]s key return
+坐标按最近一次 shot 的像素计算，左上角为原点。画面尺寸变化后请重新截图。`, command, typeLabel, sample)
 }
 
 func quoted(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

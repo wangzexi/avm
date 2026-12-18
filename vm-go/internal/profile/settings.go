@@ -28,6 +28,17 @@ func LoadSettings(root string, v any) error {
 // SaveSettings replaces the keys of v and keeps the others. The settings window,
 // the command line and the VM process all write here, so it is locked.
 func SaveSettings(root string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return UpdateSettings(root, func(all map[string]json.RawMessage) error {
+		return json.Unmarshal(data, &all)
+	})
+}
+
+// UpdateSettings 在同一把锁内读写，避免迁移覆盖另一个进程刚保存的设置。
+func UpdateSettings(root string, update func(map[string]json.RawMessage) error) error {
 	lock, err := os.OpenFile(filepath.Join(root, SettingsName+".lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err
@@ -42,14 +53,11 @@ func SaveSettings(root string, v any) error {
 	if LoadSettings(root, &all) != nil || all == nil {
 		all = map[string]json.RawMessage{}
 	}
-	data, err := json.Marshal(v)
+	if err := update(all); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(all, "", "  ")
 	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, &all); err != nil {
-		return err
-	}
-	if data, err = json.MarshalIndent(all, "", "  "); err != nil {
 		return err
 	}
 	path := filepath.Join(root, SettingsName)

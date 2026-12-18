@@ -56,9 +56,7 @@ func TestScreenNeedsTheSwitchAndThePermission(t *testing.T) {
 	if code, _, _ := ask("shot"); code != http.StatusForbidden {
 		t.Errorf("with the switch off: %d", code)
 	}
-	p := loadPreferences(root)
-	p.GuestControl = true
-	if err := savePreferences(root, p); err != nil {
+	if err := setPreference(root, "", "guestScreen", true); err != nil {
 		t.Fatal(err)
 	}
 	for args, want := range map[string]string{"shot": noScreenPermission, "click": noInputPermission} {

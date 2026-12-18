@@ -15,7 +15,7 @@ import (
 	"local.avm/vm/internal/guestssh"
 )
 
-var errHostControlOff = errors.New("avm: 「命令行」已经关掉。在「子电脑设置 → 互联互通」里打开。")
+var errHostControlOff = errors.New("avm: 「SSH」已经关掉。在「子电脑设置 → 互联互通」里打开。")
 
 func sshCommand(root, home string, args []string) (int, error) {
 	if args[0] == "ssh-config" {

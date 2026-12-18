@@ -103,8 +103,6 @@ import (
 	"unsafe"
 )
 
-// permissions are the two macOS grants without which the guest can only run
-// commands on this Mac.
 type permissions struct {
 	Screen bool `json:"screen"`
 	Input  bool `json:"input"`
@@ -133,7 +131,7 @@ var hostPermissions = func() permissions {
 
 // requestPermission has macOS offer one of the grants and opens its page in
 // System Settings. Only the user can switch it on.
-func requestPermission(name string) error {
+var requestPermission = func(name string) error {
 	var pane string
 	switch name {
 	case "screen":

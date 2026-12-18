@@ -4,8 +4,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +56,7 @@ func (f *hostExecFixture) configure(token, address string) {
 
 func (f *hostExecFixture) allow() {
 	f.t.Helper()
-	if err := savePreferences(f.root, preferences{GuestControl: true}); err != nil {
+	if err := setPreference(f.root, "", "guestShell", true); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -212,7 +215,7 @@ func TestHostCommandEndsWhenTheGuestHangsUpOrTheSwitchGoesOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid = waitForPid(t, pidFile)
-	if err := savePreferences(f.root, preferences{GuestControl: false}); err != nil {
+	if err := setPreference(f.root, "", "guestShell", false); err != nil {
 		t.Fatal(err)
 	}
 	finished := make(chan error, 1)
@@ -335,10 +338,120 @@ func TestOnlyTheHostMayControlTheGuestByDefault(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if p := loadPreferences(root); p.GuestControl || !p.HostControl {
+		if p := loadPreferences(root); p.GuestShell || p.GuestScreen || !p.HostControl {
 			t.Errorf("%q: %+v", saved, p)
 		}
 	}
+}
+
+func TestGuestControlPreferenceMigration(t *testing.T) {
+	for _, tc := range []struct {
+		name, saved   string
+		shell, screen bool
+	}{
+		{"旧授权开启", `{"guestControl":true}`, true, true},
+		{"旧授权关闭", `{"guestControl":false}`, false, false},
+		{"仅有新命令开关", `{"guestControl":true,"guestShell":false}`, false, false},
+		{"新开关优先", `{"guestControl":true,"guestShell":true,"guestScreen":false}`, true, false},
+		{"已迁移后忽略旧值", `{"guestControl":42,"guestShell":false,"guestScreen":true}`, false, true},
+		{"损坏的旧授权", `{"guestControl":"true"}`, false, false},
+		{"损坏的新授权", `{"guestControl":true,"guestShell":true,"guestScreen":null}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, profile.SettingsName), []byte(tc.saved), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if p := loadPreferences(root); p.GuestShell != tc.shell || p.GuestScreen != tc.screen || !p.HostControl {
+				t.Fatalf("载入设置：%+v", p)
+			}
+			if err := setPreference(root, "", "guestShell", false); err != nil {
+				t.Fatal(err)
+			}
+			var saved map[string]json.RawMessage
+			if err := profile.LoadSettings(root, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if saved["guestControl"] != nil || string(saved["guestShell"]) != "false" ||
+				string(saved["guestScreen"]) != strconv.FormatBool(tc.screen) {
+				t.Fatalf("迁移后的设置：%s", saved)
+			}
+		})
+	}
+}
+
+func TestGuestControlChecksEachCapabilityAndRevocation(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ZDOTDIR", t.TempDir())
+	const token = "test-token"
+	startCommand := func(args ...string) (*frameWriter, net.Conn) {
+		t.Helper()
+		server, client := net.Pipe()
+		t.Cleanup(func() { client.Close() })
+		go handleHostExec(root, token, server)
+		if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		out := &frameWriter{conn: client}
+		hello, err := json.Marshal(helloRequest{Token: token, Argv: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := out.send(frameHello, hello); err != nil {
+			t.Fatal(err)
+		}
+		return out, client
+	}
+	read := func(conn net.Conn, want byte, text string) {
+		t.Helper()
+		kind, reply, err := readFrame(conn, maxFrame)
+		if err != nil || kind != want || !strings.Contains(string(reply), text) {
+			t.Fatalf("命令回复：%c %q，%v，期望 %c %q", kind, reply, err, want, text)
+		}
+	}
+	screen := hostControl(root, token)
+	checkScreen := func(want int) {
+		t.Helper()
+		// 省略屏幕参数，只验证权限检查是否放行到解析阶段。
+		request := httptest.NewRequest(http.MethodPost, "/screen", nil)
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.Header.Set("Authorization", "Bearer "+token)
+		reply := httptest.NewRecorder()
+		screen.ServeHTTP(reply, request)
+		if reply.Code != want {
+			t.Fatalf("屏幕回复：%d %s，期望 %d", reply.Code, reply.Body, want)
+		}
+	}
+	set := func(name string, on bool) {
+		t.Helper()
+		if err := setPreference(root, "", name, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, denied := startCommand("/usr/bin/true")
+	read(denied, frameError, "没有允许")
+	checkScreen(http.StatusForbidden)
+
+	set("guestScreen", true)
+	_, denied = startCommand("/usr/bin/true")
+	read(denied, frameError, "没有允许")
+	checkScreen(http.StatusBadRequest)
+
+	set("guestShell", true)
+	set("guestScreen", false)
+	checkScreen(http.StatusForbidden)
+	out, running := startCommand(`printf ready; IFS= read -r line; printf '%s' "$line"`)
+	read(running, frameStdout, "ready")
+	set("guestScreen", true)
+	checkScreen(http.StatusBadRequest)
+	set("guestShell", false)
+	if err := out.send(frameStdin, []byte("撤销后的输入\n")); err != nil {
+		t.Fatal(err)
+	}
+	read(running, frameError, "关闭了")
+	checkScreen(http.StatusBadRequest)
+	set("guestScreen", false)
+	checkScreen(http.StatusForbidden)
 }
 
 func TestGuestAlwaysHasTheCommandButReachesTheHostOnlyWhenOn(t *testing.T) {

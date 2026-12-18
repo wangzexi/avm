@@ -76,7 +76,8 @@ func installInGuest(root, address, token, commandAddress string, done <-chan str
 		case <-time.After(3 * time.Second):
 		}
 		want := "off"
-		if loadPreferences(root).GuestControl {
+		prefs := loadPreferences(root)
+		if prefs.GuestShell || prefs.GuestScreen {
 			want = "on"
 		}
 		if want == applied && time.Since(last) < time.Minute {
@@ -90,8 +91,7 @@ func installInGuest(root, address, token, commandAddress string, done <-chan str
 	}
 }
 
-// hostControl answers what the guest asks of the screen. The switch is read on every request, so
-// turning it off takes effect at once.
+// 每条请求都检查授权，因为 HTTP 连接可能在关闭开关后继续复用。
 func hostControl(root, token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		given := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -99,8 +99,8 @@ func hostControl(root, token string) http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		if !loadPreferences(root).GuestControl {
-			http.Error(w, "avm: 主电脑没有允许子电脑操作它", http.StatusForbidden)
+		if !loadPreferences(root).GuestScreen {
+			http.Error(w, "avm: 主电脑没有允许子电脑查看和操作屏幕", http.StatusForbidden)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 256<<10)

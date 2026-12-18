@@ -37,7 +37,8 @@ avm network destination remove 公司内网 --json
 
 - 在「互联互通」勾选读写共享文件夹，默认桌面、文稿、下载。主目录里的文件夹优先挂在子电脑的同一相对位置，其他文件夹挂到 `/Users/Shared`。如果原位置有文件，AVM 会尝试使用 `/Users/Shared` 下的空位置。应用第一次访问可能需要允许访问网络宗卷。主目录、资源库、AVM 数据目录及包含这些目录的位置不可共享。
 - 剪贴板、扬声器和麦克风默认开启。已登录且 Agent 可用时可同步剪贴板文字、图片和文件。声音和麦克风改动下次启动生效，麦克风还需要主电脑的 macOS 授权和子电脑应用授权。
-- 「主电脑控制子电脑」中的「命令行」默认开启。运行 `avm vm "命令"` 或 `avm exec -- /usr/bin/sw_vers`，需要子电脑已开机并登录。「子电脑 AI 可以操作主电脑」默认关闭，开启后可在子电脑运行 `avm host "命令"`，命令以主电脑用户身份执行。
+- 「主电脑控制子电脑」中的「SSH」默认开启。要使用系统的 `ssh`、`scp` 或 `rsync`，请在「SSH 配置」子行点「添加 SSH 配置」并确认。也可直接用 `avm vm "命令"` 或 `avm exec -- /usr/bin/sw_vers`。子电脑须已开机并登录。「查看和操作屏幕」默认关闭，打开后可截图和发送键鼠输入。
+- 「子电脑控制主电脑」中的「运行命令」和「查看和操作屏幕」默认为关闭。开启「运行命令」后，可在子电脑用 `avm host "命令"` 以主电脑用户身份执行命令。开启「查看和操作屏幕」后，通过「屏幕录制」和「辅助功能」子行分别授权截图和键鼠输入。每项开启后都可以点「复制说明」，把对应的用法粘贴给 AI。
 - 在子电脑里，通过 `host` 可以访问主电脑回环上的 TCP 服务。它不依赖代理节点。使用文件共享和主电脑控制时也会用到这个地址。[出口类型与例外](design/egress-policy.md)
 
 ### 两个方向的屏幕操作
@@ -45,7 +46,7 @@ avm network destination remove 公司内网 --json
 | 在哪里运行 | 操作哪台电脑 | 命令 | 如何开启 |
 | --- | --- | --- | --- |
 | 主电脑 | 子电脑 | `avm screen list`、`avm screen shot [文件]`、`avm screen click X Y` | 在「主电脑控制子电脑」开启「查看和操作屏幕」（默认关）。截图时子电脑须正在运行，窗口位于当前空间且未最小化。 |
-| 子电脑 | 主电脑 | `avm host screen list`、`avm host screen shot [文件]`、`avm host screen click X Y` | 在「子电脑控制主电脑」开启「子电脑 AI 可以操作主电脑」，并在主电脑分别授予「屏幕录制」和「辅助功能」权限。 |
+| 子电脑 | 主电脑 | `avm host screen list`、`avm host screen shot [文件]`、`avm host screen click X Y` | 在「子电脑控制主电脑」开启「查看和操作屏幕」，并在主电脑分别授予「屏幕录制」和「辅助功能」权限。 |
 
 两边也支持 `double`、`right`、`move`、`drag`、`scroll`、`type` 和 `key`。主电脑用 `avm screen help` 查看完整用法。`avm screen shot` 只截 AVM 窗口里的子电脑画面，默认保存到 `/tmp/avm-screen-*.png` 的私有临时文件并打印路径。`list` 显示 PNG 的像素尺寸。先截图，再从 PNG 左上角按像素确定坐标。如果窗口大小或显示器缩放改变了截图尺寸，请重新截图。主电脑向子电脑打字使用美式键盘布局，可输入 ASCII。子电脑通过 `avm host screen -d N` 选择主电脑的显示器。[屏幕设计](design/remote-access.md#主电脑查看和操作屏幕)
 
@@ -57,7 +58,7 @@ Tailscale 连接后，设置页显示节点名和地址。获准的设备可用 
 
 要让获准的另一台设备使用相同线路，在设置里打开「允许其他设备从这里上网」，在 Tailscale 后台批准，再从客户端选用该出口。子电脑须开机，主电脑保持唤醒。Tailscale 出口支持 IPv4 TCP 和 DNS，语音和视频等依赖的非 DNS UDP 无法经这个出口转发。[Tailscale 接入](design/tailnet-integration.md)
 
-在「互联互通 → 主电脑控制子电脑」打开「命令行」并确认添加 SSH 配置。在主电脑上可用 `ssh avm` 免密连接，默认开发版用 `ssh avm-dev`。例如 `ssh -L 8080:127.0.0.1:80 avm` 或 `scp avm:~/example.txt .`。也可以直接运行 `avm ssh`，例如 `avm ssh -t -- top`。AVM 提供 SSH 签名，并在子电脑离线安装时准备公钥。需要手动配置时，`avm ssh-config` 输出可粘贴到主电脑 SSH 配置顶部的 Include 行。[主电脑 SSH 设计](design/remote-access.md#从主电脑连接-ssh)
+在「互联互通 → 主电脑控制子电脑」打开「SSH」并确认添加 SSH 配置。开关已经打开时，可通过「SSH 配置」子行添加。配置完成后，主电脑可用 `ssh avm` 免密码连接，默认开发版用 `ssh avm-dev`，其他 profile 的别名可从「复制说明」获取。例如 `ssh -L 8080:127.0.0.1:80 avm` 或 `scp avm:~/example.txt .`。也可以直接运行 `avm ssh`，例如 `avm ssh -t -- top`。AVM 提供 SSH 签名，并在子电脑离线安装时准备公钥。需要手动配置时，`avm ssh-config` 输出可粘贴到主电脑 SSH 配置顶部的 Include 行。[主电脑 SSH 设计](design/remote-access.md#从主电脑连接-ssh)
 
 ## 命令行
 

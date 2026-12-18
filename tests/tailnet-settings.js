@@ -111,4 +111,89 @@ showSetup({step: 'done'});
 assert.equal(get('setupLogin').hidden, true);
 assert.equal(get('setupGo').disabled, false);
 
+function testControlSwitches() {
+  const start = page.indexOf('const controlSwitches =');
+  const end = page.indexOf('// 用户在系统设置里打开开关后', start);
+  assert.ok(start >= 0 && end > start);
+  const show = new Function('$', 'sendSetting', 'toast', `${page.slice(start, end)}; return showControls;`)(
+    get, request => sent.push(request), () => {},
+  );
+  const capabilities = [
+    ['hostControl', 'confirmSSH', 'cancelSSH', 'confirmSSHInclude'],
+    ['hostScreen', 'confirmHostScreen', 'cancelHostScreen', 'enableHostScreen'],
+    ['guestShell', 'confirmGuestShell', 'cancelGuestShell', 'enableGuestShell'],
+    ['guestScreen', 'confirmGuestScreen', 'cancelGuestScreen', 'enableGuestScreen'],
+  ];
+  for (const [name, dialog, cancel, confirm] of capabilities) {
+    get(dialog).showModal = () => { get(dialog).open = true; };
+    get(dialog).close = () => { get(dialog).open = false; };
+    show({});
+    assert.equal(visible('copy-' + name), false, name);
+    get(name).checked = true;
+    get(name).onchange();
+    assert.equal(get(name).checked, false);
+    assert.equal(get(dialog).open, true);
+    get(cancel).onclick();
+    assert.equal(get(dialog).open, false);
+    assert.deepEqual(sent.splice(0), []);
+
+    get(name).checked = true;
+    get(name).onchange();
+    get(confirm).onclick();
+    assert.equal(get(dialog).open, false);
+    assert.deepEqual(sent.splice(0), [{op: 'pref', name, on: true, confirmed: true}]);
+    show({[name]: true});
+    assert.equal(get(name).checked, true);
+    assert.equal(visible('copy-' + name), true);
+    for (const [other] of capabilities) {
+      if (other === name) continue;
+      assert.equal(get(other).checked, false, other);
+      assert.equal(visible('copy-' + other), false, other);
+    }
+    get('copy-' + name).onclick();
+    assert.deepEqual(sent.splice(0), [{op: 'copy', name}]);
+    get(name).checked = false;
+    get(name).onchange();
+    assert.deepEqual(sent.splice(0), [{op: 'pref', name, on: false}]);
+  }
+
+  show({hostControl: true});
+  assert.equal(visible('ssh-config'), true);
+  assert.equal(visible('addSSHInclude'), true);
+  assert.equal(visible('ssh-config-granted'), false);
+  get('addSSHInclude').onclick();
+  assert.equal(get('hostControl').checked, true);
+  assert.equal(get('confirmSSH').open, true);
+  assert.deepEqual(sent.splice(0), []);
+  get('cancelSSH').onclick();
+  assert.equal(get('hostControl').checked, true);
+  get('addSSHInclude').onclick();
+  get('confirmSSHInclude').onclick();
+  assert.deepEqual(sent.splice(0), [{op: 'pref', name: 'hostControl', on: true, confirmed: true}]);
+  show({hostControl: true, sshInclude: true});
+  assert.equal(visible('addSSHInclude'), false);
+  assert.equal(visible('ssh-config-granted'), true);
+  show({hostControl: false, sshInclude: true});
+  assert.equal(visible('ssh-config'), false);
+
+  show({guestShell: true, permissions: {screen: true, input: true}});
+  assert.equal(visible('perm-screen'), false);
+  assert.equal(visible('perm-input'), false);
+  for (const permissions of [{}, {screen: true}, {input: true}, {input: true, screen: true}]) {
+    show({guestScreen: true, permissions});
+    for (const name of ['screen', 'input']) {
+      assert.equal(visible('perm-' + name), true);
+      assert.equal(visible('ask-' + name), !permissions[name]);
+      assert.equal(visible('granted-' + name), !!permissions[name]);
+    }
+  }
+  show({guestScreen: true});
+  for (const name of ['screen', 'input']) {
+    get('ask-' + name).onclick();
+    assert.deepEqual(sent.splice(0), [{op: 'permission', name}]);
+  }
+  assert.doesNotMatch(page, /id="(?:guestControl|perm-shell|grantedList)"/);
+}
+testControlSwitches();
+
 console.log('tailnet settings ok');

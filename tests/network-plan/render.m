@@ -97,6 +97,7 @@ static id readJSON(const char *path) {
     NSString *scenario = self.custom ? @"custom" : configured ? @"configured" : @"empty";
     NSDictionary *arguments = @{
         @"fixture": self.fixtures[scenario],
+        @"controls": self.fixtures[@"link-settings"],
         @"configured": @(configured), @"custom": @(self.custom), @"theme": dark ? @"dark" : @"light", @"capture": @(self.outputDirectory != nil),
     };
     [view callAsyncJavaScript:self.assertions arguments:arguments inFrame:nil inContentWorld:WKContentWorld.pageWorld

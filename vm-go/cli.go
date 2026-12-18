@@ -68,8 +68,9 @@ Tailscale：avm tailnet ...
 互联互通：avm link ...
   avm link folder list                         共享文件夹
   avm link folder add|on|off <文件夹路径>
-  avm link hostControl on --yes | off          主电脑控制子电脑的命令行
-  avm link guestControl on|off                 子电脑 AI 可以操作主电脑
+  avm link hostControl on --yes | off          主电脑通过 SSH 控制子电脑
+  avm link guestShell on|off                   子电脑在主电脑上运行命令
+  avm link guestScreen on|off                  子电脑查看和操作主电脑屏幕
 
 高级设置：avm advanced ...
   avm advanced clipboard|audio|microphone on|off
@@ -167,16 +168,31 @@ func (c cli) link(args []string) error {
 		switch args[0] {
 		case "hostControl":
 			if args[1] == "on" {
-				return errors.New("开启命令行会在主电脑的 ~/.ssh/config 顶部添加一行 AVM Include。请用 avm link hostControl on --yes 确认")
+				return errors.New("开启 SSH 会在主电脑的 ~/.ssh/config 顶部添加一行 AVM Include。请用 avm link hostControl on --yes 确认")
 			}
 			if args[1] == "off" {
 				return c.toggle(args[0], args[1])
 			}
-		case "guestControl":
+		case "guestShell", "guestScreen":
 			return c.toggle(args[0], args[1])
+		case "guestControl":
+			// 旧脚本仍可同时开启或撤销两项授权。
+			on := args[1] == "on"
+			if !on && args[1] != "off" {
+				return errors.New("开关只能是 on 或 off")
+			}
+			if err := setGuestPermissions(c.w.root, map[string]bool{"guestShell": on, "guestScreen": on}); err != nil {
+				return err
+			}
+			if on {
+				fmt.Fprintln(c.out, "已打开。子电脑里的程序现在能完全控制主电脑。")
+			} else {
+				fmt.Fprintln(c.out, "已生效")
+			}
+			return nil
 		}
 	}
-	return errors.New("用法：avm link folder list|add|on|off，或 avm link hostControl on --yes | off，或 avm link guestControl on|off")
+	return errors.New("用法：avm link folder list|add|on|off，或 avm link hostControl on --yes | off，或 avm link guestShell|guestScreen on|off")
 }
 
 func (c cli) advanced(args []string) error {
@@ -628,8 +644,10 @@ func (c cli) toggle(name, value string) error {
 	switch {
 	case name == "audio" || name == "microphone":
 		fmt.Fprintln(c.out, "下次启动子电脑生效")
-	case name == "guestControl" && on:
+	case name == "guestShell" && on:
 		fmt.Fprintln(c.out, "已打开。子电脑里的程序现在能完全控制主电脑。")
+	case name == "guestScreen" && on:
+		fmt.Fprintln(c.out, "已打开。请在「互联互通」检查屏幕录制和辅助功能权限。")
 	default:
 		fmt.Fprintln(c.out, "已生效")
 	}
@@ -685,14 +703,17 @@ func (c cli) status() error {
 			shared = append(shared, f.Path)
 		}
 	}
-	p := loadPreferences(c.w.root)
 	tailnet, _ := profile.ReadTailnet(c.w.root, running)
 	return c.json(map[string]any{
 		"version": update.Version(), "profile": c.w.root, "tailnet": tailnet,
-		"vm":       map[string]any{"exists": state.Guest, "running": running},
-		"network":  network,
-		"link":     map[string]any{"folders": shared, "hostControl": p.HostControl, "guestControl": p.GuestControl},
-		"advanced": map[string]any{"clipboard": p.Clipboard, "audio": p.Audio, "microphone": p.Microphone, "cpus": state.CPUs, "memory_gb": state.Memory, "disk_gb": state.Disk, "disk_target_gb": state.DiskTarget, "disk_grow_error": state.DiskGrowError},
+		"vm":      map[string]any{"exists": state.Guest, "running": running},
+		"network": network,
+		"link": map[string]any{
+			"folders": shared, "hostControl": state.HostControl, "hostScreen": state.HostScreen,
+			"guestShell": state.GuestShell, "guestScreen": state.GuestScreen,
+			"guestControl": state.GuestShell || state.GuestScreen,
+		},
+		"advanced": map[string]any{"clipboard": state.Clipboard, "audio": state.Audio, "microphone": state.Microphone, "cpus": state.CPUs, "memory_gb": state.Memory, "disk_gb": state.Disk, "disk_target_gb": state.DiskTarget, "disk_grow_error": state.DiskGrowError},
 	})
 }
 

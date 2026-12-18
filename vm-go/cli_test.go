@@ -151,7 +151,7 @@ func TestCommandLineSwitches(t *testing.T) {
 	}
 	checkPreferenceSwitches(t, root, func(name string, on bool) error {
 		group := "advanced"
-		if name == "hostControl" || name == "guestControl" {
+		if name == "hostControl" || name == "guestShell" || name == "guestScreen" {
 			group = "link"
 		}
 		value := "off"
@@ -170,8 +170,10 @@ func TestCommandLineSwitches(t *testing.T) {
 		switch {
 		case name == "audio" || name == "microphone":
 			want = "下次启动子电脑生效"
-		case name == "guestControl" && on:
+		case name == "guestShell" && on:
 			want = "已打开。子电脑里的程序现在能完全控制主电脑。"
+		case name == "guestScreen" && on:
+			want = "已打开。请在「互联互通」检查屏幕录制和辅助功能权限。"
 		}
 		if strings.TrimSpace(out) != want {
 			t.Fatalf("%s %s 的提示：%s", name, value, strconv.Quote(out))
@@ -184,10 +186,22 @@ func TestCommandLineSwitches(t *testing.T) {
 	if got := loadPreferences(root); got != testDefaultPreferences {
 		t.Fatalf("拒绝未知偏好后保存的配置：%+v", got)
 	}
+	for _, on := range []bool{true, false} {
+		value := "off"
+		if on {
+			value = "on"
+		}
+		if _, err := run("link", "guestControl", value); err != nil {
+			t.Fatal(err)
+		}
+		if p := loadPreferences(root); p.GuestShell != on || p.GuestScreen != on {
+			t.Fatalf("旧命令 %s 后的授权：%+v", value, p)
+		}
+	}
 	if _, err := run("advanced", "clipboard", "off"); err != nil {
 		t.Fatal(err)
 	}
-	if p := loadPreferences(root); p.Clipboard || !p.Audio || p.GuestControl {
+	if p := loadPreferences(root); p.Clipboard || !p.Audio || p.GuestShell || p.GuestScreen {
 		t.Fatalf("only the clipboard changes: %+v", p)
 	}
 	status, err := run("status")

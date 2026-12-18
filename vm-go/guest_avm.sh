@@ -34,8 +34,9 @@ avm：在子电脑里操作外面那台电脑（主电脑 Mac）
   路径和环境不做任何转换，原样在主电脑上解释。
   主电脑共享的文件夹在这里的路径和主电脑一样（主目录之外的在 /Users/Shared），
   读写文件直接用它，不必经过 avm host。
-  需要在主电脑的「子电脑设置 → 互联互通」里打开「子电脑 AI 可以操作主电脑」。
-  avm host screen 还需要用户在同一页开启「屏幕录制」和「辅助功能」两项权限。
+  请在主电脑的「子电脑设置 → 互联互通 → 子电脑控制主电脑」开启对应功能。
+  avm host 需要「运行命令」。avm host screen 需要「查看和操作屏幕」。
+  使用截图或键鼠输入时，请分别授予「屏幕录制」或「辅助功能」权限。
 HELP
 }
 
@@ -65,7 +66,9 @@ fi
 
 config="$HOME/.config/avm/host"
 if [ ! -r "$config" ]; then
-	echo 'avm: 主电脑没有允许子电脑操作它。请让用户在「子电脑设置 → 互联互通」里打开。' >&2
+	capability=运行命令
+	[ "$endpoint" = exec ] || capability=查看和操作屏幕
+	echo "avm: 请让用户在主电脑的「互联互通 → 子电脑控制主电脑」开启「$capability」。" >&2
 	exit 1
 fi
 if [ "$endpoint" = exec ]; then
@@ -80,7 +83,7 @@ use POSIX qw(:termios_h);
 
 sub fail { print STDERR $_[0]; exit 1 }
 
-open(my $cf, '<', "$ENV{HOME}/.config/avm/host") or fail("avm: 主电脑没有允许子电脑操作它。\n");
+open(my $cf, '<', "$ENV{HOME}/.config/avm/host") or fail("avm: 主电脑没有允许子电脑运行命令。\n");
 my @lines = <$cf>;
 chomp @lines;
 my ($token, $address) = @lines[1, 2];

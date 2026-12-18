@@ -134,8 +134,8 @@ func handleHostExec(root, token string, conn net.Conn) {
 		_ = out.send(frameError, []byte("avm: 口令不对\n"))
 		return
 	}
-	if !loadPreferences(root).GuestControl {
-		_ = out.send(frameError, []byte("avm: 主电脑没有允许子电脑操作它\n"))
+	if !loadPreferences(root).GuestShell {
+		_ = out.send(frameError, []byte("avm: 主电脑没有允许子电脑运行命令\n"))
 		return
 	}
 	runHostSession(root, conn, reader, out, request)
@@ -197,6 +197,12 @@ func runHostSession(root string, conn net.Conn, reader *bufio.Reader, out *frame
 	signalGroup := func(signal syscall.Signal) { _ = syscall.Kill(-group, signal) }
 
 	done := make(chan struct{})
+	revoke := sync.OnceFunc(func() {
+		// 即使子电脑停止读取，也必须在有限时间内结束已撤销授权的命令。
+		_ = conn.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
+		_ = out.send(frameError, []byte("avm: 主电脑关闭了「运行命令」，命令已终止\n"))
+		signalGroup(syscall.SIGKILL)
+	})
 	var finished sync.WaitGroup
 	for _, stream := range streams {
 		finished.Add(1)
@@ -258,8 +264,15 @@ func runHostSession(root string, conn net.Conn, reader *bufio.Reader, out *frame
 				}
 				return
 			}
+			if !loadPreferences(root).GuestShell {
+				revoke()
+				return
+			}
 			switch kind {
 			case frameStdin:
+				if closed {
+					continue
+				}
 				// After the session is over what comes is read and dropped, so
 				// the connection can end without a reset.
 				select {
@@ -283,16 +296,15 @@ func runHostSession(root string, conn net.Conn, reader *bufio.Reader, out *frame
 			}
 		}
 	}()
-	// Turning the switch off takes effect on commands that are already running.
+	// 空闲连接没有输入帧，也要撤销正在运行的命令。
 	go func() {
 		for {
 			select {
 			case <-done:
 				return
 			case <-time.After(time.Second):
-				if !loadPreferences(root).GuestControl {
-					_ = out.send(frameError, []byte("avm: 主电脑关闭了「子电脑 AI 可以操作主电脑」，命令已终止\n"))
-					signalGroup(syscall.SIGKILL)
+				if !loadPreferences(root).GuestShell {
+					revoke()
 					return
 				}
 			}

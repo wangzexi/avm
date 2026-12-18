@@ -24,7 +24,7 @@ const usage = `avm：在主电脑上操作子电脑
   avm vm "ls ~/Desktop"
   avm vm open -a Safari https://example.com
 
-使用命令行时，子电脑需要开机并登录。「子电脑设置 → 互联互通 → 主电脑控制子电脑」里的「命令行」需开启。`
+使用命令行时，子电脑需要开机并登录。「子电脑设置 → 互联互通 → 主电脑控制子电脑」里的「SSH」需开启。`
 
 func guestArgv(args []string) ([]string, error) {
 	switch {

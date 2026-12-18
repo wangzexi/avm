@@ -112,6 +112,72 @@ for (const element of all(document, 'nav *, #page-net *')) {
   }
 }
 
+select('#nav-link').click();
+const linkPage = select('#page-link');
+const headings = ['共享文件夹', '主电脑控制子电脑', '子电脑控制主电脑', 'Tailscale', '远程连接'];
+check(visible(linkPage) && all(linkPage, 'h2').map(heading => heading.textContent).join('|') === headings.join('|'),
+  '互联互通标题或分组顺序不符');
+for (const direction of ['host', 'guest']) {
+  const note = select('#' + direction + '-control-title')?.nextElementSibling;
+  check(note?.matches('small') && visible(note) && note.textContent.includes('子电脑'), '缺少操作方向说明 ' + direction);
+}
+
+function checkControlRows() {
+  const capabilities = [
+    ['hostControl', 'SSH', '子电脑', '免密码'],
+    ['hostScreen', '查看和操作屏幕', '子电脑', '模拟点击和输入'],
+    ['guestShell', '运行命令', '主电脑', 'avm host "命令"'],
+    ['guestScreen', '查看和操作屏幕', '主电脑', 'avm host screen'],
+  ];
+  const states = [
+    ['granted', [true, true, true, true], ['✓ 已添加到 ~/.ssh/config', '✓ 已开启', '✓ 已开启']],
+    ['off', [false, false, false, false], ['', '', '']],
+    ['ssh-missing', [true, false, true, false], ['添加 SSH 配置', '', '']],
+    ['screen-missing', [false, false, false, true], ['', '去开启', '去开启']],
+    ['mixed', [false, true, false, true], ['', '✓ 已开启', '去开启']],
+  ];
+  const subRows = [
+    ['ssh-config', 'SSH 配置', '', '#addSSHInclude', '#ssh-config-granted'],
+    ['perm-screen', '屏幕录制', '看到主电脑的屏幕', '#ask-screen', '#granted-screen'],
+    ['perm-input', '辅助功能', '点击和打字', '#ask-input', '#granted-input'],
+  ];
+  for (const [name, switches, subLabels] of states) {
+    window.avmPlanUpdate(controls[name]);
+    for (const [i, [id, label, target, description]] of capabilities.entries()) {
+      const input = select('#' + id);
+      const row = input?.parentElement;
+      const [info, copy, toggle] = row?.children ?? [];
+      const [title, note, warning] = info?.children ?? [];
+      check(row?.className === 'row' && row.children.length === 3 && info.children.length === 3 &&
+        title?.matches('b') && title.textContent === label && visible(title) &&
+        note?.matches('small:not(.warn)') && note.textContent.startsWith('开启后') &&
+        note.textContent.includes(description) && visible(note) &&
+        warning?.matches('small.warn') && warning.textContent === '它能完全控制' + target && visible(warning) &&
+        copy?.matches('button.tiny#copy-' + id) && copy.textContent === '复制说明' && visible(copy) === switches[i] &&
+        toggle?.matches('input.switch[type=checkbox]') && toggle.getAttribute('aria-label') === label &&
+        visible(toggle) && toggle.checked === switches[i], name + ' 的能力行不符 ' + id);
+      if (visible(copy) && visible(toggle)) {
+        check(copy.getBoundingClientRect().right < toggle.getBoundingClientRect().left, name + ' 的复制按钮与开关重叠 ' + id);
+      }
+    }
+    for (const [i, [id, title, detail, buttonID, statusID]] of subRows.entries()) {
+      const row = select('#' + id), button = select(buttonID), status = select(statusID);
+      const label = subLabels[i], granted = label.startsWith('✓');
+      check(row?.matches('.row.sub') && row.querySelector('b')?.textContent === title &&
+        (!detail || row.querySelector('small')?.textContent.includes(detail)) &&
+        button?.matches('button.primary') && status?.matches('.granted') && !row.querySelector('.switch') &&
+        visible(row) === !!label && visible(button) === (!!label && !granted) && visible(status) === granted &&
+        (!label || (granted ? status : button).textContent === label), name + ' 的子行不符 ' + title);
+    }
+  }
+  check(select('#ssh-config')?.previousElementSibling?.querySelector('#hostControl') &&
+    !select('#hostScreen')?.parentElement.nextElementSibling &&
+    select('#perm-screen')?.previousElementSibling?.querySelector('#guestScreen') &&
+    select('#perm-input')?.previousElementSibling === select('#perm-screen'), '子行未放在对应能力下方');
+}
+checkControlRows();
+select('#nav-net').click();
+
 return {
   failures: [...window.avmTestErrors, ...failures],
   palette: [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color],
