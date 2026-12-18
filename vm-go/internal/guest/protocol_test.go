@@ -61,7 +61,8 @@ func TestSwiftAgentMatchesHistoricalProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	// 刚编译出的 Agent 首次启动会被系统扫描，冷启动要等几秒。
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.WriteString(conn, historicalInput); err != nil {
