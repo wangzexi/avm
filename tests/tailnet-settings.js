@@ -61,9 +61,9 @@ function testRemoteConnectionStates() {
   const cases = [
     [{enabled: true, state: 'login_required'}, '请先登录 Tailscale，外部设备才能连入。'],
     [{enabled: true, state: 'device_approval'}, '请等待管理员批准此设备，外部设备才能连入。'],
-    [{enabled: true, state: 'connected', waitingApproval: true}, /获准的 Tailscale 设备可用 SSH 或远程桌面客户端.*子电脑的用户名和创建时设定的密码/,
+    [{enabled: true, state: 'connected', waitingApproval: true}, /用上方节点名或地址连接，账号是子电脑的用户名和密码/,
       'node · 100.64.0.1'],
-    [{enabled: true, state: 'connected', name: '', ips: ['100.64.0.1']}, /连接上方节点名或地址/, '100.64.0.1'],
+    [{enabled: true, state: 'connected', name: '', ips: ['100.64.0.1']}, /用上方节点名或地址连接/, '100.64.0.1'],
     [{enabled: true, state: 'connected', error: 'host_addresses_unavailable'}, 'Tailscale 尚不可用，无法从外部连入。'],
     [{enabled: true, state: 'disconnected'}, 'Tailscale 尚不可用，无法从外部连入。'],
   ];

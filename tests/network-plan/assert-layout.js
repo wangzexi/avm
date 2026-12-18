@@ -114,20 +114,19 @@ for (const element of all(document, 'nav *, #page-net *')) {
 
 select('#nav-link').click();
 const linkPage = select('#page-link');
-const headings = ['主电脑给子电脑', '子电脑给主电脑', '外部设备连入'];
+const headings = ['共享文件夹', '主电脑控制子电脑', '子电脑控制主电脑', '外部设备连入'];
 check(visible(linkPage) && all(linkPage, 'h2').map(heading => heading.textContent).join('|') === headings.join('|'),
   '互联互通标题或分组顺序不符');
-for (const direction of ['host', 'guest']) {
-  const note = select('#' + direction + '-control-title')?.nextElementSibling;
-  check(note?.matches('small') && visible(note) && note.textContent.includes('子电脑'), '缺少操作方向说明 ' + direction);
-}
+const folderNote = select('#folders-title')?.nextElementSibling;
+check(folderNote?.matches('small') && visible(folderNote) && folderNote.textContent.includes('读写'), '共享文件夹应说明是双向读写');
+check(!select('#folders-title').closest('#host-control-title, #guest-control-title'), '共享文件夹不应归在某个方向下');
 
 function checkControlRows() {
   const capabilities = [
     ['hostControl', 'SSH', '子电脑', '免密码'],
-    ['hostScreen', '查看和操作屏幕', '子电脑', '模拟点击和输入'],
-    ['guestShell', '运行命令', '主电脑', 'avm host "命令"'],
-    ['guestScreen', '查看和操作屏幕', '主电脑', 'avm host screen'],
+    ['hostScreen', '查看和操作屏幕', '子电脑', '点击、输入'],
+    ['guestShell', '运行命令', '主电脑', '运行命令'],
+    ['guestScreen', '查看和操作屏幕', '主电脑', '点击、输入'],
   ];
   const states = [
     ['granted', [true, true, true, true], ['✓ 已添加到 ~/.ssh/config', '✓ 已开启', '✓ 已开启']],
