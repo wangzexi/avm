@@ -140,7 +140,15 @@ func TestCommandLineDeleteRequiresConfirmationAndStoppedGuest(t *testing.T) {
 }
 
 func TestCommandLineSwitches(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	root, run := testCLI(t)
+	if _, err := run("link", "hostControl", "on"); err == nil {
+		t.Fatal("未确认便开启了 SSH 配置")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".ssh")); !os.IsNotExist(err) {
+		t.Fatalf("未确认便创建了 SSH 目录：%v", err)
+	}
 	checkPreferenceSwitches(t, root, func(name string, on bool) error {
 		group := "advanced"
 		if name == "hostControl" || name == "guestControl" {
@@ -150,7 +158,11 @@ func TestCommandLineSwitches(t *testing.T) {
 		if on {
 			value = "on"
 		}
-		out, err := run(group, name, value)
+		args := []string{group, name, value}
+		if name == "hostControl" && on {
+			args = append(args, "--yes")
+		}
+		out, err := run(args...)
 		if err != nil {
 			return err
 		}

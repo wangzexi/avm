@@ -28,9 +28,9 @@ func fakeGuest(t *testing.T) (root string) {
 
 func TestSettingsPagesChangeTheProfile(t *testing.T) {
 	root := fakeGuest(t)
-	w := &routingWindow{root: root, home: "/Users/someone"}
+	w := &routingWindow{root: root, home: t.TempDir()}
 	checkPreferenceSwitches(t, root, func(name string, on bool) error {
-		_, err := w.changeSettings(`{"op":"pref","name":` + strconv.Quote(name) + `,"on":` + strconv.FormatBool(on) + `}`)
+		_, err := w.changeSettings(`{"op":"pref","name":` + strconv.Quote(name) + `,"on":` + strconv.FormatBool(on) + `,"confirmed":true}`)
 		return err
 	})
 	if _, err := w.changeSettings(`{"op":"pref","name":"unknown","on":true}`); err == nil || err.Error() != "设置请求无效" {
@@ -52,13 +52,23 @@ func TestSettingsPagesChangeTheProfile(t *testing.T) {
 		t.Error("gave the guest more memory than the Mac has")
 	}
 	state, err := readSettingsState(root, w.home)
-	if err != nil || state.Clipboard || !state.Audio || state.Microphone || state.CPUs != 2 || state.Memory != 4 || !state.Guest {
+	if err != nil || !state.SSHInclude || state.Clipboard || !state.Audio || state.Microphone || state.CPUs != 2 || state.Memory != 4 || !state.Guest {
 		t.Fatalf("state %+v, %v", state, err)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, "Guest.vm", "settings.json"))
 	var kept settings
 	if json.Unmarshal(data, &kept) != nil || kept.MAC != "02:00:00:00:00:01" || string(kept.Hardware) != "hardware" {
 		t.Fatalf("settings lost: %s", data)
+	}
+}
+
+func TestSettingsRequireSSHIncludeConfirmation(t *testing.T) {
+	w := routingWindow{root: fakeGuest(t), home: t.TempDir()}
+	if _, err := w.changeSettings(`{"op":"pref","name":"hostControl","on":true}`); err == nil {
+		t.Fatal("未确认便开启了 SSH 配置")
+	}
+	if _, err := os.Stat(filepath.Join(w.home, ".ssh")); !os.IsNotExist(err) {
+		t.Fatalf("未确认便创建了 SSH 目录：%v", err)
 	}
 }
 

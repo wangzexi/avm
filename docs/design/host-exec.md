@@ -33,7 +33,7 @@
 - SSH：要在主电脑打开远程登录、配密钥，增加一个主电脑上的常开服务，和 AVM 的「点一下就能用」相反。
 - HTTP 长连接或 WebSocket：一个请求一个回复，不能自然地双向传，还要再引入帧和升级握手，没有比直接用 TCP 更简单。
 - 客户端放进 Swift 的子电脑 Agent：Agent 随子电脑创建时安装，不随 AVM 更新，旧的子电脑要重装才能用。
-- 主电脑发往子电脑的命令也使用双向帧。两个方向的连接权限、字节格式和会话端点各自独立。
+- 主电脑用于操作子电脑的内部通道也使用双向帧。两个方向的连接权限、字节格式和会话端点各自独立。
 
 ## 风险
 
@@ -43,10 +43,10 @@
 
 [hostcontrol_test.go](../../vm-go/hostcontrol_test.go) 用真实的 `guest_avm.sh` 对着真实服务：开关和令牌、参数和中文、长参数、管道输入、输出分流和被信号杀死的退出码、16MiB 输入回环、40MB 输出、边运行边收到输出、子电脑掉线后进程被终止、开关中途关掉、伪终端里的终端大小、TERM、窗口变化和 Ctrl-C。待人工验收：在真实子电脑里试 `vim` 和 `gh auth login`。
 
-## 主电脑操作子电脑（avm vm）
+## 主电脑操作子电脑（avm ssh、avm vm、avm exec）
 
-`avm vm "命令"` 或 `avm exec -- 程序 参数` 从主电脑的私有 `exec.sock`（0600）连接 AVM Agent。一次会话对应一条 virtio-vsock 连接和子电脑内的一个进程，端口为 4050。协议支持流式的标准输入、标准输出和错误、伪终端、信号、进程退出码，连接断开时结束命令。采用 vsock 可以在子电脑无外网、未开启 SSH 时使用命令通道。Agent 在用户登录后以 LaunchAgent 运行。主电脑命令行检查「主电脑 AI 可以操作子电脑」开关，默认开启。相同主电脑用户仍有权使用该套接字。网络设置的探测等内部功能也使用这个通道。
+`avm ssh` 启动系统 OpenSSH。`avm vm "命令"` 和 `avm exec -- 程序 参数` 通过同一 SSH 连接执行命令，透传退出码，允许管道输入，禁用终端分配和交互认证。详细连接和授权流程见[从主电脑连接 SSH](remote-access.md#从主电脑连接-ssh)。
 
-协议见 [Agent 的 Session.swift](../../app/Sources/avm-agent/Session.swift)和 [Go 客户端与测试](../../vm-go/internal/guest)。Agent 随子电脑安装，后续应用更新不会替换其中的二进制。将共享挂载、剪贴板和子电脑内的 `avm` 命令逻辑放在主电脑一侧，可以沿用既有命令通道，避免每次发版都重装 Agent。
+主电脑的私有 `exec.sock` 仍为 SSH 代理、内部网络探测、共享和剪贴板提供与子电脑 Agent 的连接。一次会话对应一条 virtio-vsock 连接和子电脑内的一个进程，端口为 4050。协议见 [Agent 的 Session.swift](../../app/Sources/avm-agent/Session.swift)和 [Go 客户端与测试](../../vm-go/internal/guest)。Agent 在用户登录后以 LaunchAgent 运行，随子电脑安装。将共享挂载、剪贴板和子电脑内的 `avm` 命令逻辑放在主电脑一侧，可以沿用既有命令通道。
 
-用 IPSW 新建时，首启流程准备 Agent。已有开发子电脑如需补装，可在启动底层进程时加 `-bootstrap-agent`，用只读 virtio-fs 把安装器交给当时尚无命令通道的子电脑。登录后从 `/Volumes/My Shared Files/avm Guest Agent` 打开 `Install Guest Agent.command`，或在子电脑里执行同目录的 `install-guest-agent.sh`。正常启动省略该安装盘。验证可在主电脑运行 `avm exec -- /usr/bin/sw_vers` 和 `avm exec -- /bin/sh -c 'exit 7'`，后者应返回 7。[安装盘实现](../../vm-go/bootstrap.go) · [安装器回归](../../tests/guest-agent-install.py)
+用 IPSW 新建时，首启流程准备 Agent。已有开发子电脑如需补装，可在启动底层进程时加 `-bootstrap-agent`。登录后从 `/Volumes/My Shared Files/avm Guest Agent` 打开 `Install Guest Agent.command`，或在子电脑里执行同目录的 `install-guest-agent.sh`。正常启动省略该安装盘。主电脑可用 `avm exec -- /usr/bin/sw_vers` 验证连接，用 `avm exec -- /bin/sh -c 'exit 7'` 验证退出码。[安装盘实现](../../vm-go/bootstrap.go) · [安装器回归](../../tests/guest-agent-install.py)

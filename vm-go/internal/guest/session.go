@@ -9,6 +9,8 @@ import (
 	"net"
 	"path/filepath"
 	"time"
+
+	"local.avm/vm/internal/localunix"
 )
 
 // The protocol is described in app/Sources/avm-agent/Session.swift.
@@ -117,7 +119,12 @@ func Stream(root string, request Request, stdin io.Reader, stdout, stderr io.Wri
 }
 
 func dialProfile(root string) (net.Conn, error) {
-	return net.DialTimeout("unix", filepath.Join(root, "exec.sock"), 2*time.Second)
+	address, cleanup, err := localunix.Path(filepath.Join(root, "exec.sock"), false)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	return net.DialTimeout("unix", address, 2*time.Second)
 }
 
 // Serve joins one connection to exec.sock to a session in the guest. Either side

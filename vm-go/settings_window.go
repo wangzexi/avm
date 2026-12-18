@@ -18,6 +18,7 @@ import (
 
 	"local.avm/vm/internal/diskgrow"
 	"local.avm/vm/internal/guest"
+	"local.avm/vm/internal/guestssh"
 	"local.avm/vm/internal/profile"
 	"local.avm/vm/internal/share"
 	"local.avm/vm/internal/update"
@@ -42,6 +43,7 @@ type settingsState struct {
 	Audio        bool         `json:"audio"`
 	Microphone   bool         `json:"microphone"`
 	HostControl  bool         `json:"hostControl"`
+	SSHInclude   bool         `json:"sshInclude"`
 	GuestControl bool         `json:"guestControl"`
 	// Permissions is only looked up while the guest may control this Mac.
 	Permissions   *permissions `json:"permissions"`
@@ -79,7 +81,7 @@ func tilde(home, path string) string {
 
 func readSettingsState(root, home string) (settingsState, error) {
 	p := loadPreferences(root)
-	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: p.HostControl, GuestControl: p.GuestControl, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
+	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: guestssh.Enabled(root), SSHInclude: guestssh.HasInclude(home, root), GuestControl: p.GuestControl, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
 	if p.GuestControl {
 		granted := hostPermissions()
 		state.Permissions = &granted
@@ -124,13 +126,14 @@ func readSettingsState(root, home string) (settingsState, error) {
 }
 
 type settingsRequest struct {
-	Op     string `json:"op"`
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	On     bool   `json:"on"`
-	CPUs   int    `json:"cpus"`
-	Memory int    `json:"memory"`
-	Disk   int    `json:"disk"`
+	Op        string `json:"op"`
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+	On        bool   `json:"on"`
+	Confirmed bool   `json:"confirmed"`
+	CPUs      int    `json:"cpus"`
+	Memory    int    `json:"memory"`
+	Disk      int    `json:"disk"`
 }
 
 const (
@@ -160,7 +163,10 @@ func (w *routingWindow) applySettings(request settingsRequest) error {
 	case "share":
 		return toggleShare(w.root, w.home, request.Path)
 	case "pref":
-		return setPreference(w.root, request.Name, request.On)
+		if request.Name == "hostControl" && request.On && !request.Confirmed {
+			return errors.New("请先确认添加 SSH 配置")
+		}
+		return setPreference(w.root, w.home, request.Name, request.On)
 	case "reveal":
 		// The page names one of the two; it never supplies a path.
 		switch request.Name {
@@ -250,18 +256,8 @@ func listShares(root, home string) ([]menuFolder, error) {
 
 const guestGuide = "你在一台 macOS 子电脑里。在主电脑上执行命令：~/.local/bin/avm host \"命令\"；看屏幕、点鼠标键盘：~/.local/bin/avm screen。详见 ~/.local/bin/avm help。"
 
-// hostGuide names the launcher by its full path, so nothing has to be added to
-// the user's PATH.
 func hostGuide(root, home string) string {
-	executable, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	command := quoted(filepath.Join(filepath.Dir(executable), "avm"))
-	if root != filepath.Join(home, ".avm") {
-		command += " -root " + quoted(root)
-	}
-	return "主电脑上有一台子电脑。在子电脑里执行命令：" + command + " vm \"命令\"。详见 " + command + " help。"
+	return "主电脑上有一台子电脑。使用 ssh " + guestssh.Alias(root, home) + " 在子电脑里执行命令。"
 }
 
 func quoted(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

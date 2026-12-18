@@ -68,7 +68,7 @@ Tailscale：avm tailnet ...
 互联互通：avm link ...
   avm link folder list                         共享文件夹
   avm link folder add|on|off <文件夹路径>
-  avm link hostControl on|off                  主电脑 AI 可以操作子电脑
+  avm link hostControl on --yes | off          主电脑控制子电脑的命令行
   avm link guestControl on|off                 子电脑 AI 可以操作主电脑
 
 高级设置：avm advanced ...
@@ -160,10 +160,23 @@ func (c cli) link(args []string) error {
 	if len(args) > 0 && args[0] == "folder" {
 		return c.share(args[1:])
 	}
-	if len(args) == 2 && (args[0] == "hostControl" || args[0] == "guestControl") {
+	if len(args) == 3 && args[0] == "hostControl" && args[1] == "on" && args[2] == "--yes" {
 		return c.toggle(args[0], args[1])
 	}
-	return errors.New("用法：avm link folder list|add|on|off，或 avm link hostControl|guestControl on|off")
+	if len(args) == 2 {
+		switch args[0] {
+		case "hostControl":
+			if args[1] == "on" {
+				return errors.New("开启命令行会在主电脑的 ~/.ssh/config 顶部添加一行 AVM Include。请用 avm link hostControl on --yes 确认")
+			}
+			if args[1] == "off" {
+				return c.toggle(args[0], args[1])
+			}
+		case "guestControl":
+			return c.toggle(args[0], args[1])
+		}
+	}
+	return errors.New("用法：avm link folder list|add|on|off，或 avm link hostControl on --yes | off，或 avm link guestControl on|off")
 }
 
 func (c cli) advanced(args []string) error {
@@ -607,7 +620,7 @@ func (c cli) toggle(name, value string) error {
 		return errors.New("开关只能是 on 或 off")
 	}
 	on := value == "on"
-	if err := setPreference(c.w.root, name, on); errors.Is(err, errUnknownPreference) {
+	if err := setPreference(c.w.root, c.w.home, name, on); errors.Is(err, errUnknownPreference) {
 		return errors.New("开关只能是 on 或 off")
 	} else if err != nil {
 		return err

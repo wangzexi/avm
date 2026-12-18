@@ -30,9 +30,19 @@ macOS 可能限制 Agent 读取系统 TCC.db，数据库结构也可能随升级
 
 ## 从主电脑连接 SSH
 
-`avm ssh` 使用主电脑的系统 SSH，通过 ProxyCommand 经本地命令套接字和 vsock 到达子电脑 Agent，再在子电脑内执行 `nc 127.0.0.1 22`。备选是要求主电脑也加入 Tailscale 网络，或开一个主电脑端口中继，例如早期开发的 2222 端口方案。现有实现复用本地通道，既不用新增监听也不依赖 Tailscale 登录。建立连接时沿用 `hostControl` 开关，ProxyCommand 需要子电脑 Agent 已可用。关闭开关限制新连接，已建立的会话随命令通道结束。
+在「互联互通 → 主电脑控制子电脑」启用「命令行」并确认添加 SSH 配置。发行版用 `ssh avm`，默认开发版用 `ssh avm-dev`，其他开发 profile 的别名包含从数据目录路径计算的固定后缀，可用 `avm ssh-config` 找到 Include，再从它指向的文件读出别名。标准 OpenSSH 支持端口转发、agent 转发、`scp` 和 `rsync`。子电脑须已开机和登录，远程登录服务须可用。外部设备经 Tailscale 连接时继续用安装时的用户名和密码。
 
-每个 profile 生成自己的 ed25519 客户端密钥。公钥通过命令通道追加到子电脑账号，私钥留在主电脑。通道指向本机的子电脑，重装系统会更换 SSH 主机密钥，因此内置配置关闭主机指纹校验。`avm ssh-config` 准备好公钥后输出配置段，用户可自行加到 SSH 配置。[SSH 实现](../../vm-go/cmd/avm/ssh.go) · [SSH 参数、授权与开关测试](../../vm-go/cmd/avm/ssh_test.go)
+子电脑进程启动时重写 profile 下的 `ssh/config`，通过 ProxyCommand 接上本机的 `exec.sock`。该入口仅通过 vsock 让子电脑 Agent 启动 `nc 127.0.0.1 22`，SSH 自身负责认证和会话。通道固定指向本机的子电脑，而重装会换主机密钥，所以这段配置禁用主机指纹校验。长路径通过主电脑私有临时目录里的短入口访问，Unix socket 仍在 profile 内。
+
+AVM 桌面进程兼任 ssh-agent，在 profile 的私有 `ssh` 目录监听权限为 0600 的 Unix socket，跟随子电脑关闭。客户端通过 `IdentityAgent` 请求签名，并通过公钥文件和 `IdentitiesOnly` 选中 AVM 的 ed25519 身份。agent 只接受列出身份和签名请求，关闭「命令行」后拒绝签名和新建代理连接。新建子电脑时离线把授权文件写入子电脑数据卷，与账号首启流程一起准备。账号创建后首启脚本以该账号为属主安装 `authorized_keys`。已有子电脑复用同一 profile 之前生成的私钥。没有授权记录的旧子电脑登录后用原命令通道核对一次，有相同公钥就保留原条目，缺少时追加，成功后记录到子电脑存储包。
+
+确认后 AVM 在主电脑 `~/.ssh/config` 顶部放一行带固定标记的 Include，关闭时移除该行。顶置可避免受到用户的 `Host` 或 `Match` 作用域影响。每个 profile 的独立配置可随启动刷新，用户其余配置原样保留。早期 profile 沿用原开关，已有授权不等于允许修改主电脑配置，用户可在设置里单独确认「添加 SSH 配置」。`avm ssh`、`avm vm` 和 `avm exec` 可直接使用 profile 的配置。
+
+- 让用户使用每个 profile 的私钥文件，需要手动修改 SSH 配置、保管私钥和在各脚本同步路径。用 AVM 管理 agent 可让系统 SSH 获取签名，私钥留在 AVM 数据目录。
+- 密码适合外部设备登录，主电脑脚本和 AI 需要无人值守认证。
+- 在主电脑启用 sshd 会扩大常驻服务的范围，也不能替代子电脑的 SSH 服务。开 TCP 中继需要分配端口，要求主电脑加入 Tailscale 则引入额外登录。此处复用 AVM 已有的本机通道。
+
+[配置与 agent 实现](../../vm-go/internal/guestssh) · [命令行实现](../../vm-go/cmd/avm/ssh.go) · [人工验收](../testing.md#待人工验收)
 
 ## 账号
 

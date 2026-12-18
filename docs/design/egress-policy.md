@@ -22,6 +22,8 @@
 
 ## 主电脑自己的请求和入站
 
+- 「主电脑控制子电脑 → 命令行」只增加主电脑 profile 内的 Unix socket，用于 ssh-agent 签名。SSH 经现有的本机命令套接字和 vsock 到子电脑的回环 SSH 服务。此项无新监听端口，也无子电脑新出口。关闭开关即拒绝新代理连接和签名。[主电脑 SSH](remote-access.md#从主电脑连接-ssh)
+
 - 主电脑下载 IPSW、检查应用更新、获取订阅或解析节点地址，以及打开 Tailscale 登录页面，属于主电脑进程请求。订阅刷新可在子电脑运行时定期执行，请求的 URL 来自已配置的订阅。[下载安装](../../vm-go/setup.go) · [更新](../../vm-go/internal/update/update.go) · [订阅刷新](../../vm-go/subscriptions.go) · [节点解析](../../vm-go/internal/plan/subscription.go)
 - 测速包括两种来源。已应用规则的样本可从子电脑发出，继续受网关约束。候选线路和节点出口检测可由主电脑创建临时 sing-box 实例，仍按候选策略走。本地网络直连的路由器延迟是主电脑自己的 ping。已有 `TestMeasureFollowsRulesAndNeverFallsBack` 覆盖候选探测不改走默认线路。[采样](../../vm-go/routing_probe.go) · [节点探测](../../vm-go/exits.go) · [路由器延迟](../../vm-go/router_delay.go) · [网关采样测试](../../gateway/measure_test.go)
 - `avm ssh` 是从主电脑经私有命令通道连到子电脑自己的 SSH 服务。它不向主电脑开 SSH 中继监听。[远程访问](remote-access.md)

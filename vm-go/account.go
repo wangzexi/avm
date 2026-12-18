@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"local.avm/vm/internal/guestssh"
 )
 
 // A new guest's account has the host user's name, so that paths match, and the
@@ -90,13 +92,21 @@ func finishSetup(bundle string) error {
 		return err
 	}
 	fmt.Println("avm-vm-go: setting up the account")
-	if err := prepareGuestDisk(filepath.Join(bundle, "disk.img"), who, string(password)); err != nil {
+	key, err := guestssh.LoadKey(filepath.Dir(bundle))
+	if err != nil {
+		return err
+	}
+	publicKey := guestssh.PublicKey(key)
+	if err := prepareGuestDisk(filepath.Join(bundle, "disk.img"), who, string(password), publicKey); err != nil {
 		return fmt.Errorf("设置新子电脑失败：%w", err)
 	}
 	if err := saveAccount(bundle); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(bundle, grantMarker), nil, 0600); err != nil {
+		return err
+	}
+	if err := recordSSHAuthorization(bundle, publicKey); err != nil {
 		return err
 	}
 	return os.Remove(marker)

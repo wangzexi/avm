@@ -12,6 +12,7 @@ AVM 按根目录的 GPL-3.0 许可证发布，Go 网关链接 sing-box。macOS �
 | github.com/egoist/mygo | v0.9.2 | MIT | Go 启动器窗口 |
 | github.com/ebitengine/purego | v0.11.3 | Apache-2.0 | macOS 框架桥接 |
 | github.com/go-text/typesetting | v0.3.5 | Unlicense OR BSD-3-Clause | MyGo 排版 |
+| golang.org/x/crypto | v0.57.0 | BSD-3-Clause | AVM 的 SSH agent 与公钥处理 |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause | APFS 克隆等系统调用 |
 | golang.org/x/mod | v0.43.0 | BSD-3-Clause | Go 模块工具 |
 | golang.org/x/image | v0.46.0 | BSD-3-Clause | MyGo 间接依赖 |

@@ -7,13 +7,15 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"sync"
 
 	vz "github.com/Code-Hex/vz/v4"
 
 	"local.avm/vm/internal/guest"
+	"local.avm/vm/internal/localunix"
 )
 
-func listenExec(path string, vm *vz.VirtualMachine) (*net.UnixListener, error) {
+func listenExec(path string, vm *vz.VirtualMachine) (func(), error) {
 	if info, err := os.Lstat(path); err == nil {
 		// The caller holds the profile lock, so an existing socket can be left by a previous crash.
 		if info.Mode()&os.ModeSocket == 0 {
@@ -25,12 +27,21 @@ func listenExec(path string, vm *vz.VirtualMachine) (*net.UnixListener, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	address, cleanup, err := localunix.Path(path, false)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0600); err != nil {
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: address, Net: "unix"})
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	stop := sync.OnceFunc(func() {
 		_ = listener.Close()
+		cleanup()
+	})
+	if err := os.Chmod(path, 0600); err != nil {
+		stop()
 		return nil, err
 	}
 	go func() {
@@ -47,7 +58,7 @@ func listenExec(path string, vm *vz.VirtualMachine) (*net.UnixListener, error) {
 			}()
 		}
 	}()
-	return listener, nil
+	return stop, nil
 }
 
 // dialGuest reaches the Guest Agent over vsock.

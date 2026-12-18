@@ -211,11 +211,11 @@ func run(opts options) error {
 		stopGateway = sync.OnceFunc(stop)
 		defer stopGateway()
 	}
-	listener, err := listenExec(filepath.Join(opts.root, "exec.sock"), vm)
+	stopExec, err := listenExec(filepath.Join(opts.root, "exec.sock"), vm)
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
+	defer stopExec()
 	stopInput, err := serveDevInput(opts.root)
 	if err != nil {
 		return err
@@ -234,6 +234,12 @@ func run(opts options) error {
 	if err := vm.Start(startOptions...); err != nil {
 		return fmt.Errorf("启动子电脑失败：%w", err)
 	}
+	stopSSH, err := startGuestSSH(opts.root, bundle)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "启动子电脑 SSH:", err)
+		stopSSH = func() {}
+	}
+	defer stopSSH()
 	routing := &routingProcess{}
 	background, stopBackground := context.WithCancel(context.Background())
 	config := opts.proxy
@@ -261,7 +267,8 @@ func run(opts options) error {
 		routing.stop()
 		refresh.processes.stop()
 		stopGateway()
-		_ = listener.Close()
+		stopSSH()
+		stopExec()
 		stopInput()
 		stopHostControl()
 		stopSharing()

@@ -325,8 +325,8 @@ dialog > b, dialog .title b { font-size:15px; font-weight:600; }
 .passwordFields label { display:flex; align-items:center; gap:8px; }
 #status { min-height:16px; margin:8px 0; color:var(--muted); font-size:12px; }
 .choices { display:flex; justify-content:flex-end; align-items:center; gap:8px; }
-#confirm, #stopSetup { width:360px; }
-#confirm p, #stopSetup p { color:var(--text-2); line-height:1.6; }
+#confirm, #confirmSSH, #stopSetup { width:360px; }
+#confirm p, #confirmSSH p, #stopSetup p { color:var(--text-2); line-height:1.6; }
 
 /* 还没有子电脑时的引导页：整个窗口只做这一件事。 */
 body.setup { padding-top:28px; background:var(--card); }
@@ -432,9 +432,12 @@ body.setup > nav, body.setup > .page { display:none !important; }
       <div id="folders"></div>
       <button id="addFolder" class="action">＋ 添加文件夹</button>
     </div>
-    <h2>AI 互相操作</h2>
+    <h2>主电脑控制子电脑</h2>
     <div class="card">
-      <div class="row"><div><b>主电脑 AI 可以操作子电脑</b></div><button class="tiny" id="copy-hostControl">复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="主电脑 AI 可以操作子电脑"></div>
+      <div class="row"><div><b>命令行</b></div><button class="tiny" id="addSSHInclude" hidden>添加 SSH 配置</button><button class="tiny" id="copy-hostControl" hidden>复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="命令行"></div>
+    </div>
+    <h2>子电脑控制主电脑</h2>
+    <div class="card">
       <div class="row"><div><b>子电脑 AI 可以操作主电脑</b><small class="warn">它能完全控制主电脑</small></div><button class="tiny" id="copy-guestControl">复制说明</button><input type="checkbox" class="switch" id="guestControl" aria-label="子电脑 AI 可以操作主电脑"></div>
       <div class="row sub" id="perm-shell" hidden><div><b>已开启的权限</b></div><span class="granted" id="grantedList"></span></div>
       <div class="row sub" id="perm-screen" hidden><div><b>屏幕录制</b></div><button class="primary" id="ask-screen">去开启</button></div>
@@ -458,7 +461,6 @@ body.setup > nav, body.setup > .page { display:none !important; }
         <div class="row"><div>
           <small id="remoteAddress" class="where" hidden></small>
           <small id="remoteStatus" aria-live="polite"></small>
-          <small>子电脑登录后，如果已开启「主电脑 AI 可以操作子电脑」，可在主电脑运行 <code>avm ssh</code>。</small>
         </div></div>
       </div>
     </div>
@@ -507,6 +509,14 @@ body.setup > nav, body.setup > .page { display:none !important; }
     <button id="subscribe" class="primary">添加</button>
   </div>
   <div id="status" aria-live="polite"></div>
+</dialog>
+<dialog id="confirmSSH" aria-label="允许主电脑通过 SSH 控制子电脑">
+  <b>添加 SSH 配置？</b>
+  <p>AVM 将在主电脑的 <code>~/.ssh/config</code> 顶部添加一行 Include，指向 AVM 的配置文件。随后可用系统 SSH 免密码连接子电脑。</p>
+  <div class="choices">
+    <button id="cancelSSH">取消</button>
+    <button id="confirmSSHInclude" class="primary">允许</button>
+  </div>
 </dialog>
 <dialog id="confirmControl" aria-label="允许子电脑 AI 操作主电脑">
   <b>让子电脑里的 AI 操作主电脑？</b>
@@ -1654,6 +1664,8 @@ function showSettings(value) {
     $(name).checked = value[name];
     $('copy-' + name).hidden = !value[name];
   }
+  $('addSSHInclude').hidden = !value.hostControl || value.sshInclude;
+  $('copy-hostControl').hidden = !value.hostControl || !value.sshInclude;
   $('perm-shell').hidden = !value.guestControl;
   const granted = ['命令行'];
   for (const [name, label] of [['screen', '屏幕录制'], ['input', '辅助功能']]) {
@@ -1712,7 +1724,14 @@ for (const name of ['clipboard', 'audio', 'microphone']) $(name).onchange = () =
 $('addFolder').onclick = () => send('pickFolder');
 $('update').onclick = () => { $('update').disabled = true; toast('正在检查更新…'); sendSetting({op:'update'}); };
 const setSwitch = (name, on) => sendSetting({op:'pref', name, on});
-$('hostControl').onchange = () => setSwitch('hostControl', $('hostControl').checked);
+$('hostControl').onchange = () => {
+  if (!$('hostControl').checked) return setSwitch('hostControl', false);
+  $('hostControl').checked = false;
+  $('confirmSSH').showModal();
+};
+$('addSSHInclude').onclick = () => $('confirmSSH').showModal();
+$('cancelSSH').onclick = () => $('confirmSSH').close();
+$('confirmSSHInclude').onclick = () => { $('confirmSSH').close(); sendSetting({op:'pref', name:'hostControl', on:true, confirmed:true}); };
 // 打开前先确认，关掉立即生效。
 $('guestControl').onchange = () => {
   if (!$('guestControl').checked) return setSwitch('guestControl', false);

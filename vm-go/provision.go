@@ -20,6 +20,9 @@ import (
 //go:embed guest_firstboot.sh
 var firstbootScript []byte
 
+//go:embed guest_authorize_ssh.sh
+var authorizeSSHKey string
+
 const (
 	supportDirectory = "Library/Application Support/avm"
 	daemonPath       = "Library/LaunchDaemons/local.avm.firstboot.plist"
@@ -31,7 +34,7 @@ const (
 
 // prepareGuestDisk arranges for the guest on disk to create its account, log in
 // by itself and run the Guest Agent when it first boots.
-func prepareGuestDisk(disk string, who account, password string) error {
+func prepareGuestDisk(disk string, who account, password string, publicKey []byte) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -41,17 +44,23 @@ func prepareGuestDisk(disk string, who account, password string) error {
 		return fmt.Errorf("缺少随应用提供的子电脑 Agent：%w", err)
 	}
 	return withWritableDataVolume(disk, func(volume string) error {
-		return writeFirstBoot(volume, agent, who, password)
+		return writeFirstBoot(volume, agent, who, password, publicKey)
 	})
 }
 
 // writeFirstBoot puts everything on the mounted data volume.
-func writeFirstBoot(volume string, agent []byte, who account, password string) error {
+func writeFirstBoot(volume string, agent []byte, who account, password string, publicKey []byte) error {
 	at := func(path string) string { return filepath.Join(volume, path) }
 	if err := os.MkdirAll(at(supportDirectory), 0755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(at(supportDirectory+"/avm-agent"), agent, 0755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(at(supportDirectory+"/authorized_keys"), publicKey, 0600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(at(supportDirectory+"/authorize-ssh.sh"), []byte(authorizeSSHKey), 0755); err != nil {
 		return err
 	}
 	// Marks Setup Assistant as done.

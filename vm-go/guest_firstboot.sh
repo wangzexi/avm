@@ -39,6 +39,11 @@ dsmemberutil flushcache
 dscacheutil -flushcache
 home="/Users/$user"
 createhomedir -c -u "$user"
+# 账号的 UID 要到首启创建后才确定。
+if [ -f "$support/authorized_keys" ]; then
+	/bin/sh "$support/authorize-ssh.sh" "$home" <"$support/authorized_keys" || exit 1
+	chown "$user:staff" "$home/.ssh" "$home/.ssh/authorized_keys" || exit 1
+fi
 mkdir -p "$home/Library/Application Support/avm" "$home/Library/LaunchAgents" "$home/Library/Preferences"
 
 # The Guest Agent, started at every login.

@@ -37,7 +37,7 @@ avm network destination remove 公司内网 --json
 
 - 在「互联互通」勾选读写共享文件夹，默认桌面、文稿、下载。主目录里的文件夹优先挂在子电脑的同一相对位置，其他文件夹挂到 `/Users/Shared`。如果原位置有文件，AVM 会尝试使用 `/Users/Shared` 下的空位置。应用第一次访问可能需要允许访问网络宗卷。主目录、资源库、AVM 数据目录及包含这些目录的位置不可共享。
 - 剪贴板、扬声器和麦克风默认开启。已登录且 Agent 可用时可同步剪贴板文字、图片和文件。声音和麦克风改动下次启动生效，麦克风还需要主电脑的 macOS 授权和子电脑应用授权。
-- 「主电脑 AI 可以操作子电脑」默认开启。运行 `avm vm "命令"` 或 `avm exec -- /usr/bin/sw_vers`，需要子电脑已开机并登录。「子电脑 AI 可以操作主电脑」默认关闭，开启后可在子电脑运行 `avm host`，命令以主电脑用户身份执行。经屏幕录制、辅助功能授权后还可用 `avm screen`。
+- 「主电脑控制子电脑」中的「命令行」默认开启。运行 `avm vm "命令"` 或 `avm exec -- /usr/bin/sw_vers`，需要子电脑已开机并登录。「子电脑 AI 可以操作主电脑」默认关闭，开启后可在子电脑运行 `avm host`，命令以主电脑用户身份执行。经屏幕录制、辅助功能授权后还可用 `avm screen`。
 - 在子电脑里，通过 `host` 可以访问主电脑回环上的 TCP 服务。它不依赖代理节点。使用文件共享和主电脑控制时也会用到这个地址。[出口类型与例外](design/egress-policy.md)
 
 ## 远程访问
@@ -48,7 +48,7 @@ Tailscale 连接后，设置页显示节点名和地址。获准的设备可用 
 
 要让获准的另一台设备使用相同线路，在设置里打开「允许其他设备从这里上网」，在 Tailscale 后台批准，再从客户端选用该出口。子电脑须开机，主电脑保持唤醒。Tailscale 出口支持 IPv4 TCP 和 DNS，语音和视频等依赖的非 DNS UDP 无法经这个出口转发。[Tailscale 接入](design/tailnet-integration.md)
 
-主电脑可通过本地命令通道运行 `avm ssh`，无需连接 Tailscale。需要打开「主电脑 AI 可以操作子电脑」并在子电脑启用远程登录，Agent 须已可用。也可以传 SSH 选项和命令，例如 `avm ssh -t -- top`。AVM 为主电脑上的 profile 生成客户端密钥并在子电脑授权。`avm ssh-config` 会输出配置，可自行加到 `~/.ssh/config` 后用 `ssh avm`。[主电脑 SSH 设计](design/remote-access.md#从主电脑连接-ssh)
+在「互联互通 → 主电脑控制子电脑」打开「命令行」并确认添加 SSH 配置。在主电脑上可用 `ssh avm` 免密连接，默认开发版用 `ssh avm-dev`。例如 `ssh -L 8080:127.0.0.1:80 avm` 或 `scp avm:~/example.txt .`。也可以直接运行 `avm ssh`，例如 `avm ssh -t -- top`。AVM 提供 SSH 签名，并在子电脑离线安装时准备公钥。需要手动配置时，`avm ssh-config` 输出可粘贴到主电脑 SSH 配置顶部的 Include 行。[主电脑 SSH 设计](design/remote-access.md#从主电脑连接-ssh)
 
 ## 命令行
 

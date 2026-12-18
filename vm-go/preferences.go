@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"local.avm/vm/internal/diskgrow"
+	"local.avm/vm/internal/guestssh"
 	"local.avm/vm/internal/profile"
 )
 
@@ -22,8 +23,7 @@ type preferences struct {
 	Clipboard  bool `json:"clipboard"`
 	Audio      bool `json:"audio"`
 	Microphone bool `json:"microphone"`
-	// HostControl lets "avm" on this Mac run commands in the guest.
-	// GuestControl lets the guest run commands on this Mac.
+	// 保留 hostControl 键，继承已有 profile 的命令行设置。
 	HostControl  bool `json:"hostControl"`
 	GuestControl bool `json:"guestControl"`
 }
@@ -45,23 +45,15 @@ func savePreferences(root string, p preferences) error {
 
 var errUnknownPreference = errors.New("设置请求无效")
 
-func setPreference(root, name string, on bool) error {
-	p := loadPreferences(root)
+func setPreference(root, home, name string, on bool) error {
 	switch name {
-	case "clipboard":
-		p.Clipboard = on
-	case "audio":
-		p.Audio = on
-	case "microphone":
-		p.Microphone = on
 	case "hostControl":
-		p.HostControl = on
-	case "guestControl":
-		p.GuestControl = on
+		return guestssh.SetEnabled(home, root, on)
+	case "clipboard", "audio", "microphone", "guestControl":
+		return profile.SaveSettings(root, map[string]bool{name: on})
 	default:
 		return errUnknownPreference
 	}
-	return savePreferences(root, p)
 }
 
 func replaceFile(path string, data []byte) error {
