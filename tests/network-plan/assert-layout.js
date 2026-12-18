@@ -114,7 +114,7 @@ for (const element of all(document, 'nav *, #page-net *')) {
 
 select('#nav-link').click();
 const linkPage = select('#page-link');
-const headings = ['共享文件夹', '主电脑控制子电脑', '子电脑控制主电脑', 'Tailscale', '远程连接'];
+const headings = ['主电脑给子电脑', '子电脑给主电脑', '外部设备连入'];
 check(visible(linkPage) && all(linkPage, 'h2').map(heading => heading.textContent).join('|') === headings.join('|'),
   '互联互通标题或分组顺序不符');
 for (const direction of ['host', 'guest']) {

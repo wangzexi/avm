@@ -146,7 +146,7 @@ func TestTailnetSettingsReplyListsRemoteServices(t *testing.T) {
 		if err := json.Unmarshal(data, &page); err != nil {
 			t.Fatal(err)
 		}
-		want := []service{{"远程登录（SSH）", 22}, {"屏幕共享", 5900}}
+		want := []service{{"SSH", 22}, {"远程桌面", 5900}}
 		if page.Action != settingsAction || page.Tailnet.State != tc.state || !slices.Equal(page.Tailnet.RemoteServices, want) {
 			t.Fatalf("%s 的设置页消息：%s", tc.request, data)
 		}

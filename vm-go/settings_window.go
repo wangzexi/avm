@@ -145,8 +145,8 @@ type settingsRequest struct {
 }
 
 const (
-	remoteLoginName   = "远程登录（SSH）"
-	screenSharingName = "屏幕共享"
+	remoteLoginName   = "SSH"
+	screenSharingName = "远程桌面"
 )
 
 type remoteService struct {

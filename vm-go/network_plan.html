@@ -63,6 +63,7 @@ nav button[aria-current=page] { background:var(--card); color:var(--text); font-
 h2 { margin:0 0 8px 4px; font-size:11.5px; font-weight:600; color:var(--muted); }
 #page-link .group-note { margin-top:-4px; margin-bottom:8px; padding-left:4px; display:block; color:var(--text-2); font-size:12px; }
 .head { display:flex; justify-content:space-between; align-items:center; }
+.card + .card { margin-top:-8px; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:var(--r-l); margin-bottom:20px; }
 .row { display:flex; align-items:center; gap:12px; padding:11px 16px; min-height:48px; }
 .row + .row { border-top:1px solid var(--line); }
@@ -428,13 +429,13 @@ body.setup > nav, body.setup > .page { display:none !important; }
 </section>
 <section class="page" id="page-link" hidden>
   <div class="scroll">
-    <h2>共享文件夹</h2>
-    <div class="card">
+    <h2 id="host-control-title">主电脑给子电脑</h2>
+    <small class="group-note" id="host-control-note">让子电脑使用主电脑的文件，并让您（或主电脑上的 AI）操作子电脑。</small>
+    <div class="card" role="group" aria-labelledby="host-control-title">
+      <div class="row"><div><b>共享文件夹</b><small>主电脑上的这些文件夹会出现在子电脑里。</small></div></div>
       <div id="folders"></div>
       <button id="addFolder" class="action">＋ 添加文件夹</button>
     </div>
-    <h2 id="host-control-title">主电脑控制子电脑</h2>
-    <small class="group-note" id="host-control-note">让您（或主电脑上的 AI）操作子电脑。</small>
     <div class="card" role="group" aria-labelledby="host-control-title" aria-describedby="host-control-note">
       <div class="row">
         <div><b>SSH</b><small>开启后，主电脑可用 ssh、scp、rsync 免密码登录子电脑，运行命令、传文件和转发端口。</small><small class="warn">它能完全控制子电脑</small></div>
@@ -449,7 +450,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
         <button class="tiny" id="copy-hostScreen" hidden>复制说明</button><input type="checkbox" class="switch" id="hostScreen" aria-label="查看和操作屏幕">
       </div>
     </div>
-    <h2 id="guest-control-title">子电脑控制主电脑</h2>
+    <h2 id="guest-control-title">子电脑给主电脑</h2>
     <small class="group-note" id="guest-control-note">让子电脑里的 AI 操作主电脑，默认全部关闭。</small>
     <div class="card" role="group" aria-labelledby="guest-control-title" aria-describedby="guest-control-note">
       <div class="row">
@@ -469,26 +470,26 @@ body.setup > nav, body.setup > .page { display:none !important; }
         <button class="primary" id="ask-input" hidden>去开启</button><span class="granted" id="granted-input" hidden>✓ 已开启</span>
       </div>
     </div>
-    <h2>Tailscale</h2>
-    <div class="card">
-      <div class="row"><div><b>加入 Tailscale 网络</b><small id="tailnetState" aria-live="polite"></small><small id="tailnetProblem" class="warn" hidden></small></div><button class="tiny" id="tailnetLogout" hidden>退出登录</button><button class="primary" id="tailnetLogin" hidden>打开登录链接</button><input type="checkbox" class="switch" id="tailnetJoin" aria-label="加入 Tailscale 网络"></div>
-      <div class="row sub" id="tailnetExitRow" hidden><div><b>允许其他设备从这里上网</b><small id="tailnetExitNote"></small></div><input type="checkbox" class="switch" id="tailnetExit" aria-label="允许其他设备从这里上网" checked></div>
-      <details id="tailnetDetails" hidden>
-        <summary class="row sub">连接详情</summary>
-        <div class="row sub" id="tailnetNameRow" hidden><div><b>节点名</b></div><output id="tailnetName" class="where"></output></div>
-        <div class="row sub" id="tailnetIPsRow" hidden><div><b>Tailscale IP</b><small id="tailnetIPs" class="where"></small></div></div>
-        <button class="action danger" id="tailnetForget">退出登录</button>
-      </details>
-    </div>
-    <div id="remoteConnection" hidden>
-      <h2>远程连接</h2>
-      <div class="card">
+    <h2 id="tailnet-title">外部设备连入</h2>
+    <small class="group-note" id="tailnet-note">通过 Tailscale，让您的其他设备连入子电脑。</small>
+    <div class="card" role="group" aria-labelledby="tailnet-title" aria-describedby="tailnet-note">
+      <div class="row"><div><b>加入 Tailscale 网络</b><small>加入后，您的其他设备可以连入子电脑，子电脑也能访问网络里的设备。</small><small id="tailnetState" class="warn" aria-live="polite" hidden></small><small id="tailnetProblem" class="warn" hidden></small></div><button class="tiny" id="tailnetLogout" hidden>退出登录</button><button class="primary" id="tailnetLogin" hidden>打开登录链接</button><input type="checkbox" class="switch" id="tailnetJoin" aria-label="加入 Tailscale 网络"></div>
+      <div id="remoteConnection" hidden>
+        <div class="row sub"><div><b>连接方式</b><small>其他设备用下面的端口连入子电脑。</small></div></div>
         <div id="remoteServices"></div>
-        <div class="row"><div>
+        <div class="row sub"><div>
           <small id="remoteAddress" class="where" hidden></small>
           <small id="remoteStatus" aria-live="polite"></small>
         </div></div>
       </div>
+      <div class="row sub" id="tailnetExitRow" hidden><div><b>允许其他设备从这里上网</b><small id="tailnetExitNote"></small></div><input type="checkbox" class="switch" id="tailnetExit" aria-label="允许其他设备从这里上网" checked></div>
+      <details id="tailnetDetails" hidden>
+        <summary class="row sub">连接详情<span class="granted" id="tailnetBadge" hidden>在线</span></summary>
+        <div class="row sub"><div><b>状态</b></div><output id="tailnetStatusText" class="where"></output></div>
+        <div class="row sub" id="tailnetNameRow" hidden><div><b>节点名</b></div><output id="tailnetName" class="where"></output></div>
+        <div class="row sub" id="tailnetIPsRow" hidden><div><b>Tailscale IP</b><small id="tailnetIPs" class="where"></small></div></div>
+        <button class="action danger" id="tailnetForget">退出登录</button>
+      </details>
     </div>
   </div>
 </section>
@@ -1617,12 +1618,17 @@ const sendSetting = request => send('settings', {request:JSON.stringify(request)
 function showTailnet(state) {
   $('tailnetJoin').checked = state.enabled;
   $('tailnetExit').checked = state.exit;
-  // 关着的时候说明用途，开着的时候只说当前状态。
-  $('tailnetState').textContent = !state.enabled && state.state !== 'logout_pending' ? '其他设备可通过 Tailscale 地址访问子电脑的端口。' : ({
+  const stateText = ({
     waiting_vm:'等待子电脑开机', starting:'正在启动', logout_pending:'等待子电脑开机退出登录',
     connecting:'正在连接', login_required:'需要登录', connected:'已连接',
     device_approval:'等待管理员批准此设备', disconnected:'已断开',
   })[state.state] || '状态不可用';
+  // 常态（关着、已连接）不在主行出现；只有正在处理或需要您操作时才提示。
+  const inProgress = (state.enabled && state.state !== 'connected') || state.state === 'logout_pending';
+  $('tailnetState').hidden = !inProgress;
+  $('tailnetState').textContent = inProgress ? stateText : '';
+  $('tailnetStatusText').textContent = stateText;
+  $('tailnetBadge').hidden = !(state.enabled && state.state === 'connected');
   const problem = ({
     settings_unreadable:'无法读取 Tailscale 设置',
     state_unavailable:'无法访问独立的 Tailscale 状态目录',
@@ -1649,10 +1655,11 @@ function showTailnet(state) {
   $('tailnetLogin').hidden = !state.enabled || !state.loginAvailable;
   $('tailnetLogout').hidden = connected || !loggedIn;
 
-  $('remoteConnection').hidden = !state.remoteServices?.length;
+  // 只有加入 Tailscale 后外部设备才连得进来，没加入时整块不出现。
+  $('remoteConnection').hidden = !state.enabled || !state.remoteServices?.length;
   if ($('remoteConnection').hidden) return;
   $('remoteServices').replaceChildren(...state.remoteServices.map(({name, port}) => {
-    const row = make('div', '', 'row'), label = make('div');
+    const row = make('div', '', 'row sub'), label = make('div');
     label.append(make('b', name));
     row.append(label, make('span', `端口 ${port}`));
     return row;
@@ -1667,8 +1674,8 @@ function showTailnet(state) {
     login_required: '请先登录 Tailscale，外部设备才能连入。',
     device_approval: '请等待管理员批准此设备，外部设备才能连入。',
   })[state.state] || 'Tailscale 尚不可用，无法从外部连入。';
-  const note = !state.enabled ? '未启用 Tailscale，无法从外部连入。' : remoteReady
-    ? '获准的 Tailscale 设备可用 SSH 或屏幕共享客户端连接上方节点名或地址，并用子电脑的用户名和创建时设定的密码登录。'
+  const note = remoteReady
+    ? '获准的 Tailscale 设备可用 SSH 或远程桌面客户端连接上方节点名或地址，并用子电脑的用户名和创建时设定的密码登录。'
     : pending;
   if (remoteStatus.textContent !== note) remoteStatus.textContent = note;
 }
