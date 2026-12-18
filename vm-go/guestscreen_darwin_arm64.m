@@ -1,10 +1,8 @@
 #import "desktop.h"
-#import <AVFoundation/AVFoundation.h>
-#import <CoreImage/CoreImage.h>
 #import <ImageIO/ImageIO.h>
-#import <IOSurface/IOSurface.h>
 #import <Virtualization/Virtualization.h>
-#import <objc/message.h>
+#import <dlfcn.h>
+#import <math.h>
 
 extern void avmScreenReply(uint64_t request, int status, int width, int height, const void *data, size_t length);
 extern int avmScreenRequestActive(uint64_t request);
@@ -13,137 +11,154 @@ static void avmScreenFail(uint64_t request, enum avmScreenStatus status) {
     avmScreenReply(request, status, 0, 0, NULL, 0);
 }
 
-static void avmWithDisplay(uint64_t request,
-    void (^work)(VZVirtualMachineView *, VZGraphicsDisplay *, CGSize)) {
+static void avmWithGuestWindow(uint64_t request, void (^work)(VZVirtualMachineView *, NSWindow *)) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!avmScreenRequestActive(request)) return;
         VZVirtualMachineView *view = avmDesktopGuestView();
-        VZVirtualMachine *vm = view.virtualMachine;
-        if (!vm) {
-            avmScreenFail(request, avmScreenStopped);
+        NSWindow *window = view.window;
+        if (!window || window.windowNumber <= 0) {
+            avmScreenFail(request, avmScreenWindowInvisible);
             return;
         }
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
-        if (@available(macOS 26.0, *)) {
-            // Go 创建的子电脑有独立的虚拟化队列，视图仍归主线程。
-            dispatch_async(vm.queue, ^{
-                if (!avmScreenRequestActive(request)) return;
-                if (vm.state != VZVirtualMachineStateRunning) {
-                    avmScreenFail(request, avmScreenStopped);
-                    return;
-                }
-                VZGraphicsDisplay *display = vm.graphicsDevices.firstObject.displays.firstObject;
-                CGSize pixels = display ? display.sizeInPixels : CGSizeZero;
-                if (pixels.width <= 0 || pixels.height <= 0) {
-                    avmScreenFail(request, avmScreenNoDisplay);
-                    return;
-                }
-                work(view, display, pixels);
-            });
-            return;
-        }
-#endif
-        avmScreenFail(request, avmScreenUnavailable);
+        work(view, window);
     });
+}
+
+void avmScreenGeometry(const double screenRect[4], double desktopTop, double scale, double crop[4], int pixels[2]) {
+    // Quartz 以主显示器左上角为原点，AppKit 以主显示器左下角为原点。
+    crop[0] = screenRect[0];
+    crop[1] = desktopTop - (screenRect[1] + screenRect[3]);
+    crop[2] = screenRect[2];
+    crop[3] = screenRect[3];
+    pixels[0] = (int)lround(screenRect[2] * scale);
+    pixels[1] = (int)lround(screenRect[3] * scale);
+}
+
+typedef struct {
+    CGRect crop;
+    int width, height;
+} AVMScreenGeometry;
+
+static BOOL avmGuestGeometry(VZVirtualMachineView *view, NSWindow *window, AVMScreenGeometry *geometry) {
+    NSScreen *primary = NSScreen.screens.firstObject;
+    if (!primary || !window.screen || !window.visible || window.miniaturized || !window.onActiveSpace ||
+        view.hiddenOrHasHiddenAncestor || NSIsEmptyRect(view.bounds)) return NO;
+
+    NSRect screen = [window convertRectToScreen:[view convertRect:view.bounds toView:nil]];
+    double rect[] = {NSMinX(screen), NSMinY(screen), NSWidth(screen), NSHeight(screen)};
+    double crop[4];
+    int pixels[2];
+    avmScreenGeometry(rect, NSMaxY(primary.frame), window.backingScaleFactor, crop, pixels);
+    *geometry = (AVMScreenGeometry){CGRectMake(crop[0], crop[1], crop[2], crop[3]), pixels[0], pixels[1]};
+    return geometry->width > 0 && geometry->height > 0;
 }
 
 void avmScreenSize(uint64_t request) {
-    avmWithDisplay(request, ^(VZVirtualMachineView *view, VZGraphicsDisplay *display, CGSize pixels) {
-        avmScreenReply(request, avmScreenOK, (int)pixels.width, (int)pixels.height, NULL, 0);
+    avmWithGuestWindow(request, ^(VZVirtualMachineView *view, NSWindow *window) {
+        AVMScreenGeometry geometry;
+        if (!avmGuestGeometry(view, window, &geometry)) {
+            avmScreenFail(request, avmScreenWindowInvisible);
+            return;
+        }
+        avmScreenReply(request, avmScreenOK, geometry.width, geometry.height, NULL, 0);
     });
 }
 
-static CGImageRef avmCopyScreenImage(id frame, enum avmScreenStatus *status) {
-    CFTypeRef value = (__bridge CFTypeRef)frame;
-    CFTypeID type = CFGetTypeID(value);
-    if (type == CGImageGetTypeID()) return CGImageRetain((CGImageRef)value);
-    if (type == IOSurfaceGetTypeID()) {
-        static CIContext *context;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{ context = [CIContext context]; });
-        CIImage *image = [CIImage imageWithIOSurface:(IOSurfaceRef)value];
-        if (!image) return NULL;
-        return [context createCGImage:image fromRect:image.extent];
-    }
-    if ([frame isKindOfClass:NSImage.class]) {
-        NSImage *image = frame;
-        CGImageRef pixels = NULL;
-        for (NSImageRep *rep in image.representations) {
-            if (![rep isKindOfClass:NSBitmapImageRep.class]) continue;
-            CGImageRef candidate = ((NSBitmapImageRep *)rep).CGImage;
-            if (candidate && (!pixels || CGImageGetWidth(candidate) * CGImageGetHeight(candidate) >
-                CGImageGetWidth(pixels) * CGImageGetHeight(pixels))) pixels = candidate;
-        }
-        if (!pixels) pixels = [image CGImageForProposedRect:NULL context:nil hints:nil];
-        return pixels ? CGImageRetain(pixels) : NULL;
-    }
-    *status = avmScreenUnknownImage;
-    return NULL;
-}
+static enum avmScreenStatus avmEncodeScreen(CGImageRef image, AVMScreenGeometry geometry, NSMutableData *data) {
+    size_t width = (size_t)geometry.width, height = (size_t)geometry.height;
+    // 跨不同缩放的显示器时，Quartz 返回的像素尺寸可能与窗口 backing 不同。
+    CGColorSpaceRef color = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!color) return avmScreenEncodeFailed;
+    CGContextRef bitmap = CGBitmapContextCreate(NULL, width, height, 8, 0, color,
+        kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(color);
+    if (!bitmap) return avmScreenEncodeFailed;
+    CGContextSetBlendMode(bitmap, kCGBlendModeCopy);
+    CGContextDrawImage(bitmap, CGRectMake(0, 0, width, height), image);
 
-static void avmEncodeScreen(uint64_t request, id frame) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        @autoreleasepool {
-            if (!avmScreenRequestActive(request)) return;
-            enum avmScreenStatus status = avmScreenEncodeFailed;
-            CGImageRef image = avmCopyScreenImage(frame, &status);
-            if (!image) {
-                avmScreenFail(request, status);
-                return;
-            }
-            NSMutableData *data = [NSMutableData data];
-            CGImageDestinationRef output = CGImageDestinationCreateWithData(
-                (__bridge CFMutableDataRef)data, CFSTR("public.png"), 1, NULL);
-            BOOL encoded = NO;
-            if (output) {
-                CGImageDestinationAddImage(output, image, NULL);
-                encoded = CGImageDestinationFinalize(output);
-                CFRelease(output);
-            }
-            CGImageRelease(image);
-            if (encoded && data.length) {
-                avmScreenReply(request, avmScreenOK, 0, 0, data.bytes, data.length);
-            } else {
-                avmScreenFail(request, avmScreenEncodeFailed);
+    // Quartz 可能用透明黑图报告捕获失败。预乘后的 RGB 同时排除全黑和全透明。
+    const uint8_t *pixels = CGBitmapContextGetData(bitmap);
+    size_t stride = CGBitmapContextGetBytesPerRow(bitmap);
+    BOOL hasContent = NO;
+    for (size_t y = 0; y < height && !hasContent; y++) {
+        const uint8_t *row = pixels + y * stride;
+        for (size_t x = 0; x < width; x++, row += 4) {
+            if (row[0] || row[1] || row[2]) {
+                hasContent = YES;
+                break;
             }
         }
-    });
+    }
+    if (!hasContent) {
+        CGContextRelease(bitmap);
+        return avmScreenNoFrame;
+    }
+
+    CGImageRef normalized = CGBitmapContextCreateImage(bitmap);
+    CGContextRelease(bitmap);
+    if (!normalized) return avmScreenEncodeFailed;
+    CGImageDestinationRef output = CGImageDestinationCreateWithData(
+        (__bridge CFMutableDataRef)data, CFSTR("public.png"), 1, NULL);
+    BOOL encoded = NO;
+    if (output) {
+        CGImageDestinationAddImage(output, normalized, NULL);
+        encoded = CGImageDestinationFinalize(output);
+        CFRelease(output);
+    }
+    CGImageRelease(normalized);
+    return encoded && data.length ? avmScreenOK : avmScreenEncodeFailed;
 }
 
 void avmScreenTakeShot(uint64_t request) {
-    avmWithDisplay(request, ^(VZVirtualMachineView *view, VZGraphicsDisplay *display, CGSize pixels) {
-        SEL selector = NSSelectorFromString(@"_takeScreenshotWithCompletionHandler:");
-        NSMethodSignature *signature = [display methodSignatureForSelector:selector];
-        if (![display respondsToSelector:selector] || signature.numberOfArguments != 3 ||
-            strcmp(signature.methodReturnType, "v") != 0 || strcmp([signature getArgumentTypeAtIndex:2], "@?") != 0) {
+    avmWithGuestWindow(request, ^(VZVirtualMachineView *view, NSWindow *window) {
+        AVMScreenGeometry geometry;
+        if (!avmGuestGeometry(view, window, &geometry)) {
+            avmScreenFail(request, avmScreenWindowInvisible);
+            return;
+        }
+
+        // 当前 SDK 已禁止直接调用这个公开接口，只在运行时查找。
+        typedef CGImageRef (*CaptureWindow)(CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption);
+        CaptureWindow capture = (CaptureWindow)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
+        if (!capture) {
             avmScreenFail(request, avmScreenUnavailable);
             return;
         }
-        void (^completion)(id, NSError *) = ^(id frame, NSError *error) {
-            if (error || !frame) {
-                avmScreenFail(request, avmScreenNoFrame);
-                return;
+        CGImageRef image = capture(geometry.crop, kCGWindowListOptionIncludingWindow,
+            (CGWindowID)window.windowNumber, kCGWindowImageBestResolution);
+        if (!image) {
+            avmScreenFail(request, avmScreenNoFrame);
+            return;
+        }
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            @autoreleasepool {
+                NSMutableData *data = [NSMutableData data];
+                if (avmScreenRequestActive(request)) {
+                    enum avmScreenStatus status = avmEncodeScreen(image, geometry, data);
+                    if (status == avmScreenOK) {
+                        avmScreenReply(request, status, geometry.width, geometry.height, data.bytes, data.length);
+                    } else {
+                        avmScreenFail(request, status);
+                    }
+                }
+                CGImageRelease(image);
             }
-            avmEncodeScreen(request, frame);
-        };
-        ((void (*)(id, SEL, void (^)(id, NSError *)))objc_msgSend)(display, selector, completion);
+        });
     });
 }
 
-void avmScreenPoint(int width, int height, int x, int y, double *rect, int flipped, double *point) {
-    NSRect content = AVMakeRectWithAspectRatioInsideRect(
-        NSMakeSize(width, height), NSMakeRect(rect[0], rect[1], rect[2], rect[3]));
-    // PNG 的像素原点在左上角，AppKit 的视图坐标以点为单位。
-    point[0] = NSMinX(content) + (x + 0.5) * NSWidth(content) / width;
-    double offset = (y + 0.5) * NSHeight(content) / height;
-    point[1] = flipped ? NSMinY(content) + offset : NSMaxY(content) - offset;
+void avmScreenPoint(int width, int height, int x, int y, const double rect[4], int flipped, double point[2]) {
+    // 输入落到 PNG 像素中心，方向需与视图坐标系一致。
+    point[0] = rect[0] + (x + 0.5) * rect[2] / width;
+    double offset = (y + 0.5) * rect[3] / height;
+    point[1] = rect[1] + (flipped ? offset : rect[3] - offset);
 }
 
 enum avmEventKind {
     keyDown = 1, keyUp, flagsChanged, mouseMove, leftDown, leftUp, rightDown, rightUp, mouseDrag, scroll,
 };
 
-static void avmInjectEvent(VZVirtualMachineView *view, CGSize pixels, AVMScreenEvent event) {
+static void avmInjectEvent(VZVirtualMachineView *view, int width, int height, AVMScreenEvent event) {
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     NSInteger number = view.window.windowNumber;
     if (event.kind <= flagsChanged) {
@@ -173,7 +188,7 @@ static void avmInjectEvent(VZVirtualMachineView *view, CGSize pixels, AVMScreenE
     NSRect bounds = view.bounds;
     double rect[] = {bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height};
     double xy[2];
-    avmScreenPoint((int)pixels.width, (int)pixels.height, event.x, event.y, rect, view.isFlipped, xy);
+    avmScreenPoint(width, height, event.x, event.y, rect, view.isFlipped, xy);
     NSPoint point = [view convertPoint:NSMakePoint(xy[0], xy[1]) toView:nil];
     float pressure = event.kind == leftDown || event.kind == rightDown || event.kind == mouseDrag ? 1 : 0;
     NSEvent *mouse = [NSEvent mouseEventWithType:types[event.kind - mouseMove] location:point modifierFlags:0
@@ -190,22 +205,23 @@ static void avmInjectEvent(VZVirtualMachineView *view, CGSize pixels, AVMScreenE
 
 void avmScreenInject(uint64_t request, int width, int height, const AVMScreenEvent *events, unsigned count) {
     NSData *copy = count ? [NSData dataWithBytes:events length:count * sizeof(*events)] : nil;
-    avmWithDisplay(request, ^(VZVirtualMachineView *view, VZGraphicsDisplay *display, CGSize pixels) {
-        if (width && (pixels.width != width || pixels.height != height)) {
-            avmScreenFail(request, avmScreenResized);
-            return;
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!avmScreenRequestActive(request)) return;
-            if (width && NSIsEmptyRect(view.bounds)) {
-                avmScreenFail(request, avmScreenNoDisplay);
+    avmWithGuestWindow(request, ^(VZVirtualMachineView *view, NSWindow *window) {
+        if (width) {
+            AVMScreenGeometry geometry;
+            if (!avmGuestGeometry(view, window, &geometry)) {
+                avmScreenFail(request, avmScreenWindowInvisible);
                 return;
             }
-            const AVMScreenEvent *batch = copy.bytes;
-            for (unsigned i = 0; i < count; i++) {
-                @autoreleasepool { avmInjectEvent(view, pixels, batch[i]); }
+            // 视图可能在 Go 校验坐标后改变尺寸，注入前在主线程再核对一次。
+            if (geometry.width != width || geometry.height != height) {
+                avmScreenFail(request, avmScreenResized);
+                return;
             }
-            avmScreenReply(request, avmScreenOK, 0, 0, NULL, 0);
-        });
+        }
+        const AVMScreenEvent *batch = copy.bytes;
+        for (unsigned i = 0; i < count; i++) {
+            @autoreleasepool { avmInjectEvent(view, width, height, batch[i]); }
+        }
+        avmScreenReply(request, avmScreenOK, 0, 0, NULL, 0);
     });
 }

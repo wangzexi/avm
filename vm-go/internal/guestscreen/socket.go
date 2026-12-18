@@ -28,9 +28,11 @@ const (
 )
 
 var (
-	ErrStopped  = errors.New("子电脑没有运行")
-	ErrResized  = errors.New("子电脑显示尺寸已变化，请重新截图")
-	errDisabled = errors.New("「查看和操作屏幕」未开启，请在「互联互通」中开启")
+	ErrStopped         = errors.New("子电脑没有运行")
+	ErrWindowInvisible = errors.New("子电脑窗口不可见，无法截图或定位指针")
+	ErrResized         = errors.New("子电脑画面尺寸已变化，请重新截图")
+	errShotRequired    = errors.New("请先截图，再使用 PNG 的像素坐标")
+	errDisabled        = errors.New("「查看和操作屏幕」未开启，请在「互联互通」中开启")
 )
 
 type Display interface {
@@ -91,7 +93,10 @@ func (s *server) handle(ctx context.Context, payload []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if s.last != (image.Point{}) && size != s.last {
+		if s.last == (image.Point{}) {
+			return nil, errShotRequired
+		}
+		if size != s.last {
 			return nil, ErrResized
 		}
 		for _, event := range action.Events {

@@ -24,11 +24,13 @@ type fakeDisplay struct {
 	calls      []string
 	lastEvents []Event
 	shotError  error
+	sizeError  error
+	injectSize image.Point
 }
 
 func (d *fakeDisplay) Size(context.Context) (image.Point, error) {
 	d.calls = append(d.calls, "size")
-	return d.size, nil
+	return d.size, d.sizeError
 }
 
 func (d *fakeDisplay) Shot(context.Context) ([]byte, error) {
@@ -43,6 +45,9 @@ func (d *fakeDisplay) Shot(context.Context) ([]byte, error) {
 
 func (d *fakeDisplay) Inject(_ context.Context, size image.Point, events []Event) error {
 	d.calls = append(d.calls, "inject")
+	if d.injectSize != (image.Point{}) {
+		d.size = d.injectSize
+	}
 	if size != (image.Point{}) && size != d.size {
 		return ErrResized
 	}
@@ -167,15 +172,21 @@ func TestScreenDisplayCallsAndResize(t *testing.T) {
 		}
 		return s.handle(t.Context(), payload)
 	}
-	for _, args := range [][]string{{"click", "23", "15"}, {"shot"}, {"double", "1", "2"}} {
+	if _, err := handle("click", "23", "15"); !errors.Is(err, errShotRequired) {
+		t.Fatalf("没有截图时的坐标请求：%v", err)
+	}
+	for _, args := range [][]string{{"shot"}, {"double", "1", "2"}} {
 		if _, err := handle(args...); err != nil {
 			t.Fatal(err)
 		}
 	}
 	d.size = image.Pt(30, 16)
-	d.shotError = errors.New("当前系统无法读取子电脑画面")
+	d.shotError = ErrWindowInvisible
 	if _, err := handle("shot"); !errors.Is(err, d.shotError) {
-		t.Fatalf("取帧错误：%v", err)
+		t.Fatalf("截图错误：%v", err)
+	}
+	if data, err := handle("list"); err != nil || !strings.Contains(string(data), "30 × 16") {
+		t.Fatalf("列表：%q %v", data, err)
 	}
 	if _, err := handle("drag", "0", "0", "10", "10"); !errors.Is(err, ErrResized) {
 		t.Fatalf("旧坐标：%v", err)
@@ -190,11 +201,42 @@ func TestScreenDisplayCallsAndResize(t *testing.T) {
 	if _, err := handle("click", "29", "15"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"size", "inject", "shot", "size", "inject", "shot", "size", "shot", "size", "size", "inject"}
+	want := []string{"size", "shot", "size", "inject", "shot", "size", "size", "shot", "size", "size", "inject"}
 	if !slices.Equal(d.calls, want) {
 		t.Errorf("后端调用顺序：%v，期望 %v", d.calls, want)
 	}
 	if got := d.lastEvents; len(got) != 3 || got[0].Kind != MouseMove || got[1].Kind != LeftDown || got[2].Kind != LeftUp {
 		t.Errorf("注入事件顺序：%v", got)
+	}
+}
+
+func TestScreenWindowUnavailable(t *testing.T) {
+	for _, windowErr := range []error{ErrStopped, ErrWindowInvisible} {
+		t.Run(windowErr.Error(), func(t *testing.T) {
+			d := &fakeDisplay{sizeError: windowErr, shotError: windowErr}
+			s := &server{display: d, allowed: func() bool { return true }}
+			for _, payload := range []string{`["shot"]`, `["list"]`, `["click","0","0"]`} {
+				if data, err := s.handle(t.Context(), []byte(payload)); !errors.Is(err, windowErr) || len(data) != 0 {
+					t.Errorf("%s：%q %v", payload, data, err)
+				}
+			}
+			if !slices.Equal(d.calls, []string{"shot", "size", "size"}) || s.last != (image.Point{}) {
+				t.Fatalf("窗口不可用时的后端调用和截图尺寸：%v %v", d.calls, s.last)
+			}
+		})
+	}
+}
+
+func TestScreenResizedBetweenSizeAndInjection(t *testing.T) {
+	d := &fakeDisplay{size: image.Pt(24, 16), injectSize: image.Pt(48, 32)}
+	s := &server{display: d, allowed: func() bool { return true }}
+	if _, err := s.handle(t.Context(), []byte(`["shot"]`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.handle(t.Context(), []byte(`["click","1","2"]`)); !errors.Is(err, ErrResized) {
+		t.Fatalf("注入时尺寸已变化：%v", err)
+	}
+	if !slices.Equal(d.calls, []string{"shot", "size", "inject"}) || len(d.lastEvents) != 0 {
+		t.Fatalf("注入前的后端调用和事件：%v %v", d.calls, d.lastEvents)
 	}
 }

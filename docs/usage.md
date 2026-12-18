@@ -44,10 +44,10 @@ avm network destination remove 公司内网 --json
 
 | 在哪里运行 | 操作哪台电脑 | 命令 | 如何开启 |
 | --- | --- | --- | --- |
-| 主电脑 | 子电脑 | `avm screen list`、`avm screen shot [文件]`、`avm screen click X Y` | 在「主电脑控制子电脑」开启「查看和操作屏幕」（默认关），子电脑须正在运行。 |
+| 主电脑 | 子电脑 | `avm screen list`、`avm screen shot [文件]`、`avm screen click X Y` | 在「主电脑控制子电脑」开启「查看和操作屏幕」（默认关）。截图时子电脑须正在运行，窗口位于当前空间且未最小化。 |
 | 子电脑 | 主电脑 | `avm host screen list`、`avm host screen shot [文件]`、`avm host screen click X Y` | 在「子电脑控制主电脑」开启「子电脑 AI 可以操作主电脑」，并在主电脑分别授予「屏幕录制」和「辅助功能」权限。 |
 
-两边也支持 `double`、`right`、`move`、`drag`、`scroll`、`type` 和 `key`。主电脑用 `avm screen help` 查看完整用法。主电脑的截图默认写入 `/tmp/avm-screen-*.png` 的私有临时文件并打印路径，点击坐标以截图左上角为原点。子电脑显示尺寸变化后先重新截图。主电脑向子电脑打字使用美式键盘布局，可输入 ASCII。子电脑通过 `avm host screen -d N` 选择主电脑的显示器。[屏幕设计](design/remote-access.md#主电脑查看和操作屏幕)
+两边也支持 `double`、`right`、`move`、`drag`、`scroll`、`type` 和 `key`。主电脑用 `avm screen help` 查看完整用法。`avm screen shot` 只截 AVM 窗口里的子电脑画面，默认保存到 `/tmp/avm-screen-*.png` 的私有临时文件并打印路径。`list` 显示 PNG 的像素尺寸。先截图，再从 PNG 左上角按像素确定坐标。如果窗口大小或显示器缩放改变了截图尺寸，请重新截图。主电脑向子电脑打字使用美式键盘布局，可输入 ASCII。子电脑通过 `avm host screen -d N` 选择主电脑的显示器。[屏幕设计](design/remote-access.md#主电脑查看和操作屏幕)
 
 ## 远程访问
 

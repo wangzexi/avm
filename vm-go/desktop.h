@@ -36,8 +36,8 @@ void avmDesktopNetwork(int ok);
 void avmDesktopPlanOpen(const char *html);
 void avmDesktopPlanUpdate(const char *json);
 enum avmScreenStatus {
-    avmScreenOK, avmScreenStopped, avmScreenUnavailable, avmScreenNoDisplay,
-    avmScreenNoFrame, avmScreenUnknownImage, avmScreenEncodeFailed, avmScreenResized,
+    avmScreenOK, avmScreenWindowInvisible, avmScreenUnavailable,
+    avmScreenNoFrame, avmScreenEncodeFailed, avmScreenResized,
 };
 
 typedef struct {
@@ -50,7 +50,8 @@ typedef struct {
 void avmScreenSize(uint64_t request);
 void avmScreenTakeShot(uint64_t request);
 void avmScreenInject(uint64_t request, int width, int height, const AVMScreenEvent *events, unsigned count);
-void avmScreenPoint(int width, int height, int x, int y, double *rect, int flipped, double *point);
+void avmScreenGeometry(const double screenRect[4], double desktopTop, double scale, double crop[4], int pixels[2]);
+void avmScreenPoint(int width, int height, int x, int y, const double rect[4], int flipped, double point[2]);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>

@@ -13,8 +13,8 @@ import (
 
 const screenUsage = `avm screen：在主电脑查看和操作子电脑的屏幕
 
-  avm screen list                 查看子电脑屏幕的像素尺寸
-  avm screen shot [文件]          截图为 PNG，默认在 /tmp 创建仅当前用户可读写的临时文件
+  avm screen list                 查看子电脑画面的截图像素尺寸
+  avm screen shot [文件]          将子电脑窗口内的画面保存为 PNG，默认在 /tmp 创建私有临时文件
   avm screen click X Y            单击
   avm screen double X Y           双击
   avm screen right X Y            右击
@@ -24,7 +24,8 @@ const screenUsage = `avm screen：在主电脑查看和操作子电脑的屏幕
   avm screen type "文字"          按美式键盘输入 ASCII 文字，最多 4096 字符
   avm screen key cmd+shift+t      按键，也支持 return、esc、tab、方向键和功能键
 
-坐标从截图左上角起算，显示尺寸变化后请重新截图。
+坐标从最近一张截图的左上角按像素起算，画面尺寸变化后请重新截图。
+截图时，子电脑窗口须打开、位于当前空间且未最小化。
 在「互联互通 → 主电脑控制子电脑」中开启「查看和操作屏幕」。`
 
 func screenCommand(args []string, out io.Writer, request func([]string) ([]byte, error)) error {

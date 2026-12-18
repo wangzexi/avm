@@ -77,7 +77,7 @@ func openDesktop(w vmWindow, requests <-chan struct{}, session func(func(bool)) 
 		w.stop()
 		return errors.Join(err, session(func(bool) {}))
 	}
-	stopScreen, err := guestscreen.Listen(w.opts.root, desktopScreen{}, func() bool {
+	stopScreen, err := guestscreen.Listen(w.opts.root, desktopScreen{vm: w.vm}, func() bool {
 		return loadPreferences(w.opts.root).HostScreen
 	})
 	if err != nil {

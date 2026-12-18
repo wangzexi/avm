@@ -3,7 +3,7 @@
 package main
 
 /*
-#cgo LDFLAGS: -framework CoreImage -framework ImageIO -framework IOSurface
+#cgo LDFLAGS: -framework CoreGraphics -framework ImageIO
 #include <stddef.h>
 #include "desktop.h"
 */
@@ -17,10 +17,13 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	vz "github.com/Code-Hex/vz/v4"
 	"local.avm/vm/internal/guestscreen"
 )
 
-type desktopScreen struct{}
+type desktopScreen struct {
+	vm *vz.VirtualMachine
+}
 
 type screenResult struct {
 	size image.Point
@@ -37,16 +40,17 @@ var screenRequests sync.Map
 var screenRequestID atomic.Uint64
 
 var screenErrors = map[C.int]error{
-	C.avmScreenStopped:      guestscreen.ErrStopped,
-	C.avmScreenUnavailable:  errors.New("当前系统不支持读取或操作子电脑画面"),
-	C.avmScreenNoDisplay:    errors.New("子电脑屏幕还没有可用的画面尺寸"),
-	C.avmScreenNoFrame:      errors.New("当前系统无法读取子电脑画面：截图返回错误或空画面"),
-	C.avmScreenUnknownImage: errors.New("当前系统返回了 AVM 不支持的子电脑画面类型"),
-	C.avmScreenEncodeFailed: errors.New("无法将子电脑画面编码为 PNG"),
-	C.avmScreenResized:      guestscreen.ErrResized,
+	C.avmScreenWindowInvisible: guestscreen.ErrWindowInvisible,
+	C.avmScreenUnavailable:     errors.New("当前系统不支持子电脑窗口截图"),
+	C.avmScreenNoFrame:         errors.New("无法截取子电脑窗口：截图为空、全黑或全透明"),
+	C.avmScreenEncodeFailed:    errors.New("无法将子电脑画面编码为 PNG"),
+	C.avmScreenResized:         guestscreen.ErrResized,
 }
 
-func screenCallOnDesktop(ctx context.Context, run func(C.uint64_t)) (screenResult, error) {
+func (s desktopScreen) call(ctx context.Context, run func(C.uint64_t)) (screenResult, error) {
+	if s.vm == nil || s.vm.State() != vz.VirtualMachineStateRunning {
+		return screenResult{}, guestscreen.ErrStopped
+	}
 	id := C.uint64_t(screenRequestID.Add(1))
 	call := screenCall{ctx: ctx, reply: make(chan screenResult, 1)}
 	screenRequests.Store(id, call)
@@ -54,6 +58,9 @@ func screenCallOnDesktop(ctx context.Context, run func(C.uint64_t)) (screenResul
 	run(id)
 	select {
 	case result := <-call.reply:
+		if s.vm.State() != vz.VirtualMachineStateRunning {
+			return screenResult{}, guestscreen.ErrStopped
+		}
 		return result, result.err
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -63,23 +70,23 @@ func screenCallOnDesktop(ctx context.Context, run func(C.uint64_t)) (screenResul
 	}
 }
 
-func (desktopScreen) Size(ctx context.Context) (image.Point, error) {
-	result, err := screenCallOnDesktop(ctx, func(id C.uint64_t) { C.avmScreenSize(id) })
+func (s desktopScreen) Size(ctx context.Context) (image.Point, error) {
+	result, err := s.call(ctx, func(id C.uint64_t) { C.avmScreenSize(id) })
 	return result.size, err
 }
 
-func (desktopScreen) Shot(ctx context.Context) ([]byte, error) {
-	result, err := screenCallOnDesktop(ctx, func(id C.uint64_t) { C.avmScreenTakeShot(id) })
+func (s desktopScreen) Shot(ctx context.Context) ([]byte, error) {
+	result, err := s.call(ctx, func(id C.uint64_t) { C.avmScreenTakeShot(id) })
 	return result.png, err
 }
 
-func (desktopScreen) Inject(ctx context.Context, size image.Point, events []guestscreen.Event) error {
+func (s desktopScreen) Inject(ctx context.Context, size image.Point, events []guestscreen.Event) error {
 	batch := make([]C.AVMScreenEvent, len(events))
 	for i, event := range events {
 		batch[i] = C.AVMScreenEvent{kind: C.uint8_t(event.Kind), code: C.uint16_t(event.Code), flags: C.uint64_t(event.Flags),
 			x: C.int32_t(event.Point.X), y: C.int32_t(event.Point.Y), count: C.int32_t(event.Count)}
 	}
-	_, err := screenCallOnDesktop(ctx, func(id C.uint64_t) {
+	_, err := s.call(ctx, func(id C.uint64_t) {
 		var first *C.AVMScreenEvent
 		if len(batch) > 0 {
 			first = &batch[0]
@@ -124,4 +131,13 @@ func desktopScreenPoint(size, pixel image.Point, bounds [4]float64, flipped bool
 	}
 	C.avmScreenPoint(C.int(size.X), C.int(size.Y), C.int(pixel.X), C.int(pixel.Y), &rect[0], flip, &point[0])
 	return [2]float64{float64(point[0]), float64(point[1])}
+}
+
+func desktopScreenGeometry(screenRect [4]float64, desktopTop, scale float64) ([4]float64, image.Point) {
+	rect := [4]C.double{C.double(screenRect[0]), C.double(screenRect[1]), C.double(screenRect[2]), C.double(screenRect[3])}
+	var crop [4]C.double
+	var pixels [2]C.int
+	C.avmScreenGeometry(&rect[0], C.double(desktopTop), C.double(scale), &crop[0], &pixels[0])
+	return [4]float64{float64(crop[0]), float64(crop[1]), float64(crop[2]), float64(crop[3])},
+		image.Pt(int(pixels[0]), int(pixels[1]))
 }

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -14,6 +15,20 @@ import (
 
 	"local.avm/vm/internal/guestscreen"
 )
+
+func TestScreenCLIDoesNotSaveUnavailableWindow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "画面.png")
+	var out bytes.Buffer
+	err := screenCommand([]string{"shot", path}, &out, func([]string) ([]byte, error) {
+		return nil, guestscreen.ErrWindowInvisible
+	})
+	if !errors.Is(err, guestscreen.ErrWindowInvisible) || out.Len() != 0 {
+		t.Fatalf("窗口不可见时的命令结果：%q %v", out.String(), err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("截图失败时的输出文件：%v", err)
+	}
+}
 
 func TestScreenCLIArgumentsAndErrors(t *testing.T) {
 	root := t.TempDir()

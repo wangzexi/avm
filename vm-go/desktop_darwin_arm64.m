@@ -24,6 +24,7 @@ extern void avmDesktopAction(uintptr_t callback, int action, char *path);
 
 @interface AVMDesktop : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate>
 @property (strong) AVMToolbar *toolbar;
+@property (strong) NSPanel *toolbarPanel;
 @property (strong) NSWindow *window;
 @property (strong) NSAlert *quitAlert;
 @property (strong) NSBox *closingStatus;
@@ -34,9 +35,15 @@ extern void avmDesktopAction(uintptr_t callback, int action, char *path);
 @property (strong) WKWebView *networkPlanView;
 @property (strong) NSEvent *settingsMouseDown;
 @property uintptr_t callback;
+- (void)hideToolbar;
 @end
 
 static AVMDesktop *desktop;
+
+static NSRect guestScreenRect(void) {
+    NSView *view = desktop.guestView;
+    return [view.window convertRectToScreen:[view convertRect:view.bounds toView:nil]];
+}
 
 static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
     NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:title];
@@ -56,7 +63,6 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
     self = [super initWithFrame:frame];
     self.position = 0.5;
     self.wantsLayer = YES;
-    self.autoresizingMask = NSViewMinYMargin | NSViewMinXMargin | NSViewMaxXMargin;
     self.network = [NSTextField labelWithString:@""];
     self.network.font = [NSFont systemFontOfSize:13];
     self.items = [NSStackView stackViewWithViews:@[
@@ -80,10 +86,10 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 
 - (void)place {
-    NSSize area = self.superview.bounds.size;
+    NSRect area = guestScreenRect();
     NSSize size = self.expanded ? NSMakeSize(self.items.fittingSize.width, 40) : NSMakeSize(60, 14);
-    CGFloat x = MAX(0, MIN(area.width * self.position - size.width / 2, area.width - size.width));
-    self.frame = NSMakeRect(x, area.height - size.height, size.width, size.height);
+    CGFloat x = MAX(0, MIN(NSWidth(area) * self.position - size.width / 2, NSWidth(area) - size.width));
+    [self.window setFrame:NSMakeRect(NSMinX(area) + x, NSMaxY(area) - size.height, size.width, size.height) display:YES];
     self.items.frame = self.bounds;
     self.needsDisplay = YES;
 }
@@ -136,16 +142,17 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
 
 - (void)mouseDown:(NSEvent *)event {
     self.dragged = NO;
-    self.grab = [self.superview convertPoint:event.locationInWindow fromView:nil].x - NSMidX(self.frame);
+    self.grab = [self.window convertPointToScreen:event.locationInWindow].x - NSMidX(self.window.frame);
 }
 
 - (void)mouseDragged:(NSEvent *)event {
     if (self.expanded) return;
-    CGFloat middle = [self.superview convertPoint:event.locationInWindow fromView:nil].x - self.grab;
-    // A few points of jitter is still a click.
-    if (!self.dragged && fabs(middle - NSMidX(self.frame)) < 4) return;
+    NSRect area = guestScreenRect();
+    CGFloat middle = [self.window convertPointToScreen:event.locationInWindow].x - self.grab;
+    // 小幅抖动仍按单击处理。
+    if (!self.dragged && fabs(middle - NSMidX(self.window.frame)) < 4) return;
     self.dragged = YES;
-    self.position = MAX(0, MIN(middle / NSWidth(self.superview.bounds), 1));
+    self.position = MAX(0, MIN((middle - NSMinX(area)) / NSWidth(area), 1));
     [self place];
 }
 
@@ -166,12 +173,38 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
+    if (!self.toolbarPanel) {
+        // 全屏工具栏盖在子电脑上方，独立窗口让截图仅含子电脑的画面。
+        NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 60, 14)
+            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+            backing:NSBackingStoreBuffered defer:NO];
+        panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary;
+        panel.becomesKeyOnlyIfNeeded = YES;
+        panel.hidesOnDeactivate = NO;
+        panel.opaque = NO;
+        panel.backgroundColor = NSColor.clearColor;
+        panel.hasShadow = NO;
+        panel.contentView = self.toolbar;
+        self.toolbarPanel = panel;
+    }
     [self.toolbar collapse];
-    self.toolbar.hidden = NO;
+    [self.window addChildWindow:self.toolbarPanel ordered:NSWindowAbove];
+    [self.toolbarPanel orderFront:nil];
 }
 
 - (void)windowWillExitFullScreen:(NSNotification *)notification {
-    self.toolbar.hidden = YES;
+    [self hideToolbar];
+}
+
+- (void)windowDidResize:(NSNotification *)notification {
+    if (self.toolbarPanel.parentWindow) [self.toolbar place];
+}
+
+- (void)hideToolbar {
+    if (!self.toolbarPanel.parentWindow) return;
+    [self.window removeChildWindow:self.toolbarPanel];
+    [self.toolbarPanel orderOut:nil];
+    [self.toolbar collapse];
 }
 
 - (void)openNetwork:(NSButton *)button {
@@ -340,11 +373,7 @@ void avmDesktopPrepare(void *view, uintptr_t callback) {
         [guestView.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
         [guestView.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
     ]];
-    AVMToolbar *toolbar = [[AVMToolbar alloc] initWithFrame:NSZeroRect];
-    toolbar.hidden = YES;
-    [content addSubview:toolbar positioned:NSWindowAbove relativeTo:guestView];
-    desktop.toolbar = toolbar;
-    [toolbar place];
+    desktop.toolbar = [[AVMToolbar alloc] initWithFrame:NSZeroRect];
     [window center];
     [window makeKeyAndOrderFront:nil];
     [window makeFirstResponder:guestView];
@@ -379,6 +408,7 @@ void avmDesktopRun(void) {
         [NSApp run];
         NSApp.delegate = nil;
         desktop.window.delegate = nil;
+        [desktop hideToolbar];
         [desktop.window close];
         desktop = nil;
     }
