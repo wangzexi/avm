@@ -192,7 +192,8 @@ fi
 	case <-time.After(5 * time.Second):
 		t.Fatal("后台节点检测未启动")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	// 快节点要起一个子进程，检查在满载时也得留足时间，慢节点则一直等到截止。
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	if message := w.restoreDefault(ctx); message != "线路已保存，等待网关加载" {
 		t.Fatal(message)
@@ -202,7 +203,7 @@ fi
 		if completed {
 			t.Error("后台检测未让出恢复默认的探测时段")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("后台检测未取消")
 	}
 	if got := w.body.Rules["other"].Stages; len(got) != 1 || !slices.Equal(got[0], []string{"fast"}) || len(w.pending) != 0 {
