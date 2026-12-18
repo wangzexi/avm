@@ -21,6 +21,7 @@ import (
 	"unsafe"
 
 	vz "github.com/Code-Hex/vz/v4"
+	"local.avm/vm/internal/guestscreen"
 	"local.avm/vm/internal/profile"
 )
 
@@ -76,6 +77,16 @@ func openDesktop(w vmWindow, requests <-chan struct{}, session func(func(bool)) 
 		w.stop()
 		return errors.Join(err, session(func(bool) {}))
 	}
+	stopScreen, err := guestscreen.Listen(w.opts.root, desktopScreen{}, func() bool {
+		return loadPreferences(w.opts.root).HostScreen
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "启动子电脑屏幕服务：", err)
+		stopScreen = func() {}
+	}
+	defer stopScreen()
+	stopScreenOnQuit := context.AfterFunc(w.quit, stopScreen)
+	defer stopScreenOnQuit()
 	done := make(chan struct{})
 	defer close(done)
 	go showNetworkState(w.opts, done)
@@ -100,7 +111,9 @@ func openDesktop(w vmWindow, requests <-chan struct{}, session func(func(bool)) 
 	defer stopShowing()
 	finished := make(chan error, 1)
 	go func() {
-		finished <- session(closing)
+		err := session(closing)
+		stopScreen()
+		finished <- err
 		C.avmDesktopStop()
 	}()
 	C.avmDesktopRun()

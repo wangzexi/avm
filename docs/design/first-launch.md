@@ -42,4 +42,4 @@
 
 ## 开发输入
 
-`AVM_DEV_INPUT=1` 在私有 profile 下开启权限为 0600 的 `input.sock`。支持 `key`、`click`、`shot`、`toolbar` 和查询 VNC 端口的 `vnc`，直接操作子电脑视图，便于测试系统向导与窗口。开发代码还有显式环境变量触发的 Apple 私有 VNC 接口，按实现说明会监听所有接口。这是测试用的主电脑入站服务，详见[出口总表](egress-policy.md)。实现见 [开发输入](../../vm-go/devinput.go)和[窗口桥接](../../vm-go/desktop_darwin_arm64.m)。
+开发版的子电脑画面和键鼠验收使用正式的 `avm screen` 命令。先在测试 profile 的「互联互通」确认开启「查看和操作屏幕」。[主电脑查看和操作屏幕](remote-access.md#主电脑查看和操作屏幕)

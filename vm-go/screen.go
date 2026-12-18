@@ -268,7 +268,7 @@ func screens() []screen {
 func pickScreen(number int) (screen, error) {
 	list := screens()
 	if number > len(list) {
-		return screen{}, fmt.Errorf("avm: 没有第 %d 块屏幕，现在有 %d 块（avm screen list 查看）", number, len(list))
+		return screen{}, fmt.Errorf("avm: 没有第 %d 块屏幕，现在有 %d 块（avm host screen list 查看）", number, len(list))
 	}
 	return list[number-1], nil
 }

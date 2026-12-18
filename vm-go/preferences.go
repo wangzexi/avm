@@ -25,11 +25,11 @@ type preferences struct {
 	Microphone bool `json:"microphone"`
 	// 保留 hostControl 键，继承已有 profile 的命令行设置。
 	HostControl  bool `json:"hostControl"`
+	HostScreen   bool `json:"hostScreen"`
 	GuestControl bool `json:"guestControl"`
 }
 
-// loadPreferences starts with everything on except GuestControl, which only
-// the user may turn on. An unreadable file means the same.
+// 无法读取配置时，恢复默认设置，屏幕和子电脑控制主电脑保持关闭。
 func loadPreferences(root string) preferences {
 	all := preferences{Clipboard: true, Audio: true, Microphone: true, HostControl: true}
 	p := all
@@ -49,7 +49,7 @@ func setPreference(root, home, name string, on bool) error {
 	switch name {
 	case "hostControl":
 		return guestssh.SetEnabled(home, root, on)
-	case "clipboard", "audio", "microphone", "guestControl":
+	case "clipboard", "audio", "microphone", "guestControl", "hostScreen":
 		return profile.SaveSettings(root, map[string]bool{name: on})
 	default:
 		return errUnknownPreference

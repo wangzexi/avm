@@ -15,6 +15,7 @@ const usage = `avm：在主电脑上操作子电脑
   avm exec -- /路径 参数... 通过 SSH 执行程序，不分配终端
   avm ssh [SSH 选项...] [-- 命令 参数...]  用系统 SSH 连接子电脑
   avm ssh-config           输出可粘贴到主电脑 SSH 配置顶部的 Include 行
+  avm screen help          查看和操作子电脑的屏幕
   avm start                启动子电脑
   avm help                 显示全部命令
 
@@ -23,7 +24,7 @@ const usage = `avm：在主电脑上操作子电脑
   avm vm "ls ~/Desktop"
   avm vm open -a Safari https://example.com
 
-子电脑需要开机并登录。「子电脑设置 → 互联互通 → 主电脑控制子电脑」里的「命令行」需开启。`
+使用命令行时，子电脑需要开机并登录。「子电脑设置 → 互联互通 → 主电脑控制子电脑」里的「命令行」需开启。`
 
 func guestArgv(args []string) ([]string, error) {
 	switch {

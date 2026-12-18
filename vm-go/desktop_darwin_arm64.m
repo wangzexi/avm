@@ -1,8 +1,5 @@
 #import <AppKit/AppKit.h>
 #import <AVFoundation/AVFoundation.h>
-#import <ImageIO/ImageIO.h>
-#import <dlfcn.h>
-#import <objc/message.h>
 #import <Virtualization/Virtualization.h>
 #import <WebKit/WebKit.h>
 #import "desktop.h"
@@ -40,38 +37,6 @@ extern void avmDesktopAction(uintptr_t callback, int action, char *path);
 @end
 
 static AVMDesktop *desktop;
-static id avmVNC;
-
-// Development only (AVM_DEV_VNC=<password>): Virtualization's private VNC server, so a
-// test harness can read the guest display without screen-recording rights.
-static void avmStartVNC(NSView *guestView) {
-    // The server listens on every interface, so it always requires the
-    // password the harness put in AVM_DEV_VNC; never run it without one.
-    Class serverClass = NSClassFromString(@"_VZVNCServer");
-    Class passwordSecurity = NSClassFromString(@"_VZVNCAuthenticationSecurityConfiguration");
-    NSString *password = [NSString stringWithUTF8String:getenv("AVM_DEV_VNC")];
-    if (!serverClass || !passwordSecurity || password.length < 8) {
-        fprintf(stderr, "avm-vm-go: VNC not started (unavailable or password shorter than 8)\n");
-        return;
-    }
-    id security = ((id (*)(id, SEL, id))objc_msgSend)([passwordSecurity alloc],
-        NSSelectorFromString(@"initWithPassword:"), password);
-    id server = ((id (*)(id, SEL, uint16_t, dispatch_queue_t, id))objc_msgSend)(
-        [serverClass alloc], NSSelectorFromString(@"initWithPort:queue:securityConfiguration:"),
-        0, dispatch_get_main_queue(), security);
-    VZVirtualMachine *vm = ((VZVirtualMachineView *)guestView).virtualMachine;
-    ((void (*)(id, SEL, id))objc_msgSend)(server, NSSelectorFromString(@"setVirtualMachine:"), vm);
-    ((void (*)(id, SEL))objc_msgSend)(server, NSSelectorFromString(@"start"));
-    avmVNC = server;
-}
-
-int avmDesktopVNCPort(void) {
-    __block int port = 0;
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        if (avmVNC) port = ((uint16_t (*)(id, SEL))objc_msgSend)(avmVNC, NSSelectorFromString(@"port"));
-    });
-    return port;
-}
 
 static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
     NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:title];
@@ -380,7 +345,6 @@ void avmDesktopPrepare(void *view, uintptr_t callback) {
     [content addSubview:toolbar positioned:NSWindowAbove relativeTo:guestView];
     desktop.toolbar = toolbar;
     [toolbar place];
-    if (getenv("AVM_DEV_VNC")) avmStartVNC(guestView);
     [window center];
     [window makeKeyAndOrderFront:nil];
     [window makeFirstResponder:guestView];
@@ -536,15 +500,6 @@ void avmDesktopNetwork(int ok) {
     });
 }
 
-// For screenshots in development, where nothing can put the window in full
-// screen and click the handle.
-void avmDesktopShowToolbar(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        desktop.toolbar.hidden = NO;
-        [desktop.toolbar expand];
-    });
-}
-
 void avmDesktopMessage(const char *message) {
     NSString *text = [NSString stringWithUTF8String:message];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -561,85 +516,6 @@ void avmDesktopMessage(const char *message) {
     });
 }
 
-// Development input: events are handed to the guest view inside this process,
-// so they reach the VM even while the host console is locked and never reach
-// any other application.
-static NSEvent *avmKeyEvent(NSEventType type, uint16_t code, NSEventModifierFlags flags) {
-    return [NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:flags
-        timestamp:[NSProcessInfo processInfo].systemUptime windowNumber:desktop.window.windowNumber
-        context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code];
-}
-
-void avmDesktopKey(uint16_t code, uint64_t flags) {
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        NSView *view = desktop.guestView;
-        if (!view) return;
-        // The low bits are the left-hand device flags (NX_DEVICEL*KEYMASK);
-        // without them the guest does not see the modifier as held.
-        const struct { NSEventModifierFlags flag; uint16_t code; } modifiers[] = {
-            {NSEventModifierFlagCommand | 0x08, 55}, {NSEventModifierFlagShift | 0x02, 56},
-            {NSEventModifierFlagOption | 0x20, 58}, {NSEventModifierFlagControl | 0x01, 59}};
-        NSEventModifierFlags held = 0;
-        for (int i = 0; i < 4; i++) {
-            if (flags & (modifiers[i].flag & ~(NSEventModifierFlags)0xff)) {
-                held |= modifiers[i].flag;
-                [view flagsChanged:avmKeyEvent(NSEventTypeFlagsChanged, modifiers[i].code, held)];
-            }
-        }
-        [view keyDown:avmKeyEvent(NSEventTypeKeyDown, code, held)];
-        [view keyUp:avmKeyEvent(NSEventTypeKeyUp, code, held)];
-        for (int i = 3; i >= 0; i--) {
-            if (flags & (modifiers[i].flag & ~(NSEventModifierFlags)0xff)) {
-                held &= ~modifiers[i].flag;
-                [view flagsChanged:avmKeyEvent(NSEventTypeFlagsChanged, modifiers[i].code, held)];
-            }
-        }
-    });
-}
-
-void avmDesktopClick(double x, double y) {
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        NSView *view = desktop.guestView;
-        if (!view) return;
-        NSPoint local = NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y);
-        NSPoint point = [view convertPoint:local toView:nil];
-        NSTimeInterval now = [NSProcessInfo processInfo].systemUptime;
-        NSInteger number = desktop.window.windowNumber;
-        NSEvent *move = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:point modifierFlags:0
-            timestamp:now windowNumber:number context:nil eventNumber:0 clickCount:0 pressure:0];
-        NSEvent *down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:point modifierFlags:0
-            timestamp:now windowNumber:number context:nil eventNumber:0 clickCount:1 pressure:1];
-        NSEvent *up = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:point modifierFlags:0
-            timestamp:now windowNumber:number context:nil eventNumber:0 clickCount:1 pressure:0];
-        [view mouseMoved:move];
-        [view mouseDown:down];
-        [view mouseUp:up];
-    });
-}
-
-// Captures this process's own VM window. An app may read its own windows
-// without screen-recording permission, so this works over ssh and while the
-// host is locked. CGWindowListCreateImage is looked up at run time because the
-// current SDK no longer declares it.
-int avmDesktopSnapshot(const char *path) {
-    __block int result = -1;
-    NSString *file = [NSString stringWithUTF8String:path];
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        if (!desktop.window) return;
-        typedef CGImageRef (*capture_t)(CGRect, uint32_t, uint32_t, uint32_t);
-        capture_t capture = (capture_t)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
-        if (!capture) return;
-        CGImageRef image = capture(CGRectNull, 1 << 3 /* including window */,
-            (uint32_t)desktop.window.windowNumber, 1 << 0 /* ignore framing */);
-        if (!image) return;
-        CGImageDestinationRef out = CGImageDestinationCreateWithURL(
-            (__bridge CFURLRef)[NSURL fileURLWithPath:file], CFSTR("public.png"), 1, NULL);
-        if (out) {
-            CGImageDestinationAddImage(out, image, NULL);
-            result = CGImageDestinationFinalize(out) ? 0 : -1;
-            CFRelease(out);
-        }
-        CGImageRelease(image);
-    });
-    return result;
+VZVirtualMachineView *avmDesktopGuestView(void) {
+    return (VZVirtualMachineView *)desktop.guestView;
 }

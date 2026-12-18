@@ -1,3 +1,5 @@
+#pragma once
+
 #include <stdint.h>
 
 // What a window asks of Go. The routing page also receives these numbers back
@@ -31,17 +33,31 @@ void avmDesktopConfirmQuit(void);
 void avmDesktopClosing(int active, int committed);
 void avmDesktopMessage(const char *message);
 void avmDesktopNetwork(int ok);
-void avmDesktopShowToolbar(void);
 void avmDesktopPlanOpen(const char *html);
 void avmDesktopPlanUpdate(const char *json);
-void avmDesktopKey(uint16_t code, uint64_t flags);
-void avmDesktopClick(double x, double y);
-int avmDesktopSnapshot(const char *path);
-int avmDesktopVNCPort(void);
+enum avmScreenStatus {
+    avmScreenOK, avmScreenStopped, avmScreenUnavailable, avmScreenNoDisplay,
+    avmScreenNoFrame, avmScreenUnknownImage, avmScreenEncodeFailed, avmScreenResized,
+};
+
+typedef struct {
+    uint8_t kind;
+    uint16_t code;
+    uint64_t flags;
+    int32_t x, y, count;
+} AVMScreenEvent;
+
+void avmScreenSize(uint64_t request);
+void avmScreenTakeShot(uint64_t request);
+void avmScreenInject(uint64_t request, int width, int height, const AVMScreenEvent *events, unsigned count);
+void avmScreenPoint(int width, int height, int x, int y, double *rect, int flipped, double *point);
 
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
+
+@class VZVirtualMachineView;
+VZVirtualMachineView *avmDesktopGuestView(void);
 
 static inline BOOL avmSystemQuitEvent(void) {
     NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;

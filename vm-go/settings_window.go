@@ -44,6 +44,7 @@ type settingsState struct {
 	Microphone   bool         `json:"microphone"`
 	HostControl  bool         `json:"hostControl"`
 	SSHInclude   bool         `json:"sshInclude"`
+	HostScreen   bool         `json:"hostScreen"`
 	GuestControl bool         `json:"guestControl"`
 	// Permissions is only looked up while the guest may control this Mac.
 	Permissions   *permissions `json:"permissions"`
@@ -81,7 +82,7 @@ func tilde(home, path string) string {
 
 func readSettingsState(root, home string) (settingsState, error) {
 	p := loadPreferences(root)
-	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: guestssh.Enabled(root), SSHInclude: guestssh.HasInclude(home, root), GuestControl: p.GuestControl, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
+	state := settingsState{DataDir: tilde(home, root), ImageDir: tilde(home, filepath.Join(home, "Downloads")), Clipboard: p.Clipboard, Audio: p.Audio, Microphone: p.Microphone, HostControl: guestssh.Enabled(root), SSHInclude: guestssh.HasInclude(home, root), HostScreen: p.HostScreen, GuestControl: p.GuestControl, Version: update.Version(), MinCPUs: smallestGuestCPUs, MinMemory: smallestGuestMemory}
 	if p.GuestControl {
 		granted := hostPermissions()
 		state.Permissions = &granted
@@ -165,6 +166,9 @@ func (w *routingWindow) applySettings(request settingsRequest) error {
 	case "pref":
 		if request.Name == "hostControl" && request.On && !request.Confirmed {
 			return errors.New("请先确认添加 SSH 配置")
+		}
+		if request.Name == "hostScreen" && request.On && !request.Confirmed {
+			return errors.New("请先确认开启「查看和操作屏幕」")
 		}
 		return setPreference(w.root, w.home, request.Name, request.On)
 	case "reveal":
@@ -254,7 +258,7 @@ func listShares(root, home string) ([]menuFolder, error) {
 	return items, nil
 }
 
-const guestGuide = "你在一台 macOS 子电脑里。在主电脑上执行命令：~/.local/bin/avm host \"命令\"；看屏幕、点鼠标键盘：~/.local/bin/avm screen。详见 ~/.local/bin/avm help。"
+const guestGuide = "你在一台 macOS 子电脑里。在主电脑上执行命令：~/.local/bin/avm host \"命令\"；截取主电脑屏幕：~/.local/bin/avm host screen shot。详见 ~/.local/bin/avm help。"
 
 func hostGuide(root, home string) string {
 	return "主电脑上有一台子电脑。使用 ssh " + guestssh.Alias(root, home) + " 在子电脑里执行命令。"

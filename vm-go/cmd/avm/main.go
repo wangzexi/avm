@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"local.avm/vm/internal/guestscreen"
 	"local.avm/vm/internal/profile"
 )
 
@@ -82,6 +83,15 @@ func main() {
 		if args[0] == "help" {
 			fmt.Println(usage)
 			os.Exit(settingsCommand(*root, args))
+		}
+		if args[0] == "screen" {
+			if err := screenCommand(args[1:], os.Stdout, func(request []string) ([]byte, error) {
+				return guestscreen.Request(*root, request)
+			}); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		}
 		if isSettingsCommand(args[0]) {
 			os.Exit(settingsCommand(*root, args))

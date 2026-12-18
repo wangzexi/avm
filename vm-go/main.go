@@ -216,12 +216,6 @@ func run(opts options) error {
 		return err
 	}
 	defer stopExec()
-	stopInput, err := serveDevInput(opts.root)
-	if err != nil {
-		return err
-	}
-	stopInput = sync.OnceFunc(stopInput)
-	defer stopInput()
 	changed := make(chan vz.VirtualMachineState, 1)
 	unsubscribe, err := vm.StateChangedNotify(changed)
 	if err != nil {
@@ -269,7 +263,6 @@ func run(opts options) error {
 		stopGateway()
 		stopSSH()
 		stopExec()
-		stopInput()
 		stopHostControl()
 		stopSharing()
 		if err := finishGuestDeletion(opts.root, outcome); err != nil {

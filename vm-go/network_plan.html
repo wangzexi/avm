@@ -325,8 +325,8 @@ dialog > b, dialog .title b { font-size:15px; font-weight:600; }
 .passwordFields label { display:flex; align-items:center; gap:8px; }
 #status { min-height:16px; margin:8px 0; color:var(--muted); font-size:12px; }
 .choices { display:flex; justify-content:flex-end; align-items:center; gap:8px; }
-#confirm, #confirmSSH, #stopSetup { width:360px; }
-#confirm p, #confirmSSH p, #stopSetup p { color:var(--text-2); line-height:1.6; }
+#confirm, #confirmSSH, #confirmHostScreen, #stopSetup { width:360px; }
+#confirm p, #confirmSSH p, #confirmHostScreen p, #stopSetup p { color:var(--text-2); line-height:1.6; }
 
 /* 还没有子电脑时的引导页：整个窗口只做这一件事。 */
 body.setup { padding-top:28px; background:var(--card); }
@@ -435,6 +435,7 @@ body.setup > nav, body.setup > .page { display:none !important; }
     <h2>主电脑控制子电脑</h2>
     <div class="card">
       <div class="row"><div><b>命令行</b></div><button class="tiny" id="addSSHInclude" hidden>添加 SSH 配置</button><button class="tiny" id="copy-hostControl" hidden>复制说明</button><input type="checkbox" class="switch" id="hostControl" aria-label="命令行"></div>
+      <div class="row"><div><b>查看和操作屏幕</b><small>主电脑可截取子电脑画面并点击、输入。与「命令行」独立。</small></div><input type="checkbox" class="switch" id="hostScreen" aria-label="查看和操作屏幕"></div>
     </div>
     <h2>子电脑控制主电脑</h2>
     <div class="card">
@@ -516,6 +517,14 @@ body.setup > nav, body.setup > .page { display:none !important; }
   <div class="choices">
     <button id="cancelSSH">取消</button>
     <button id="confirmSSHInclude" class="primary">允许</button>
+  </div>
+</dialog>
+<dialog id="confirmHostScreen" aria-label="允许主电脑查看和操作子电脑屏幕">
+  <b>允许主电脑查看和操作子电脑屏幕？</b>
+  <p>主电脑上的程序可以通过 AVM 截图和发送键鼠输入。</p>
+  <div class="choices">
+    <button id="cancelHostScreen">取消</button>
+    <button id="enableHostScreen" class="primary">允许</button>
   </div>
 </dialog>
 <dialog id="confirmControl" aria-label="允许子电脑 AI 操作主电脑">
@@ -1664,6 +1673,7 @@ function showSettings(value) {
     $(name).checked = value[name];
     $('copy-' + name).hidden = !value[name];
   }
+  $('hostScreen').checked = !!value.hostScreen;
   $('addSSHInclude').hidden = !value.hostControl || value.sshInclude;
   $('copy-hostControl').hidden = !value.hostControl || !value.sshInclude;
   $('perm-shell').hidden = !value.guestControl;
@@ -1732,6 +1742,16 @@ $('hostControl').onchange = () => {
 $('addSSHInclude').onclick = () => $('confirmSSH').showModal();
 $('cancelSSH').onclick = () => $('confirmSSH').close();
 $('confirmSSHInclude').onclick = () => { $('confirmSSH').close(); sendSetting({op:'pref', name:'hostControl', on:true, confirmed:true}); };
+$('hostScreen').onchange = () => {
+  if (!$('hostScreen').checked) return setSwitch('hostScreen', false);
+  $('hostScreen').checked = false;
+  $('confirmHostScreen').showModal();
+};
+$('cancelHostScreen').onclick = () => $('confirmHostScreen').close();
+$('enableHostScreen').onclick = () => {
+  $('confirmHostScreen').close();
+  sendSetting({op:'pref', name:'hostScreen', on:true, confirmed:true});
+};
 // 打开前先确认，关掉立即生效。
 $('guestControl').onchange = () => {
   if (!$('guestControl').checked) return setSwitch('guestControl', false);

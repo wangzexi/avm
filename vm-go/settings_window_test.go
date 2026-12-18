@@ -137,6 +137,37 @@ func checkPreferenceSwitches(t *testing.T, root string, change func(string, bool
 	}
 }
 
+func TestHostScreenPreferenceIsIndependent(t *testing.T) {
+	root := fakeGuest(t)
+	w := &routingWindow{root: root, home: t.TempDir()}
+	if err := savePreferences(root, preferences{GuestControl: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.changeSettings(`{"op":"pref","name":"hostScreen","on":true}`); err == nil || loadPreferences(root).HostScreen {
+		t.Fatal("未确认就打开了屏幕开关")
+	}
+	for _, on := range []bool{true, false} {
+		request := `{"op":"pref","name":"hostScreen","on":` + strconv.FormatBool(on) + `,"confirmed":` + strconv.FormatBool(on) + `}`
+		if _, err := w.changeSettings(request); err != nil {
+			t.Fatal(err)
+		}
+		got := loadPreferences(root)
+		if got.HostControl || got.HostScreen != on || !got.GuestControl {
+			t.Fatalf("修改屏幕开关后的三个开关：%+v", got)
+		}
+		state, err := readSettingsState(root, w.home)
+		if err != nil || state.HostScreen != on {
+			t.Fatalf("设置页的屏幕开关：%t %v", state.HostScreen, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "config.json"), []byte(`{"hostScreen":true,"guestControl":42}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if loadPreferences(root).HostScreen {
+		t.Fatal("无效配置启用了屏幕开关")
+	}
+}
+
 func TestRecommendationLeavesRoomForTheMac(t *testing.T) {
 	for _, c := range []struct{ cores, memory, cpus, size int }{
 		{2, 6, 2, 4}, {3, 10, 3, 6}, {8, 8, 4, 4}, {8, 11, 4, 7},

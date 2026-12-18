@@ -4,14 +4,18 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -66,6 +70,61 @@ func TestScreenNeedsTheSwitchAndThePermission(t *testing.T) {
 		if code != http.StatusOK || status != "1" || !strings.Contains(body, want) {
 			t.Errorf("%s without permission: %d %s %q", args, code, status, body)
 		}
+	}
+}
+
+func TestGuestHostScreenHelp(t *testing.T) {
+	out, err := exec.Command("/bin/sh", "guest_avm.sh", "help").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "avm host screen shot") ||
+		strings.Contains(string(out), "avm "+"screen") {
+		t.Fatalf("子电脑帮助：%s %v", out, err)
+	}
+	if out, err := exec.Command("/bin/sh", "guest_avm.sh", "screen", "list").CombinedOutput(); err == nil ||
+		!strings.Contains(string(out), "avm host screen") {
+		t.Fatalf("旧命令：%s %v", out, err)
+	}
+}
+
+func TestGuestHostScreenRoute(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if errors.Is(err, syscall.EPERM) {
+		t.Skipf("待主电脑运行：%v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	home := t.TempDir()
+	config := filepath.Join(home, ".config", "avm", "host")
+	if err := os.MkdirAll(filepath.Dir(config), 0700); err != nil {
+		t.Fatal(err)
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/screen" || r.Header.Get("Authorization") != "Bearer test" ||
+			r.ParseForm() != nil || strings.Join(r.PostForm["arg"], " ") != "-d 2 shot" {
+			http.Error(w, "子电脑画面请求格式错误", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("X-Avm-Status", "0")
+		_, _ = w.Write([]byte("画面字节"))
+	})
+	server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: handler}}
+	server.Start()
+	defer server.Close()
+	if err := os.WriteFile(config, []byte(server.URL+"/exec\ntest\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("/bin/sh", append([]string{"guest_avm.sh"}, args...)...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		return cmd.CombinedOutput()
+	}
+	path := filepath.Join(home, "图 片.png")
+	if out, err := run("host", "screen", "-d", "2", "shot", path); err != nil || strings.TrimSpace(string(out)) != path {
+		t.Fatalf("avm host screen：%s %v", out, err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "画面字节" {
+		t.Fatalf("截图文件：%q %v", data, err)
 	}
 }
 
