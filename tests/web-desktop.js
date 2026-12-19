@@ -114,3 +114,21 @@ test("接收码率按实际时间计算并包含静止期", async () => {
     rate.add(12500);
     assert.equal(formatReceiveRate(rate.sample(6000)), "100 Kbps");
 });
+
+
+test("登录输入实时保存，清空也保留，存储不可用不阻止登录", async () => {
+    const { savedLogin } = await controls;
+    const items = new Map();
+    const store = { getItem: key => items.has(key) ? items.get(key) : null, setItem: (key, value) => items.set(key, value) };
+    const login = savedLogin(() => store);
+    assert.equal(login.read("username"), null);
+    login.write("username", "example");
+    login.write("password", "fake-test-password");
+    assert.equal(login.read("username"), "example");
+    assert.equal(login.read("password"), "fake-test-password");
+    login.write("password", "");
+    assert.equal(login.read("password"), "");
+    const unavailable = savedLogin(() => { throw Error("disabled"); });
+    assert.doesNotThrow(() => unavailable.write("username", "example"));
+    assert.equal(unavailable.read("username"), null);
+});

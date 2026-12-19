@@ -1,7 +1,7 @@
 import RFB from "/novnc/core/rfb.js";
 import KeyTable from "/novnc/core/input/keysym.js";
 import keysyms from "/novnc/core/input/keysymdef.js";
-import { desktopQuality, fitController, sessionID, trackpadController, receiveRate, formatReceiveRate } from "./desktop-controls.js";
+import { desktopQuality, fitController, sessionID, trackpadController, receiveRate, formatReceiveRate, savedLogin } from "./desktop-controls.js";
 
 const element = id => document.getElementById(id);
 const status = element("status");
@@ -21,6 +21,12 @@ const cursor = element("trackpad-cursor");
 const typing = element("typing");
 const reconnect = element("reconnect");
 const link = navigator.connection;
+const remembered = savedLogin(() => localStorage);
+for (const [name, input] of [["username", username], ["password", password]]) {
+    const saved = remembered.read(name);
+    if (saved !== null) input.value = saved;
+    input.addEventListener("input", () => remembered.write(name, input.value));
+}
 
 let session = null;
 let adaptiveDisabled = false;
@@ -149,6 +155,10 @@ async function start() {
         element("password-label").hidden = !types.includes("password");
         username.required = types.includes("username");
         password.required = types.includes("password");
+        for (const [name, input] of [["username", username], ["password", password]]) {
+            const saved = remembered.read(name);
+            if (saved !== null) input.value = saved;
+        }
         login.hidden = false;
         status.textContent = "等待登录";
         (username.required ? username : password).focus();
@@ -191,6 +201,8 @@ async function start() {
 login.addEventListener("submit", event => {
     event.preventDefault();
     if (!session) return;
+    remembered.write("username", username.value);
+    remembered.write("password", password.value);
     submittedCredentials = { username: username.value, password: password.value };
     session.rfb.sendCredentials(submittedCredentials);
     username.value = password.value = "";

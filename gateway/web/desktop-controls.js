@@ -105,3 +105,16 @@ export function formatReceiveRate(bps) {
     if (bps < 1000000) return `${Math.round(bps / 1000)} Kbps`;
     return `${(bps / 1000000).toFixed(1)} Mbps`;
 }
+
+// Storage may be disabled by the browser; login must still work in that case.
+export function savedLogin(getStorage) {
+    const keys = { username: "avm.login.username", password: "avm.login.password" };
+    return {
+        read(name) {
+            try { return getStorage().getItem(keys[name]); } catch { return null; }
+        },
+        write(name, value) {
+            try { getStorage().setItem(keys[name], value); } catch { /* storage unavailable */ }
+        },
+    };
+}
