@@ -13,16 +13,18 @@
   <script type="module" src="/desktop.js"></script>
 </head>
 <body>
-  <header>
-    <div><h1>子电脑</h1><p id="status" role="status">正在连接…</p></div>
+  <button id="menu-toggle" type="button" aria-label="打开远程桌面功能" aria-expanded="false" aria-controls="menu">☰</button>
+  <header id="menu" hidden>
+    <p id="status" role="status">正在连接…</p>
     <div id="controls" hidden>
+      <button id="pointer-mode" type="button" aria-pressed="false">触控板模式</button>
       <button id="keyboard" type="button" aria-pressed="false">键盘</button>
       <button id="fit" type="button" aria-pressed="false">适配手机屏幕</button>
       <button id="disconnect" type="button">断开</button>
     </div>
   </header>
   <main>
-    <div id="viewport" aria-label="子电脑画面"><div id="screen"></div></div>
+    <div id="viewport" aria-label="子电脑画面"><div id="screen"></div><div id="trackpad" hidden aria-label="触控板"><span id="trackpad-cursor" aria-hidden="true">➤</span></div></div>
     <form id="login" hidden>
       <h2>登录子电脑</h2>
       <label id="username-label">用户名<input id="username" autocomplete="username" autocapitalize="none" spellcheck="false"></label>

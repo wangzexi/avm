@@ -87,3 +87,25 @@ test("适配开启请求未完成时关闭，成功后立即释放", async () =>
     await opening;
     assert.deepEqual(calls, ["enable", "disable"]);
 });
+
+
+test("触控板相对移动并在当前位置点击", async () => {
+    const { trackpadController } = await controls;
+    const sent = [];
+    const pad = trackpadController((...event) => sent.push(event));
+    pad.start(1, 30, 40);
+    pad.move(1, 50, 50, 200, 100);
+    pad.end(1);
+    assert.deepEqual(sent, [[.6, .6, 0]]);
+    pad.start(2, 300, 500);
+    pad.end(2);
+    assert.deepEqual(sent.slice(1), [[.6, .6, 1], [.6, .6, 0]]);
+    pad.start(3, 0, 0);
+    pad.move(3, 1000, -1000, 200, 100);
+    pad.end(3, true);
+    assert.deepEqual(sent.at(-1), [1, 0, 0]);
+    pad.start(4, 1, 1);
+    pad.cancel();
+    pad.end(4);
+    assert.equal(sent.length, 4);
+});

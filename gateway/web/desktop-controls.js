@@ -60,3 +60,27 @@ export function fitController(request, onError) {
         },
     };
 }
+
+// 以画面比例保存指针位置，分辨率变化后仍处于相同位置。
+export function trackpadController(send) {
+    let x = .5, y = .5, touch = null;
+    const clamp = n => Math.max(0, Math.min(1, n));
+    return {
+        position() { return { x, y }; },
+        start(id, clientX, clientY) { touch = { id, x: clientX, y: clientY, distance: 0 }; },
+        move(id, clientX, clientY, width, height) {
+            if (!touch || touch.id !== id || width <= 0 || height <= 0) return;
+            const dx = clientX - touch.x, dy = clientY - touch.y;
+            touch.distance += Math.hypot(dx, dy);
+            x = clamp(x + dx / width); y = clamp(y + dy / height);
+            touch.x = clientX; touch.y = clientY;
+            send(x, y, 0);
+        },
+        end(id, cancelled = false) {
+            if (!touch || touch.id !== id) return;
+            if (!cancelled && touch.distance < 8) { send(x, y, 1); send(x, y, 0); }
+            touch = null;
+        },
+        cancel() { touch = null; },
+    };
+}
