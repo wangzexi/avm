@@ -100,3 +100,17 @@ test("虚拟鼠标支持按住拖动、松开和滚轮", async () => {
     pad.cancel();
     assert.deepEqual(sent.slice(-2), [[.6, .6, 4], [.6, .6, 0]]);
 });
+
+
+test("接收码率按实际时间计算并包含静止期", async () => {
+    const { receiveRate, formatReceiveRate } = await controls;
+    const rate = receiveRate();
+    assert.equal(rate.sample(1000), null);
+    rate.add(250000);
+    assert.equal(rate.sample(3000), 1000000);
+    assert.equal(formatReceiveRate(1000000), "1.0 Mbps");
+    assert.equal(rate.sample(5000), 0);
+    assert.equal(formatReceiveRate(0), "0 Kbps");
+    rate.add(12500);
+    assert.equal(formatReceiveRate(rate.sample(6000)), "100 Kbps");
+});

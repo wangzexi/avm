@@ -48,7 +48,8 @@ const rawChannelProps = [
 ];
 
 export default class Websock {
-    constructor() {
+    constructor(onReceive) {
+        this._onReceive = onReceive || (() => {});
         this._websocket = null;  // WebSocket or RTCDataChannel object
 
         this._rQi = 0;           // Receive queue index
@@ -354,6 +355,7 @@ export default class Websock {
             this._rQi = 0;
         }
         const u8 = new Uint8Array(e.data);
+        this._onReceive(u8.byteLength);
         if (u8.length > this._rQbufferSize - this._rQlen) {
             this._expandCompactRQ(u8.length);
         }

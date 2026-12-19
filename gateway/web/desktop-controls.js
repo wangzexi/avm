@@ -85,3 +85,23 @@ export function trackpadController(send) {
         cancel() { touch = null; if (buttons) { buttons = 0; send(x, y, 0); } },
     };
 }
+
+// Receive payload bytes over elapsed wall time, including idle periods.
+export function receiveRate() {
+    let bytes = 0;
+    let previous = null;
+    return {
+        add(count) { bytes += count; },
+        sample(now) {
+            if (previous === null || now <= previous) { previous = now; bytes = 0; return null; }
+            const bps = bytes * 8000 / (now - previous);
+            previous = now; bytes = 0;
+            return bps;
+        },
+    };
+}
+export function formatReceiveRate(bps) {
+    if (bps == null) return "—";
+    if (bps < 1000000) return `${Math.round(bps / 1000)} Kbps`;
+    return `${(bps / 1000000).toFixed(1)} Mbps`;
+}

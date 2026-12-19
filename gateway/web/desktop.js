@@ -1,11 +1,12 @@
 import RFB from "/novnc/core/rfb.js";
 import KeyTable from "/novnc/core/input/keysym.js";
 import keysyms from "/novnc/core/input/keysymdef.js";
-import { desktopQuality, fitController, sessionID, trackpadController } from "./desktop-controls.js";
+import { desktopQuality, fitController, sessionID, trackpadController, receiveRate, formatReceiveRate } from "./desktop-controls.js";
 
 const element = id => document.getElementById(id);
 const status = element("status");
 const toolbar = element("toolbar");
+const metrics = element("connection-metrics");
 const mouseButtons = element("mouse-buttons");
 const viewport = element("viewport");
 const screen = element("screen");
@@ -53,6 +54,7 @@ function showDisconnected(message) {
     clearCredentials();
     status.textContent = message;
     toolbar.hidden = true;
+    metrics.innerHTML = "↓ —<br>往返 —";
     login.hidden = true;
     username.value = password.value = "";
     typing.blur();
@@ -77,9 +79,13 @@ async function probe(current) {
         if (response.ok) {
             const sample = performance.now() - started;
             current.latency = current.latency ? current.latency * .6 + sample * .4 : sample;
+            current.displayLatency = Math.round(sample);
+        } else {
+            current.displayLatency = null;
         }
     } catch {
         current.latency = 1000;
+        current.displayLatency = null;
     } finally {
         clearTimeout(timer);
     }
@@ -98,17 +104,18 @@ async function start() {
 
     const factory = adaptiveDisabled ? null : await adaptiveFactory;
     let rfb;
+    const rate = receiveRate();
     let appleAdaptive = null;
     try { appleAdaptive = factory?.() || null; } catch { /* use the standard VNC codecs */ }
     try {
-        rfb = new RFB(screen, url.href, { shared: true, appleAdaptive });
+        rfb = new RFB(screen, url.href, { shared: true, appleAdaptive, onReceive: count => rate.add(count) });
     } catch {
         appleAdaptive?.close();
         screen.replaceChildren();
         showDisconnected("无法启动远程桌面。");
         return;
     }
-    const current = { rfb, appleAdaptive, connected: false, timer: null, error: "", latency: 0 };
+    const current = { rfb, appleAdaptive, rate, connected: false, timer: null, probeTimer: null, error: "", latency: 0, displayLatency: null };
     session = current;
     rfb.background = "#101318";
     rfb.scaleViewport = true;
@@ -154,14 +161,22 @@ async function start() {
         current.connected = true;
         toolbar.hidden = false;
         status.textContent = "";
+        rate.sample(performance.now());
         probe(current);
-        current.timer = setInterval(() => {
+        current.probeTimer = setInterval(() => {
             if (!document.hidden) probe(current);
-        }, 15000);
+        }, 5000);
+        current.timer = setInterval(() => {
+            if (document.hidden) return;
+            const bps = rate.sample(performance.now());
+            const latency = current.displayLatency === null ? "—" : `${current.displayLatency} ms`;
+            metrics.innerHTML = `↓ ${formatReceiveRate(bps)}<br>往返 ${latency}`;
+        }, 2000);
     });
     rfb.addEventListener("disconnect", event => {
         current.connected = false;
         clearInterval(current.timer);
+        clearInterval(current.probeTimer);
         if (session !== current) return;
         session = null;
         if (current.appleAdaptive?.failed) {
@@ -203,6 +218,12 @@ function syncVisibleHeight() {
 }
 window.visualViewport?.addEventListener("resize", syncVisibleHeight);
 syncVisibleHeight();
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && session?.connected) {
+        session.rate.sample(performance.now());
+        probe(session);
+    }
+});
 link?.addEventListener("change", () => {
     if (session?.connected) Object.assign(session.rfb, desktopQuality(link, session.latency));
 });

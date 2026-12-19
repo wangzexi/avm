@@ -88,3 +88,7 @@ body { padding: 0; }
 #toolbar button { padding: .4rem .6rem; font-size: .875rem; }
 #mouse-buttons { position: absolute; z-index: 2; right: max(.6rem, env(safe-area-inset-right)); bottom: calc(max(.65rem, env(safe-area-inset-bottom)) + 75px); display: grid; grid-template-columns: repeat(2, auto); gap: .3rem; }
 #mouse-buttons button { background: #1b2028d9; touch-action: none; padding: .4rem .55rem; font-size: .85rem; }
+
+#connection-metrics { align-self: center; flex: none; min-width: 4.4rem; padding: 0 .25rem; color: #d3dae2; font-size: .68rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+#toolbar { overflow-x: auto; }
+#toolbar button { flex: none; }

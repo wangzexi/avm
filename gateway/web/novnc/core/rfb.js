@@ -276,7 +276,7 @@ export default class RFB extends EventTargetMixin {
 
         this._gestures = new GestureHandler();
 
-        this._sock = new Websock();
+        this._sock = new Websock(options.onReceive);
         this._sock.on('open', this._socketOpen.bind(this));
         this._sock.on('close', this._socketClose.bind(this));
         this._sock.on('message', this._handleMessage.bind(this));
