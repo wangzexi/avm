@@ -279,8 +279,9 @@ function renderPointer(x, y) {
     if (!canvas) return;
     const bounds = canvas.getBoundingClientRect();
     const area = trackpad.getBoundingClientRect();
-    cursor.style.left = `${bounds.left - area.left + x * Math.max(0, bounds.width - 1)}px`;
-    cursor.style.top = `${bounds.top - area.top + y * Math.max(0, bounds.height - 1)}px`;
+    const px = bounds.left - area.left + x * Math.max(0, bounds.width - 1);
+    const py = bounds.top - area.top + y * Math.max(0, bounds.height - 1);
+    cursor.style.transform = `translate3d(${px}px, ${py}px, 0)`;
 }
 const pad = trackpadController((x, y, buttons) => {
     const rfb = session?.connected && session.rfb;
@@ -288,8 +289,8 @@ const pad = trackpadController((x, y, buttons) => {
     if (!rfb || !canvas) return;
     const bounds = canvas.getBoundingClientRect();
     // noVNC 的鼠标坐标是 canvas 内的 CSS 像素。
-    rfb._sendMouse(x * Math.max(0, bounds.width - 1), y * Math.max(0, bounds.height - 1), buttons);
     renderPointer(x, y);
+    rfb._sendMouse(x * Math.max(0, bounds.width - 1), y * Math.max(0, bounds.height - 1), buttons);
 });
 function setTrackpad(enabled) {
     pad.cancel();
