@@ -256,6 +256,9 @@ export default class RFB extends EventTargetMixin {
         this._decoders[encodings.encodingZRLE] = new ZRLEDecoder();
         this._decoders[encodings.encodingJPEG] = new JPEGDecoder();
         this._decoders[encodings.encodingH264] = new H264Decoder();
+        this._appleAdaptive = options.appleAdaptive || null;
+        this._applePixelMode = null;
+        if (this._appleAdaptive) this._decoders[1011] = this._appleAdaptive;
 
         // NB: nothing that needs explicit teardown should be done
         // before this point, since this can throw an exception
@@ -608,6 +611,8 @@ export default class RFB extends EventTargetMixin {
     _disconnect() {
         Log.Debug(">> RFB.disconnect");
         this._cursor.detach();
+        this._appleAdaptive?.close();
+        this._appleAdaptive = null;
         this._canvas.removeEventListener("gesturestart", this._eventHandlers.handleGesture);
         this._canvas.removeEventListener("gesturemove", this._eventHandlers.handleGesture);
         this._canvas.removeEventListener("gestureend", this._eventHandlers.handleGesture);
@@ -2229,7 +2234,8 @@ export default class RFB extends EventTargetMixin {
         const encs = [];
 
         // In preference order
-        encs.push(encodings.encodingCopyRect);
+        if (this._appleAdaptive && this._fbDepth == 24) encs.push(1011);
+        else encs.push(encodings.encodingCopyRect);
         // Only supported with full depth support
         if (this._fbDepth == 24) {
             if (supportsWebCodecsH264Decode) {
@@ -2974,6 +2980,15 @@ export default class RFB extends EventTargetMixin {
     }
 
     _handleDataRect() {
+        if (this._appleAdaptive) {
+            const mode = this._FBU.encoding === 1011 ? "adaptive" : "standard";
+            if (this._applePixelMode && this._applePixelMode !== mode) {
+                this._appleAdaptive.failed = true;
+                this._fail("Server changed screen encoding during session");
+                return false;
+            }
+            this._applePixelMode = mode;
+        }
         let decoder = this._decoders[this._FBU.encoding];
         if (!decoder) {
             this._fail("Unsupported encoding (encoding: " +

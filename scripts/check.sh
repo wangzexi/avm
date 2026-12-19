@@ -5,7 +5,7 @@ cd "${0:A:h}/.."
 source scripts/dev-build-env.sh
 python3 tests/guest-agent-install.py
 if command -v node >/dev/null; then
-  for test in route-editor tailnet-settings web-manifest web-desktop web-aes; do node tests/$test.js; done
+  for test in route-editor tailnet-settings web-manifest web-desktop web-adaptive web-aes; do node tests/$test.js; done
 else
   echo "skip page tests: no node"
 fi

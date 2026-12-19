@@ -74,7 +74,7 @@ AVM 在主线程通过 Core Graphics 的公开接口 `CGWindowListCreateImage` �
 
 手机连入同一网络后打开设置里显示的网址。在 iPhone 的 Safari 分享菜单选「添加到主屏幕」，若出现「作为网页 App 打开」则开启。在 Android Chrome 菜单选「添加到主屏幕」或「安装应用」。网页提供[应用清单](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)和 AVM 图标，启动时重新连接，不缓存远端桌面供离线查看。
 
-登录后可点「键盘」输入，双指捏合缩放，放大后双指拖动画面。页面在前台每 15 秒测一次到网关的 HTTP 往返时间，结合浏览器提供的网络估算和节流偏好，调整 [noVNC 的画质和压缩参数](https://novnc.com/noVNC/docs/API.html)。网页无法决定来宾实际采用的编码，往返时间也不代表输入到画面刷新的总延迟。
+登录后可点「键盘」输入，双指捏合缩放，放大后双指拖动画面。页面在前台每 15 秒测一次到网关的 HTTP 往返时间，结合浏览器提供的网络估算和节流偏好，调整 [noVNC 的画质和压缩参数](https://novnc.com/noVNC/docs/API.html)。网页无法决定来宾实际采用的编码，往返时间也不代表输入到画面刷新的总延迟。 对 macOS 屏幕共享优先请求苹果的自适应画面编码，并复用 zDesk 的 MIT 解码器在网页解码。模块不能加载时仍使用原有 VNC 编码；这不是视频流。自适应编码和原编码的画质、耗时与流量仍需在真实手机和网络中对照验收。解码器以 Rust 1.100.1 和 wasm-bindgen 0.2.114 构建；可运行 `scripts/check-apple-adaptive.sh` 重建并核对产物。
 
 适配手机时只改这块屏幕的像素尺寸，不新增第二块虚拟显示器。多一块屏幕会让窗口、菜单栏和 Dock 分到两处，用户在手机上找不到窗口，回到主电脑时窗口位置也乱。主电脑上的 AVM 窗口、屏幕共享和网页看到的是同一块屏幕。
 

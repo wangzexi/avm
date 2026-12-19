@@ -41,10 +41,13 @@ func TestWebDesktopHTTPBridge(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 	const origin = "http://100.64.0.1:8080"
-	for path, mime := range map[string]string{"/": "text/html", "/manifest.webmanifest": "application/manifest+json", "/desktop.js": "javascript", "/novnc/core/rfb.js": "javascript", "/icon-192.png": "image/png", "/icon-512.png": "image/png", "/icon-180.png": "image/png"} {
+	for path, mime := range map[string]string{"/": "text/html", "/manifest.webmanifest": "application/manifest+json", "/desktop.js": "javascript", "/apple-adaptive.js": "javascript", "/zdesk/zdesk_apple_adaptive_bg.wasm": "application/wasm", "/novnc/core/rfb.js": "javascript", "/icon-192.png": "image/png", "/icon-512.png": "image/png", "/icon-180.png": "image/png"} {
 		res, err := client.Get(origin + path)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(res.Header.Get("Content-Security-Policy"), "script-src 'self' 'wasm-unsafe-eval'") {
+			t.Fatal("CSP must allow same-origin WebAssembly compilation")
 		}
 		n, err := io.Copy(io.Discard, res.Body)
 		res.Body.Close()

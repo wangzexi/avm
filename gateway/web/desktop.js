@@ -22,11 +22,15 @@ const reconnect = element("reconnect");
 const link = navigator.connection;
 
 let session = null;
+let adaptiveDisabled = false;
 let scale = 1;
 let gesture = null;
 let composing = false;
 let submittedCredentials = null;
 const sentinel = "\u200b";
+// If WebAssembly is unavailable, the connection uses the existing VNC codecs.
+const adaptiveFactory = import("./apple-adaptive.js")
+    .then(module => module.loadAppleAdaptive()).catch(() => null);
 
 function setFit(enabled) {
     fit.setAttribute("aria-pressed", String(enabled));
@@ -84,7 +88,7 @@ async function probe(current) {
     }
 }
 
-function start() {
+async function start() {
     reconnect.hidden = true;
     status.textContent = "正在连接…";
     const id = sessionID(window.crypto);
@@ -92,15 +96,19 @@ function start() {
     url.protocol = "ws:";
     url.searchParams.set("session", id);
 
+    const factory = adaptiveDisabled ? null : await adaptiveFactory;
     let rfb;
+    let appleAdaptive = null;
+    try { appleAdaptive = factory?.() || null; } catch { /* use the standard VNC codecs */ }
     try {
-        rfb = new RFB(screen, url.href, { shared: true });
+        rfb = new RFB(screen, url.href, { shared: true, appleAdaptive });
     } catch {
+        appleAdaptive?.close();
         screen.replaceChildren();
         showDisconnected("无法启动远程桌面。");
         return;
     }
-    const current = { rfb, connected: false, timer: null, error: "", latency: 0 };
+    const current = { rfb, appleAdaptive, connected: false, timer: null, error: "", latency: 0 };
     session = current;
     rfb.background = "#101318";
     rfb.scaleViewport = true;
@@ -156,7 +164,12 @@ function start() {
         clearInterval(current.timer);
         if (session !== current) return;
         session = null;
-        showDisconnected(current.error || (event.detail.clean ? "已断开" : "连接中断，请重试。"));
+        if (current.appleAdaptive?.failed) {
+            adaptiveDisabled = true;
+            showDisconnected("画面优化不可用，请重新连接。");
+        } else {
+            showDisconnected(current.error || (event.detail.clean ? "已断开" : "连接中断，请重试。"));
+        }
     });
 }
 
