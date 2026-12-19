@@ -48,7 +48,16 @@ type webDesktop struct {
 
 func newWebDesktop(ctx context.Context, dial, fitDial func(context.Context) (net.Conn, error)) *webDesktop {
 	files, _ := fs.Sub(desktopFiles, "web")
-	return &webDesktop{ctx: ctx, dial: dial, fitDial: fitDial, files: files, sessions: make(map[string]*desktopWebSession)}
+	d := &webDesktop{ctx: ctx, dial: dial, fitDial: fitDial, files: files, sessions: make(map[string]*desktopWebSession)}
+	context.AfterFunc(ctx, func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.fit != nil {
+			_ = d.fit.Close()
+			d.fit, d.owner = nil, nil
+		}
+	})
+	return d
 }
 
 func (d *webDesktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +106,15 @@ func (d *webDesktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (d *webDesktop) removeSession(id string, s *desktopWebSession) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.sessions, id)
+	if d.owner == s {
+		d.owner = nil
+	}
+}
+
 func (d *webDesktop) bridge(w http.ResponseWriter, r *http.Request, id, peer string) {
 	s := &desktopWebSession{peer: peer}
 	d.mu.Lock()
@@ -107,14 +125,7 @@ func (d *webDesktop) bridge(w http.ResponseWriter, r *http.Request, id, peer str
 	}
 	d.sessions[id] = s
 	d.mu.Unlock()
-	defer func() {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		delete(d.sessions, id)
-		if d.owner == s {
-			_ = d.releaseFit()
-		}
-	}()
+	defer d.removeSession(id, s)
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"binary"}})
 	if err != nil {
 		return
@@ -203,7 +214,7 @@ func (d *webDesktop) resize(w http.ResponseWriter, r *http.Request, id, peer str
 		return
 	}
 	width, height, valid := desktopFitSize(fit.Width, fit.Height)
-	if fit.Mode != "disable" && ((fit.Mode != "enable" && fit.Mode != "update") || !valid) {
+	if fit.Mode != "disable" && (fit.Mode != "enable" || !valid) {
 		http.Error(w, "尺寸请求无效", http.StatusBadRequest)
 		return
 	}

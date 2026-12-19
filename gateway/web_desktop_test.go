@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWebDesktopFitRequiresAuthenticatedOwner(t *testing.T) {
@@ -66,11 +67,11 @@ func TestWebDesktopFitRequiresAuthenticatedOwner(t *testing.T) {
 	d.sessions[first].authenticated = true
 	request(first, "100.64.0.1", same, "enable", 390, 664, http.StatusNoContent)
 	request(second, "100.64.0.2", same, "enable", 620, 480, http.StatusNoContent)
-	request(first, "100.64.0.1", same, "update", 800, 640, http.StatusConflict)
+	request(first, "100.64.0.1", same, "update", 800, 640, http.StatusBadRequest)
 	request(first, "100.64.0.1", same, "disable", 0, 0, http.StatusConflict)
-	request(second, "100.64.0.2", same, "update", 900, 400, http.StatusNoContent)
+	request(second, "100.64.0.2", same, "update", 900, 400, http.StatusBadRequest)
 	request(second, "100.64.0.2", same, "disable", 0, 0, http.StatusNoContent)
-	for _, want := range [][2]uint16{{780, 1328}, {1240, 960}, {1800, 800}, {0, 0}} {
+	for _, want := range [][2]uint16{{780, 1328}, {1240, 960}, {0, 0}} {
 		select {
 		case got := <-frames:
 			if got != want {
@@ -79,6 +80,25 @@ func TestWebDesktopFitRequiresAuthenticatedOwner(t *testing.T) {
 		default:
 			t.Fatalf("missing fit request %v", want)
 		}
+	}
+}
+
+func TestDesktopDisconnectKeepsDisplayFit(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	owner := &desktopWebSession{authenticated: true}
+	d := newWebDesktop(t.Context(), nil, nil)
+	d.sessions["session"] = owner
+	d.owner, d.fit = owner, client
+	d.removeSession("session", owner)
+	if d.owner != nil || d.fit != client || len(d.sessions) != 0 {
+		t.Fatal("disconnect must keep display fit without retaining the session")
+	}
+	_ = server.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	var data [4]byte
+	if _, err := server.Read(data[:]); err == nil {
+		t.Fatal("disconnect unexpectedly changed the display")
 	}
 }
 

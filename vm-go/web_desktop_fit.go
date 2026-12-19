@@ -90,7 +90,7 @@ func listenDesktopFit(root string, display func() (fitDisplay, error)) (func(), 
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		// 进程重启时先恢复前一连接的尺寸，再受理新网关的请求。
+		// 依次处理网关连接，断线时保持最后一次手动设置的尺寸。
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
@@ -120,11 +120,6 @@ func serveDesktopFit(ctx context.Context, conn net.Conn, open func() (fitDisplay
 		active = false
 		return errors.Join(display.resize(oldWidth, oldHeight), display.auto(true))
 	}
-	defer func() {
-		if err := restore(); err != nil {
-			fmt.Fprintln(os.Stderr, "恢复子电脑显示器：", err)
-		}
-	}()
 	var packet [4]byte
 	for ctx.Err() == nil {
 		if _, err := io.ReadFull(conn, packet[:]); err != nil {

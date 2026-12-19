@@ -29,7 +29,7 @@ export function fitController(request, onError) {
                 const size = pending;
                 pending = null;
                 if (!desired && !active) continue;
-                const mode = desired ? (active ? "update" : "enable") : "disable";
+                const mode = desired ? "enable" : "disable";
                 const status = await request({ mode, ...size });
                 if (status === 204) {
                     active = mode !== "disable";

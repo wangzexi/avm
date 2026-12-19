@@ -55,7 +55,10 @@ func TestDesktopFitRestoresDisplay(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Fatal("screen fit service did not release its lease")
 			}
-			want := []string{"size", "false", "780x1328", "1328x780", "1440x900", "true"}
+			want := []string{"size", "false", "780x1328", "1328x780"}
+			if explicit {
+				want = append(want, "1440x900", "true")
+			}
 			if !slices.Equal(calls, want) {
 				t.Fatalf("operations=%v, want %v", calls, want)
 			}
