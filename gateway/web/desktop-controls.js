@@ -118,3 +118,11 @@ export function savedLogin(getStorage) {
         },
     };
 }
+
+export function inputModePreference(getStorage) {
+    const key = "avm.input.trackpad";
+    return {
+        read() { try { return getStorage().getItem(key) === "true"; } catch { return false; } },
+        write(enabled) { try { getStorage().setItem(key, String(enabled)); } catch { /* storage unavailable */ } },
+    };
+}

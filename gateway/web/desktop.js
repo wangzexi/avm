@@ -1,7 +1,7 @@
 import RFB from "/novnc/core/rfb.js";
 import KeyTable from "/novnc/core/input/keysym.js";
 import keysyms from "/novnc/core/input/keysymdef.js";
-import { desktopQuality, fitController, sessionID, trackpadController, receiveRate, formatReceiveRate, savedLogin } from "./desktop-controls.js";
+import { desktopQuality, fitController, sessionID, trackpadController, receiveRate, formatReceiveRate, savedLogin, inputModePreference } from "./desktop-controls.js";
 
 const element = id => document.getElementById(id);
 const status = element("status");
@@ -22,6 +22,7 @@ const typing = element("typing");
 const reconnect = element("reconnect");
 const link = navigator.connection;
 const remembered = savedLogin(() => localStorage);
+const inputMode = inputModePreference(() => localStorage);
 for (const [name, input] of [["username", username], ["password", password]]) {
     const saved = remembered.read(name);
     if (saved !== null) input.value = saved;
@@ -169,6 +170,7 @@ async function start() {
     rfb.addEventListener("connect", () => {
         clearCredentials();
         current.connected = true;
+        setTrackpad(inputMode.read());
         toolbar.hidden = false;
         status.textContent = "";
         rate.sample(performance.now());
@@ -274,11 +276,11 @@ for (const name of ["gesturestart", "gesturemove", "gestureend"]) {
 }
 
 
-function renderPointer(x, y) {
+function renderPointer(x, y, canvasBounds) {
     const canvas = screen.querySelector("canvas");
     if (!canvas) return;
-    const bounds = canvas.getBoundingClientRect();
-    const area = trackpad.getBoundingClientRect();
+    const bounds = canvasBounds || canvas.getBoundingClientRect();
+    const area = viewport.getBoundingClientRect();
     const px = bounds.left - area.left + x * Math.max(0, bounds.width - 1);
     const py = bounds.top - area.top + y * Math.max(0, bounds.height - 1);
     cursor.style.transform = `translate3d(${px}px, ${py}px, 0)`;
@@ -289,15 +291,16 @@ const pad = trackpadController((x, y, buttons) => {
     if (!rfb || !canvas) return;
     const bounds = canvas.getBoundingClientRect();
     // noVNC 的鼠标坐标是 canvas 内的 CSS 像素。
-    renderPointer(x, y);
+    renderPointer(x, y, bounds);
     rfb._sendMouse(x * Math.max(0, bounds.width - 1), y * Math.max(0, bounds.height - 1), buttons);
 });
 function setTrackpad(enabled) {
     pad.cancel();
     trackpad.hidden = !enabled;
+    cursor.toggleAttribute("hidden", !enabled);
     mouseButtons.hidden = !enabled;
     pointerMode.setAttribute("aria-pressed", String(enabled));
-    pointerMode.textContent = enabled ? "直接触控" : "触控板";
+    pointerMode.textContent = enabled ? "鼠标指针" : "屏幕触控";
     if (enabled && session?.connected) {
         const { x, y } = pad.position();
         const canvas = screen.querySelector("canvas");
@@ -308,7 +311,11 @@ function setTrackpad(enabled) {
         }
     }
 }
-pointerMode.addEventListener("click", () => setTrackpad(trackpad.hidden));
+pointerMode.addEventListener("click", () => {
+    const enabled = trackpad.hidden;
+    setTrackpad(enabled);
+    inputMode.write(enabled);
+});
 viewport.addEventListener("pointerdown", event => {
     if (event.pointerType === "touch" && document.activeElement === typing) event.preventDefault();
 });

@@ -132,3 +132,16 @@ test("登录输入实时保存，清空也保留，存储不可用不阻止登�
     assert.doesNotThrow(() => unavailable.write("username", "example"));
     assert.equal(unavailable.read("username"), null);
 });
+
+
+test("触控模式在下次连接恢复，切换后以最新选择为准", async () => {
+    const { inputModePreference } = await controls;
+    const items = new Map();
+    const storage = { getItem: key => items.get(key) ?? null, setItem: (key, value) => items.set(key, value) };
+    assert.equal(inputModePreference(() => storage).read(), false);
+    inputModePreference(() => storage).write(true);
+    assert.equal(inputModePreference(() => storage).read(), true);
+    inputModePreference(() => storage).write(false);
+    assert.equal(inputModePreference(() => storage).read(), false);
+    assert.equal(inputModePreference(() => { throw Error("unavailable"); }).read(), false);
+});
