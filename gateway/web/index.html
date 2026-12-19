@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <meta name="theme-color" content="#101318">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="AVM">
+  <title>子电脑 · AVM</title>
+  <link rel="stylesheet" href="/desktop.css">
+  <script type="module" src="/desktop.js"></script>
+</head>
+<body>
+  <header>
+    <div><h1>子电脑</h1><p id="status" role="status">正在连接…</p></div>
+    <div id="controls" hidden>
+      <button id="keyboard" type="button" aria-pressed="false">键盘</button>
+      <button id="fit" type="button" aria-pressed="false">适配手机屏幕</button>
+      <button id="disconnect" type="button">断开</button>
+    </div>
+  </header>
+  <main>
+    <div id="viewport" aria-label="子电脑画面"><div id="screen"></div></div>
+    <form id="login" hidden>
+      <h2>登录子电脑</h2>
+      <label id="username-label">用户名<input id="username" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label id="password-label">密码<input id="password" type="password" autocomplete="current-password"></label>
+      <button type="submit">登录</button>
+    </form>
+    <button id="reconnect" type="button" hidden>重新连接</button>
+    <textarea id="typing" aria-label="输入到子电脑" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex="-1"></textarea>
+  </main>
+</body>
+</html>

@@ -207,4 +207,13 @@ function testControlSwitches() {
 }
 testControlSwitches();
 
+const web = {...base, enabled: true, state: 'connected', remoteServices: [{name:'SSH', port:22}], webDesktop: true, webDesktopURL:'http://100.64.0.1:8080/'};
+show(web);
+assert.equal(get('webDesktop').checked, true);
+assert.equal(get('webDesktopURL').textContent, web.webDesktopURL);
+show({...web, webDesktopURL:''});
+assert.equal(get('webDesktopURL').textContent, '正在获取网页地址…');
+show({...web, webDesktop:false});
+assert.equal(visible('webDesktopURL'), false);
+assert.equal(get('webDesktopURL').textContent, '');
 console.log('tailnet settings ok');

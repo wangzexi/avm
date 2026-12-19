@@ -12,12 +12,15 @@ import (
 )
 
 type TailnetSettings struct {
-	Enabled bool   `json:"tailnetEnabled"`
-	Exit    bool   `json:"tailnetExit"`
-	Logout  string `json:"tailnetLogout"`
+	WebDesktop bool   `json:"tailnetWebDesktop"`
+	Enabled    bool   `json:"tailnetEnabled"`
+	Exit       bool   `json:"tailnetExit"`
+	Logout     string `json:"tailnetLogout"`
 }
 
 type TailnetStatus struct {
+	WebDesktop      bool     `json:"webDesktop"`
+	WebDesktopURL   string   `json:"webDesktopURL,omitempty"`
 	Enabled         bool     `json:"enabled"`
 	Exit            bool     `json:"exit"`
 	State           string   `json:"state"`
@@ -33,6 +36,8 @@ func SetTailnet(root, op string, on bool) error {
 	switch op {
 	case "join":
 		return SaveSettings(root, map[string]bool{"tailnetEnabled": on})
+	case "web":
+		return SaveSettings(root, map[string]bool{"tailnetWebDesktop": on})
 	case "exit":
 		return SaveSettings(root, map[string]bool{"tailnetExit": on})
 	case "logout":
@@ -40,7 +45,7 @@ func SetTailnet(root, op string, on bool) error {
 		if _, err := rand.Read(id[:]); err != nil {
 			return err
 		}
-		return SaveSettings(root, map[string]any{"tailnetEnabled": false, "tailnetLogout": hex.EncodeToString(id[:])})
+		return SaveSettings(root, map[string]any{"tailnetEnabled": false, "tailnetWebDesktop": false, "tailnetLogout": hex.EncodeToString(id[:])})
 	default:
 		return errors.New("Tailscale 操作无效")
 	}
@@ -53,7 +58,7 @@ func ReadTailnet(root string, running bool) (TailnetStatus, string) {
 	if err := LoadSettings(root, &cfg); err != nil {
 		return TailnetStatus{State: "disabled", Exit: true, Error: "settings_unreadable"}, ""
 	}
-	state := TailnetStatus{Enabled: cfg.Enabled, Exit: cfg.Exit, State: "disabled"}
+	state := TailnetStatus{Enabled: cfg.Enabled, WebDesktop: cfg.WebDesktop, Exit: cfg.Exit, State: "disabled"}
 	_, err := os.Lstat(filepath.Join(root, "tailnet", "tailscaled.state"))
 	state.SavedLogin = err == nil
 	if cfg.Enabled {
@@ -79,7 +84,7 @@ func ReadTailnet(root string, running bool) (TailnetStatus, string) {
 		return state, ""
 	}
 	age := time.Now().Unix() - reported.Updated
-	if age < -5 || age > 10 || reported.Enabled != cfg.Enabled || reported.Exit != cfg.Exit {
+	if age < -5 || age > 10 || reported.Enabled != cfg.Enabled || reported.Exit != cfg.Exit || reported.WebDesktop != cfg.WebDesktop {
 		return state, ""
 	}
 	reported.SavedLogin = state.SavedLogin

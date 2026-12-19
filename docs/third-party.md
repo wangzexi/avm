@@ -38,6 +38,14 @@ AVM 按根目录的 GPL-3.0 许可证发布，Go 网关链接 sing-box。macOS �
 | go4.org/netipx | v0.0.0-20231129151722-fdeea329fbba | BSD-3-Clause | Tailscale 测试的 IP 地址集合 |
 | github.com/go-json-experiment/json | v0.0.0-20260214004413-d219187c3433 | BSD-3-Clause | Tailscale 间接依赖 |
 
+## 网页远程桌面
+
+| 依赖 | 版本 | 许可证 | 用途 |
+| --- | --- | --- | --- |
+| [coder/websocket](https://github.com/coder/websocket) | 1.8.14 | ISC | 网页远程桌面的 WebSocket 连接 |
+| [noVNC](https://github.com/novnc/noVNC/releases/tag/v1.7.0) | 1.7.0 | MPL-2.0，个别文件沿用 BSD | 浏览器 RFB 客户端，附带源码、作者与许可证。`core/crypto/aes.js` 已改用 `aes128.js`（AVM 自写的纯 JS AES-128），原因见[不用 HTTPS](design/remote-access.md#不用-https) |
+| [pako](https://github.com/nodeca/pako) | 1.0.3（noVNC 的 ES 模块版） | MIT | noVNC 内部使用的压缩库 |
+
 ## 规则包和图标
 
 更新脚本从 SagerNet 的 `rule-set` 分支取数据，网关只使用随构建嵌入的文件。表中的日期和提交是仓库原有的导入记录，发版重新拉取时会变化。[规则嵌入](../gateway/rules.go) · [更新脚本](../scripts/update-rules.sh)

@@ -29,6 +29,8 @@ void avmDesktopRun(void);
 void avmRoutingRun(uintptr_t callback, int inDock);
 void avmActivateProcess(int pid);
 void avmDesktopStop(void);
+// 视图属性只能在主线程改，来宾显示器的尺寸重设不受此限。
+void avmDesktopSetAutoDisplay(int enabled);
 void avmDesktopConfirmQuit(void);
 void avmDesktopClosing(int active, int committed);
 void avmDesktopMessage(const char *message);

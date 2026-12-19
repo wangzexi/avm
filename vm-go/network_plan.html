@@ -475,6 +475,9 @@ body.setup > nav, body.setup > .page { display:none !important; }
       <div id="remoteConnection" hidden>
         <div class="row sub"><div><b>连接方式</b></div></div>
         <div id="remoteServices"></div>
+        <div class="row sub"><div><b>网页远程桌面</b><small>使用 Tailscale 的 8080 端口，仅限 Tailscale 内访问，不需要证书。</small>
+          <small id="webDesktopURL" style="user-select:text;-webkit-user-select:text;overflow-wrap:anywhere" hidden></small></div>
+          <input type="checkbox" class="switch" id="webDesktop" aria-label="网页远程桌面"></div>
         <div class="row sub"><div>
           <small id="remoteAddress" class="where" hidden></small>
           <small id="remoteStatus" aria-live="polite"></small>
@@ -1656,6 +1659,12 @@ function showTailnet(state) {
   // 只有加入 Tailscale 后外部设备才连得进来，没加入时整块不出现。
   $('remoteConnection').hidden = !state.enabled || !state.remoteServices?.length;
   if ($('remoteConnection').hidden) return;
+  $('webDesktop').checked = !!state.webDesktop;
+  const webURL = $('webDesktopURL');
+  webURL.hidden = !state.webDesktop;
+  const webText = !state.webDesktop ? '' : !connected ? '等待 Tailscale 连接' :
+    state.webDesktopURL || '正在获取网页地址…';
+  if (webURL.textContent !== webText) webURL.textContent = webText;
   $('remoteServices').replaceChildren(...state.remoteServices.map(({name, port}) => {
     const row = make('div', '', 'row sub'), label = make('div');
     label.append(make('b', name));
@@ -1679,6 +1688,7 @@ function showTailnet(state) {
 }
 const tailnetAction = (name, on) => sendSetting({op:'tailnet', name, on});
 $('tailnetJoin').onchange = e => tailnetAction('join', e.target.checked);
+$('webDesktop').onchange = e => tailnetAction('web', e.target.checked);
 $('tailnetExit').onchange = e => tailnetAction('exit', e.target.checked);
 $('tailnetLogin').onclick = () => tailnetAction('open-login');
 $('tailnetLogout').onclick = $('tailnetForget').onclick = () => tailnetAction('logout');

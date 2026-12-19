@@ -17,6 +17,7 @@ const (
 
 type tailnetRuntimeNode interface {
 	setExit(bool) error
+	setWebDesktop(bool)
 	logout(context.Context) error
 	close()
 	status(tailnetSettings) tailnetStatus
@@ -59,7 +60,7 @@ func (r *tailnetRuntime) stop() {
 
 func (r *tailnetRuntime) step(ctx context.Context, name string) tailnetStatus {
 	cfg, err := readTailnetSettings(r.root)
-	status := tailnetStatus{Enabled: cfg.Enabled, Exit: cfg.Exit, Name: name, State: "disabled"}
+	status := tailnetStatus{Enabled: cfg.Enabled, Exit: cfg.Exit, Name: name, State: "disabled", WebDesktop: cfg.WebDesktop}
 	if err != nil {
 		r.stop()
 		status.Enabled, status.Exit = false, true
@@ -89,6 +90,7 @@ func (r *tailnetRuntime) step(ctx context.Context, name string) tailnetStatus {
 		}
 		r.exit = cfg.Exit
 	}
+	r.node.setWebDesktop(cfg.WebDesktop)
 	if r.exit != cfg.Exit {
 		if err := r.node.setExit(cfg.Exit); err != nil {
 			status = r.node.status(cfg)
@@ -171,9 +173,10 @@ func tailnetProfile(configPath string) string {
 }
 
 type tailnetSettings struct {
-	Enabled bool   `json:"tailnetEnabled"`
-	Exit    bool   `json:"tailnetExit"`
-	Logout  string `json:"tailnetLogout"`
+	Enabled    bool   `json:"tailnetEnabled"`
+	Exit       bool   `json:"tailnetExit"`
+	Logout     string `json:"tailnetLogout"`
+	WebDesktop bool   `json:"tailnetWebDesktop"`
 }
 
 type tailnetStatus struct {
@@ -184,6 +187,8 @@ type tailnetStatus struct {
 	IPs             []string `json:"ips,omitempty"`
 	WaitingApproval bool     `json:"waitingApproval"`
 	LoginURL        string   `json:"loginURL,omitempty"`
+	WebDesktop      bool     `json:"webDesktop"`
+	WebDesktopURL   string   `json:"webDesktopURL,omitempty"`
 	Error           string   `json:"error,omitempty"`
 	Updated         int64    `json:"updated"`
 }

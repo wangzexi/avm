@@ -62,6 +62,7 @@ Tailscale：avm tailnet ...
   avm tailnet on|off                          启用或暂停 Tailscale 接入
   avm tailnet status                          节点、地址、登录与出口批准状态（JSON）
   avm tailnet login-url                       输出当前登录链接
+  avm tailnet web on|off                      网页远程桌面（Tailscale 内的 8080 端口）
   avm tailnet exit on|off                     申请或停止提供出口节点
   avm tailnet logout                          退出登录并关闭接入
 

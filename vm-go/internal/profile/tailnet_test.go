@@ -82,3 +82,20 @@ func TestTailnetStatusRedactsLoginAndIgnoresStaleOrUnsafeLinks(t *testing.T) {
 		t.Fatalf("stale state = %+v link = %q", s, link)
 	}
 }
+
+func TestWebDesktopOptIn(t *testing.T) {
+	root := t.TempDir()
+	for _, step := range []struct {
+		op       string
+		on, want bool
+	}{
+		{"join", true, false}, {"web", true, true}, {"web", false, false}, {"web", true, true}, {"logout", false, false},
+	} {
+		if err := SetTailnet(root, step.op, step.on); err != nil {
+			t.Fatal(err)
+		}
+		if s, _ := ReadTailnet(root, false); s.WebDesktop != step.want {
+			t.Fatalf("%s: %+v", step.op, s)
+		}
+	}
+}

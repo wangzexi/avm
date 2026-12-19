@@ -546,6 +546,17 @@ void avmDesktopMessage(const char *message) {
     });
 }
 
+void avmDesktopSetAutoDisplay(int enabled) {
+    void (^set)(void) = ^{
+        ((VZVirtualMachineView *)desktop.guestView).automaticallyReconfiguresDisplay = enabled != 0;
+    };
+    if ([NSThread isMainThread]) {
+        set();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), set);
+    }
+}
+
 VZVirtualMachineView *avmDesktopGuestView(void) {
     return (VZVirtualMachineView *)desktop.guestView;
 }

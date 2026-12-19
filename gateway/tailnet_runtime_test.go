@@ -10,8 +10,10 @@ import (
 
 type fakeTailnetNode struct {
 	stopped, loggedOut bool
-	exit               bool
+	exit, webDesktop   bool
 }
+
+func (n *fakeTailnetNode) setWebDesktop(on bool) { n.webDesktop = on }
 
 func (n *fakeTailnetNode) setExit(on bool) error { n.exit = on; return nil }
 func (n *fakeTailnetNode) logout(context.Context) error {
@@ -20,7 +22,7 @@ func (n *fakeTailnetNode) logout(context.Context) error {
 }
 func (n *fakeTailnetNode) close() { n.stopped = true }
 func (n *fakeTailnetNode) status(cfg tailnetSettings) tailnetStatus {
-	return tailnetStatus{Enabled: cfg.Enabled, Exit: n.exit, State: "connected"}
+	return tailnetStatus{Enabled: cfg.Enabled, Exit: n.exit, WebDesktop: n.webDesktop, State: "connected"}
 }
 
 func TestTailnetSettingsAndLifecycle(t *testing.T) {
@@ -54,11 +56,15 @@ func TestTailnetSettingsAndLifecycle(t *testing.T) {
 		t.Fatalf("defaults = %+v, started %d", s, started)
 	}
 	configure(`{"clipboard":false,"tailnetEnabled":true}`)
-	if s := step(); !s.Enabled || !s.Exit || started != 1 {
+	if s := step(); !s.Enabled || !s.Exit || s.WebDesktop || started != 1 {
 		t.Fatalf("enabled = %+v, started %d", s, started)
 	}
+	configure(`{"tailnetEnabled":true,"tailnetWebDesktop":true}`)
+	if s := step(); !s.WebDesktop || !s.Exit || started != 1 {
+		t.Fatalf("web desktop = %+v, started %d", s, started)
+	}
 	configure(`{"tailnetEnabled":true,"tailnetExit":false}`)
-	if s := step(); !s.Enabled || s.Exit || node.exit || started != 1 {
+	if s := step(); !s.Enabled || s.Exit || node.exit || s.WebDesktop || started != 1 {
 		t.Fatalf("exit switch = %+v, started %d", s, started)
 	}
 	configure(`{"tailnetEnabled":false,"tailnetLogout":"logout-test"}`)

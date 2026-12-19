@@ -90,6 +90,13 @@ func openDesktop(w vmWindow, requests <-chan struct{}, session func(func(bool)) 
 	done := make(chan struct{})
 	defer close(done)
 	go showNetworkState(w.opts, done)
+	stopFit, err := listenDesktopFit(w.opts.root, func() (fitDisplay, error) {
+		return singleFitDisplay(w)
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "启动子电脑屏幕适配服务：", err)
+		stopFit = func() {}
+	}
 	go func() {
 		for {
 			select {
@@ -113,6 +120,7 @@ func openDesktop(w vmWindow, requests <-chan struct{}, session func(func(bool)) 
 	go func() {
 		err := session(closing)
 		stopScreen()
+		stopFit()
 		finished <- err
 		C.avmDesktopStop()
 	}()

@@ -38,6 +38,7 @@ type tailnetNode struct {
 	sys     *tsd.System
 	backend *ipnlocal.LocalBackend
 	name    string
+	desktop tailnetDesktop
 
 	started   time.Time
 	watchDone chan struct{}
@@ -60,6 +61,7 @@ func startTailnet(ctx context.Context, g *Gateway, dir, name string, advertise b
 	sys.Set(state)
 	var node tailnetNode
 	node.sys, node.gateway, node.name = sys, g, name
+	node.desktop.root = filepath.Dir(dir)
 
 	engine, err := wgengine.NewUserspaceEngine(logger.Discard, wgengine.Config{
 		EventBus: sys.Bus.Get(), SetSubsystem: sys.Set, ControlKnobs: sys.ControlKnobs(),
@@ -165,6 +167,7 @@ func (n *tailnetNode) logout(ctx context.Context) error {
 }
 
 func (n *tailnetNode) close() {
+	n.setWebDesktop(false)
 	if n.stack != nil {
 		n.stack.cancel()
 	}
@@ -203,7 +206,7 @@ func (s *tailnetStack) UpdateNetstackIPs(nm *netmap.NetworkMap) {
 }
 
 func (n *tailnetNode) status(cfg tailnetSettings) tailnetStatus {
-	s := tailnetStatus{Enabled: true, Exit: cfg.Exit, Name: n.name, State: "connecting"}
+	s := tailnetStatus{Enabled: true, Exit: cfg.Exit, Name: n.name, State: "connecting", WebDesktop: cfg.WebDesktop}
 	status := n.backend.StatusWithoutPeers()
 	switch status.BackendState {
 	case ipn.Running.String():
@@ -213,6 +216,11 @@ func (n *tailnetNode) status(cfg tailnetSettings) tailnetStatus {
 		}
 		for _, ip := range status.TailscaleIPs {
 			s.IPs = append(s.IPs, ip.String())
+		}
+		if cfg.WebDesktop {
+			if len(s.IPs) > 0 {
+				s.WebDesktopURL = webDesktopURL(s.IPs[0])
+			}
 		}
 		id := n.stack.identity.Load()
 		s.WaitingApproval = cfg.Exit && (id == nil || !id.approved)
@@ -243,6 +251,14 @@ func (n *tailnetNode) serve(ctx context.Context, conn net.Conn, network string, 
 	host := tailnetEgress(n.stack.host)
 	ctx = context.WithValue(ctx, tailnetEgressKey{}, host)
 	if target == tailnetGuest {
+		if network == "tcp" && dst.Port() == webDesktopPort {
+			if service := n.webDesktop(); service != nil {
+				if n.knownPeer(src) {
+					n.serveWebDesktop(ctx, conn, service)
+				}
+				return
+			}
+		}
 		if network == "tcp" && dst.Port() == tailnetPeerDNSPort {
 			guestConn, handled := n.peerDNS(ctx, conn, src, dst)
 			if handled {

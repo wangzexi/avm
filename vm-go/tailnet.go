@@ -29,10 +29,10 @@ func (c cli) tailnet(args []string) error {
 			return profile.SetTailnet(c.w.root, "join", args[0] == "on")
 		}
 	}
-	if len(args) == 2 && args[0] == "exit" && (args[1] == "on" || args[1] == "off") {
-		return profile.SetTailnet(c.w.root, "exit", args[1] == "on")
+	if len(args) == 2 && (args[0] == "exit" || args[0] == "web") && (args[1] == "on" || args[1] == "off") {
+		return profile.SetTailnet(c.w.root, args[0], args[1] == "on")
 	}
-	return errors.New("用法：avm tailnet on|off|status|login-url|logout 或 avm tailnet exit on|off")
+	return errors.New("用法：avm tailnet on|off|status|login-url|logout 或 avm tailnet exit|web on|off")
 }
 
 var openTailnetLogin = func(link string) error { return exec.Command("/usr/bin/open", link).Run() }
