@@ -13,16 +13,14 @@
   <script type="module" src="/desktop.js"></script>
 </head>
 <body>
-  <nav id="toolbar" hidden aria-label="远程桌面工具"><button id="keyboard" type="button" aria-pressed="false">键盘</button><button id="menu-toggle" type="button" aria-label="打开远程桌面功能" aria-expanded="false" aria-controls="menu">操作</button></nav>
-  <header id="menu" hidden>
-    <p id="status" role="status">正在连接…</p>
-    <div id="controls" hidden>
-      <button id="pointer-mode" type="button" aria-pressed="false">触控板模式</button>
-      <button id="fit" type="button" aria-pressed="false">适配手机屏幕</button>
-    </div>
-  </header>
+  <nav id="toolbar" hidden aria-label="远程桌面工具">
+    <button id="keyboard" type="button" aria-pressed="false">键盘</button>
+    <button id="pointer-mode" type="button" aria-pressed="false">触控板</button>
+    <button id="fit" type="button" aria-pressed="false">适配屏幕</button>
+  </nav>
+  <p id="status" role="status" aria-live="polite"></p>
   <main>
-    <div id="viewport" aria-label="子电脑画面"><div id="screen"></div><div id="trackpad" hidden aria-label="触控板"></div></div>
+    <div id="viewport" aria-label="子电脑画面"><div id="screen"></div><div id="trackpad" hidden aria-label="触控板"><svg id="trackpad-cursor" viewBox="0 0 24 32" width="24" height="32" aria-hidden="true"><path d="M2 1v24l6-6 4 10 4-2-4-10h9z" fill="white" stroke="black" stroke-width="2" stroke-linejoin="round"/></svg></div></div>
     <div id="mouse-buttons" hidden aria-label="鼠标按键">
       <button type="button" data-button="1">左键</button>
       <button type="button" data-button="4">右键</button>

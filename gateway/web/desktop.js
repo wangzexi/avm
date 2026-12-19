@@ -5,20 +5,8 @@ import { desktopQuality, fitController, sessionID, trackpadController } from "./
 
 const element = id => document.getElementById(id);
 const status = element("status");
-const controls = element("controls");
 const toolbar = element("toolbar");
 const mouseButtons = element("mouse-buttons");
-const menu = element("menu");
-const menuToggle = element("menu-toggle");
-function setMenu(open) {
-    menu.hidden = !open;
-    menuToggle.setAttribute("aria-expanded", String(open));
-    menuToggle.setAttribute("aria-label", open ? "关闭远程桌面功能" : "打开远程桌面功能");
-}
-menuToggle.addEventListener("click", () => setMenu(menu.hidden));
-document.addEventListener("pointerdown", event => {
-    if (!menu.hidden && !menu.contains(event.target) && !menuToggle.contains(event.target)) setMenu(false);
-});
 const viewport = element("viewport");
 const screen = element("screen");
 const login = element("login");
@@ -28,6 +16,7 @@ const fit = element("fit");
 const keyboard = element("keyboard");
 const pointerMode = element("pointer-mode");
 const trackpad = element("trackpad");
+const cursor = element("trackpad-cursor");
 const typing = element("typing");
 const reconnect = element("reconnect");
 const link = navigator.connection;
@@ -60,7 +49,6 @@ function clearCredentials() {
 function showDisconnected(message) {
     clearCredentials();
     status.textContent = message;
-    controls.hidden = true;
     toolbar.hidden = true;
     login.hidden = true;
     username.value = password.value = "";
@@ -157,9 +145,8 @@ function start() {
     rfb.addEventListener("connect", () => {
         clearCredentials();
         current.connected = true;
-        controls.hidden = false;
         toolbar.hidden = false;
-        status.textContent = "已连接";
+        status.textContent = "";
         probe(current);
         current.timer = setInterval(() => {
             if (!document.hidden) probe(current);
@@ -195,7 +182,7 @@ fit.addEventListener("click", () => {
     const enabled = fit.getAttribute("aria-pressed") !== "true";
     resetZoom();
     setFit(enabled);
-    status.textContent = "已连接";
+    status.textContent = "";
     session.fit.set(enabled, viewportSize());
 });
 const resized = () => {
@@ -253,20 +240,38 @@ for (const name of ["gesturestart", "gesturemove", "gestureend"]) {
 }
 
 
+function renderPointer(x, y) {
+    const canvas = screen.querySelector("canvas");
+    if (!canvas) return;
+    const bounds = canvas.getBoundingClientRect();
+    const area = trackpad.getBoundingClientRect();
+    cursor.style.left = `${bounds.left - area.left + x * Math.max(0, bounds.width - 1)}px`;
+    cursor.style.top = `${bounds.top - area.top + y * Math.max(0, bounds.height - 1)}px`;
+}
 const pad = trackpadController((x, y, buttons) => {
     const rfb = session?.connected && session.rfb;
     const canvas = screen.querySelector("canvas");
     if (!rfb || !canvas) return;
     const bounds = canvas.getBoundingClientRect();
     // noVNC 的鼠标坐标是 canvas 内的 CSS 像素。
-    rfb._sendMouse(x * bounds.width, y * bounds.height, buttons);
+    rfb._sendMouse(x * Math.max(0, bounds.width - 1), y * Math.max(0, bounds.height - 1), buttons);
+    renderPointer(x, y);
 });
 function setTrackpad(enabled) {
     pad.cancel();
     trackpad.hidden = !enabled;
     mouseButtons.hidden = !enabled;
     pointerMode.setAttribute("aria-pressed", String(enabled));
-    pointerMode.textContent = enabled ? "切换为直接触控" : "触控板模式";
+    pointerMode.textContent = enabled ? "直接触控" : "触控板";
+    if (enabled && session?.connected) {
+        const { x, y } = pad.position();
+        const canvas = screen.querySelector("canvas");
+        if (canvas) {
+            const bounds = canvas.getBoundingClientRect();
+            session.rfb._sendMouse(x * Math.max(0, bounds.width - 1), y * Math.max(0, bounds.height - 1), 0);
+            renderPointer(x, y);
+        }
+    }
 }
 pointerMode.addEventListener("click", () => setTrackpad(trackpad.hidden));
 viewport.addEventListener("pointerdown", event => {
@@ -306,6 +311,10 @@ for (const button of mouseButtons.querySelectorAll("[data-wheel]")) {
     button.addEventListener("pointerdown", event => { event.preventDefault(); pad.wheel(Number(button.dataset.wheel)); });
 }
 
+new ResizeObserver(() => {
+    if (!trackpad.hidden) { const { x, y } = pad.position(); renderPointer(x, y); }
+}).observe(screen);
+
 function sendKey(key, code) {
     if (session?.connected) session.rfb.sendKey(key, code);
 }
@@ -322,7 +331,6 @@ keyboard.addEventListener("pointerdown", event => {
     if (document.activeElement === typing) event.preventDefault();
 });
 keyboard.addEventListener("click", () => {
-    setMenu(false);
     if (document.activeElement === typing) {
         typing.blur();
         return;
