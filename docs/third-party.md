@@ -55,6 +55,7 @@ AVM 按根目录的 GPL-3.0 许可证发布，Go 网关链接 sing-box。macOS �
 | 文件或素材 | 来源 | 许可证 | 用途 |
 | --- | --- | --- | --- |
 | `geosite-cn.srs` | SagerNet/sing-geosite，原记录 `2e7430fc` | GPL-3.0，数据来自 MIT 的 v2fly/domain-list-community | 中国大陆域名 |
+| `geosite-category-ai-!cn.srs` | SagerNet/sing-geosite，原记录 2026-12-08 | 同上 | 兼容旧配置的 AI 服务域名 |
 | `geosite-openai.srs`、`geosite-google-deepmind.srs`、`geosite-anthropic.srs`、`geosite-xai.srs` | SagerNet/sing-geosite，原记录 2026-12-15 | 同上 | ChatGPT、Gemini、Claude、Grok 域名 |
 | `geosite-google.srs`、`geosite-youtube.srs`、`geosite-apple.srs`、`geosite-microsoft.srs`、`geosite-github.srs`、`geosite-telegram.srs`、`geosite-twitter.srs`、`geosite-netflix.srs` | SagerNet/sing-geosite，原记录 2026-12-16 | 同上 | 目标库的常见网站 |
 | `geoip-cn.srs` | SagerNet/sing-geoip，原记录 `66c864fc` | 构建脚本 GPL-3.0，MaxMind GeoLite2 数据 CC BY-SA 4.0，需署名 | 中国大陆 IP 地址 |

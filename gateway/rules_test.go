@@ -119,6 +119,21 @@ func TestStartExitLoadsNestedBundledRuleSets(t *testing.T) {
 	}
 }
 
+func TestLegacyAIRuleSetRemainsAvailable(t *testing.T) {
+	config, err := ParseConfig([]byte(`{"dns":{"rules":[{"rule_set":["avm-geosite-ai"],"server":"avm-dns"}]},"route":{"rules":[{"rule_set":"avm-geosite-ai","outbound":"avm-block"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exit, err := StartExit(context.Background(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exit.Close()
+	if _, ok := exit.instance.Router().RuleSet("avm-geosite-ai"); !ok {
+		t.Fatal("legacy AI rule set is missing")
+	}
+}
+
 func TestBundledRuleSetLoadingRejectsUnknownAndExternalSets(t *testing.T) {
 	const unknown = "avm-geosite-unknown"
 	for _, tc := range []struct {
