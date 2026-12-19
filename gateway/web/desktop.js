@@ -26,7 +26,6 @@ const fit = element("fit");
 const keyboard = element("keyboard");
 const pointerMode = element("pointer-mode");
 const trackpad = element("trackpad");
-const cursor = element("trackpad-cursor");
 const typing = element("typing");
 const reconnect = element("reconnect");
 const link = navigator.connection;
@@ -155,10 +154,6 @@ function start() {
     rfb.addEventListener("connect", () => {
         clearCredentials();
         current.connected = true;
-        current.pointerResize = new ResizeObserver(() => {
-            if (!trackpad.hidden) { const { x, y } = pad.position(); renderPointer(x, y); }
-        });
-        current.pointerResize.observe(screen.querySelector("canvas"));
         controls.hidden = false;
         status.textContent = "已连接";
         probe(current);
@@ -168,7 +163,6 @@ function start() {
     });
     rfb.addEventListener("disconnect", event => {
         current.connected = false;
-        current.pointerResize?.disconnect();
         clearInterval(current.timer);
         clearTimeout(resizeTimer);
         if (session !== current) return;
@@ -187,7 +181,6 @@ login.addEventListener("submit", event => {
     status.textContent = "正在登录…";
 });
 reconnect.addEventListener("click", start);
-element("disconnect").addEventListener("click", () => session?.rfb.disconnect());
 window.addEventListener("pagehide", () => session?.rfb.disconnect());
 window.addEventListener("pageshow", event => {
     if (event.persisted && !session) start();
@@ -256,14 +249,6 @@ for (const name of ["gesturestart", "gesturemove", "gestureend"]) {
 }
 
 
-function renderPointer(x, y) {
-    const canvas = screen.querySelector("canvas");
-    if (!canvas) return;
-    const bounds = canvas.getBoundingClientRect();
-    const area = trackpad.getBoundingClientRect();
-    cursor.style.left = `${bounds.left - area.left + x * bounds.width}px`;
-    cursor.style.top = `${bounds.top - area.top + y * bounds.height}px`;
-}
 const pad = trackpadController((x, y, buttons) => {
     const rfb = session?.connected && session.rfb;
     const canvas = screen.querySelector("canvas");
@@ -271,17 +256,12 @@ const pad = trackpadController((x, y, buttons) => {
     const bounds = canvas.getBoundingClientRect();
     // noVNC 的鼠标坐标是 canvas 内的 CSS 像素。
     rfb._sendMouse(x * bounds.width, y * bounds.height, buttons);
-    renderPointer(x, y);
 });
 function setTrackpad(enabled) {
     pad.cancel();
     trackpad.hidden = !enabled;
     pointerMode.setAttribute("aria-pressed", String(enabled));
     pointerMode.textContent = enabled ? "切换为直接触控" : "触控板模式";
-    if (enabled) {
-        const { x, y } = pad.position();
-        renderPointer(x, y);
-    }
 }
 pointerMode.addEventListener("click", () => setTrackpad(trackpad.hidden));
 trackpad.addEventListener("pointerdown", event => {
@@ -300,9 +280,6 @@ trackpad.addEventListener("pointermove", event => {
 for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     trackpad.addEventListener(name, event => pad.end(event.pointerId, name !== "pointerup"));
 }
-window.addEventListener("resize", () => {
-    if (!trackpad.hidden) { const { x, y } = pad.position(); renderPointer(x, y); }
-});
 
 function sendKey(key, code) {
     if (session?.connected) session.rfb.sendKey(key, code);
