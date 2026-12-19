@@ -6,6 +6,8 @@ import { desktopQuality, fitController, sessionID, trackpadController } from "./
 const element = id => document.getElementById(id);
 const status = element("status");
 const controls = element("controls");
+const toolbar = element("toolbar");
+const mouseButtons = element("mouse-buttons");
 const menu = element("menu");
 const menuToggle = element("menu-toggle");
 function setMenu(open) {
@@ -59,6 +61,7 @@ function showDisconnected(message) {
     clearCredentials();
     status.textContent = message;
     controls.hidden = true;
+    toolbar.hidden = true;
     login.hidden = true;
     username.value = password.value = "";
     typing.blur();
@@ -155,6 +158,7 @@ function start() {
         clearCredentials();
         current.connected = true;
         controls.hidden = false;
+        toolbar.hidden = false;
         status.textContent = "已连接";
         probe(current);
         current.timer = setInterval(() => {
@@ -260,16 +264,18 @@ const pad = trackpadController((x, y, buttons) => {
 function setTrackpad(enabled) {
     pad.cancel();
     trackpad.hidden = !enabled;
+    mouseButtons.hidden = !enabled;
     pointerMode.setAttribute("aria-pressed", String(enabled));
     pointerMode.textContent = enabled ? "切换为直接触控" : "触控板模式";
 }
 pointerMode.addEventListener("click", () => setTrackpad(trackpad.hidden));
+viewport.addEventListener("pointerdown", event => {
+    if (event.pointerType === "touch" && document.activeElement === typing) event.preventDefault();
+});
 trackpad.addEventListener("pointerdown", event => {
     if (!session?.connected) return;
-    if (!event.isPrimary) { pad.cancel(); return; }
     event.preventDefault();
-    trackpad.setPointerCapture(event.pointerId);
-    pad.start(event.pointerId, event.clientX, event.clientY);
+    if (pad.start(event.pointerId, event.clientX, event.clientY)) trackpad.setPointerCapture(event.pointerId);
 });
 trackpad.addEventListener("pointermove", event => {
     if (!trackpad.hasPointerCapture(event.pointerId)) return;
@@ -279,6 +285,25 @@ trackpad.addEventListener("pointermove", event => {
 });
 for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
     trackpad.addEventListener(name, event => pad.end(event.pointerId, name !== "pointerup"));
+}
+
+for (const button of mouseButtons.querySelectorAll("[data-button]")) {
+    const mask = Number(button.dataset.button);
+    button.addEventListener("pointerdown", event => {
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        pad.button(mask, true);
+    });
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        button.addEventListener(name, event => {
+            if (!button.hasPointerCapture(event.pointerId) && name !== "lostpointercapture") return;
+            if (button.dataset.down !== "false") { pad.button(mask, false); button.dataset.down = "false"; }
+        });
+    }
+    button.addEventListener("pointerdown", () => { button.dataset.down = "true"; });
+}
+for (const button of mouseButtons.querySelectorAll("[data-wheel]")) {
+    button.addEventListener("pointerdown", event => { event.preventDefault(); pad.wheel(Number(button.dataset.wheel)); });
 }
 
 function sendKey(key, code) {
@@ -297,6 +322,7 @@ keyboard.addEventListener("pointerdown", event => {
     if (document.activeElement === typing) event.preventDefault();
 });
 keyboard.addEventListener("click", () => {
+    setMenu(false);
     if (document.activeElement === typing) {
         typing.blur();
         return;

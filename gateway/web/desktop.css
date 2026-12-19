@@ -110,3 +110,9 @@ body { padding: 0; }
 #menu { position: fixed; z-index: 3; top: calc(max(.75rem, env(safe-area-inset-top)) + 56px); right: max(.75rem, env(safe-area-inset-right)); width: min(20rem, calc(100vw - 1.5rem)); border: 1px solid var(--line); border-radius: 1rem; box-shadow: 0 4px 20px #0008; }
 #menu #controls { width: 100%; }
 #status { margin: 0; }
+
+#toolbar { position: fixed; z-index: 4; left: 50%; bottom: max(.65rem, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: .4rem; padding: .35rem; border-radius: 1rem; background: #1b2028df; box-shadow: 0 2px 10px #0008; }
+#toolbar #menu-toggle { position: static; width: auto; height: 44px; border-radius: .7rem; padding: .4rem .8rem; box-shadow: none; }
+#menu { top: auto; bottom: calc(max(.65rem, env(safe-area-inset-bottom)) + 66px); right: max(.75rem, env(safe-area-inset-right)); }
+#mouse-buttons { position: absolute; z-index: 2; right: max(.6rem, env(safe-area-inset-right)); bottom: calc(max(.65rem, env(safe-area-inset-bottom)) + 75px); display: grid; grid-template-columns: repeat(2, auto); gap: .3rem; }
+#mouse-buttons button { background: #1b2028d9; touch-action: none; padding: .4rem .55rem; font-size: .85rem; }

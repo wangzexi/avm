@@ -13,17 +13,23 @@
   <script type="module" src="/desktop.js"></script>
 </head>
 <body>
-  <button id="menu-toggle" type="button" aria-label="打开远程桌面功能" aria-expanded="false" aria-controls="menu">☰</button>
+  <nav id="toolbar" hidden aria-label="远程桌面工具"><button id="keyboard" type="button" aria-pressed="false">键盘</button><button id="menu-toggle" type="button" aria-label="打开远程桌面功能" aria-expanded="false" aria-controls="menu">操作</button></nav>
   <header id="menu" hidden>
     <p id="status" role="status">正在连接…</p>
     <div id="controls" hidden>
       <button id="pointer-mode" type="button" aria-pressed="false">触控板模式</button>
-      <button id="keyboard" type="button" aria-pressed="false">键盘</button>
       <button id="fit" type="button" aria-pressed="false">适配手机屏幕</button>
     </div>
   </header>
   <main>
     <div id="viewport" aria-label="子电脑画面"><div id="screen"></div><div id="trackpad" hidden aria-label="触控板"></div></div>
+    <div id="mouse-buttons" hidden aria-label="鼠标按键">
+      <button type="button" data-button="1">左键</button>
+      <button type="button" data-button="4">右键</button>
+      <button type="button" data-wheel="8" aria-label="向上滚动">▲</button>
+      <button type="button" data-button="2">中键</button>
+      <button type="button" data-wheel="16" aria-label="向下滚动">▼</button>
+    </div>
     <form id="login" hidden>
       <h2>登录子电脑</h2>
       <label id="username-label">用户名<input id="username" autocomplete="username" autocapitalize="none" spellcheck="false"></label>

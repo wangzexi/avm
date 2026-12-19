@@ -109,3 +109,19 @@ test("触控板相对移动并在当前位置点击", async () => {
     pad.end(4);
     assert.equal(sent.length, 4);
 });
+
+test("虚拟鼠标支持按住拖动、松开和滚轮", async () => {
+    const { trackpadController } = await controls;
+    const sent = [];
+    const pad = trackpadController((...event) => sent.push(event));
+    pad.button(1, true);
+    assert.equal(pad.start(2, 0, 0), true);
+    pad.move(2, 20, 10, 200, 100);
+    pad.end(2);
+    pad.button(1, false);
+    pad.wheel(16);
+    assert.deepEqual(sent, [[.5, .5, 1], [.6, .6, 1], [.6, .6, 0], [.6, .6, 16], [.6, .6, 0]]);
+    pad.button(4, true);
+    pad.cancel();
+    assert.deepEqual(sent.slice(-2), [[.6, .6, 4], [.6, .6, 0]]);
+});
