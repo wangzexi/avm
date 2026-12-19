@@ -28,46 +28,21 @@ test("高延迟、低带宽和省流量模式降低编码质量", async () => {
     }
 });
 
-test("适配开启时串行发送最新尺寸，关闭时释放", async () => {
+test("适配只响应手动开关，并可在被抢占后关闭", async () => {
     const { fitController } = await controls;
-    const calls = [];
-    let finishEnable;
-    const enabled = new Promise(resolve => { finishEnable = resolve; });
+    const calls = [], errors = [];
     const portrait = { width: 360, height: 640 };
     const landscape = { width: 640, height: 360 };
     const fit = fitController(body => {
         calls.push(body);
-        return body.mode === "enable" ? enabled : 204;
-    }, assert.fail);
-    await fit.resize(portrait);
-    const enabling = fit.set(true, portrait);
-    await fit.resize({ width: 640, height: 380 });
-    await fit.resize(landscape);
-    finishEnable(204);
-    await enabling;
+        return body.mode === "disable" ? 409 : 204;
+    }, (...error) => errors.push(error));
+    await fit.set(true, portrait);
     await fit.set(false, landscape);
-    await fit.resize(portrait);
     assert.deepEqual(calls, [
         { mode: "enable", ...portrait },
-        { mode: "update", ...landscape },
         { mode: "disable", ...landscape },
     ]);
-});
-
-test("适配被另一台设备抢占后不会在转屏时重新抢占", async () => {
-    const { fitController } = await controls;
-    const modes = [];
-    const errors = [];
-    const fit = fitController(({ mode }) => {
-        modes.push(mode);
-        return mode === "update" ? 409 : 204;
-    }, (...error) => errors.push(error));
-    const size = { width: 360, height: 640 };
-    await fit.set(true, size);
-    await fit.resize(size);
-    await fit.resize(size);
-    await fit.set(true, size);
-    assert.deepEqual(modes, ["enable", "update", "enable"]);
     assert.deepEqual(errors, [[409, false]]);
 });
 

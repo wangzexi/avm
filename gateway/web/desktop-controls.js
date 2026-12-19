@@ -53,11 +53,6 @@ export function fitController(request, onError) {
             pending = size;
             return flush();
         },
-        resize(size) {
-            if (!desired) return;
-            pending = size;
-            return flush();
-        },
     };
 }
 

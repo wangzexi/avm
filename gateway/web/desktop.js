@@ -24,7 +24,6 @@ const link = navigator.connection;
 let session = null;
 let scale = 1;
 let gesture = null;
-let resizeTimer = null;
 let composing = false;
 let submittedCredentials = null;
 const sentinel = "\u200b";
@@ -155,7 +154,6 @@ function start() {
     rfb.addEventListener("disconnect", event => {
         current.connected = false;
         clearInterval(current.timer);
-        clearTimeout(resizeTimer);
         if (session !== current) return;
         session = null;
         showDisconnected(current.error || (event.detail.clean ? "已断开" : "连接中断，请重试。"));
@@ -185,14 +183,6 @@ fit.addEventListener("click", () => {
     status.textContent = "";
     session.fit.set(enabled, viewportSize());
 });
-const resized = () => {
-    clearTimeout(resizeTimer);
-    const current = session;
-    if (!current?.connected) return;
-    resizeTimer = setTimeout(() => {
-        if (session === current) current.fit.resize(viewportSize());
-    }, 250);
-};
 function syncVisibleHeight() {
     const view = window.visualViewport;
     if (!view || view.scale !== 1) return;
@@ -200,8 +190,6 @@ function syncVisibleHeight() {
 }
 window.visualViewport?.addEventListener("resize", syncVisibleHeight);
 syncVisibleHeight();
-window.addEventListener("resize", resized);
-new ResizeObserver(resized).observe(viewport);
 link?.addEventListener("change", () => {
     if (session?.connected) Object.assign(session.rfb, desktopQuality(link, session.latency));
 });
