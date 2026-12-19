@@ -16,6 +16,7 @@ const password = element("password");
 const fit = element("fit");
 const keyboard = element("keyboard");
 const pointerMode = element("pointer-mode");
+const touchMode = element("touch-mode");
 const trackpad = element("trackpad");
 const cursor = element("trackpad-cursor");
 const typing = element("typing");
@@ -283,7 +284,8 @@ function renderPointer(x, y, canvasBounds) {
     const area = viewport.getBoundingClientRect();
     const px = bounds.left - area.left + x * Math.max(0, bounds.width - 1);
     const py = bounds.top - area.top + y * Math.max(0, bounds.height - 1);
-    cursor.style.transform = `translate3d(${px}px, ${py}px, 0)`;
+    // SVG 箭头尖端在图形内 (2, 1)，使其对应实际鼠标热点。
+    cursor.style.transform = `translate3d(${px - 1.25}px, ${py - .625}px, 0)`;
 }
 const pad = trackpadController((x, y, buttons) => {
     const rfb = session?.connected && session.rfb;
@@ -296,11 +298,12 @@ const pad = trackpadController((x, y, buttons) => {
 });
 function setTrackpad(enabled) {
     pad.cancel();
+    if (session?.rfb?._cursor) session.rfb._cursor.enabled = !enabled;
     trackpad.hidden = !enabled;
     cursor.toggleAttribute("hidden", !enabled);
     mouseButtons.hidden = !enabled;
     pointerMode.setAttribute("aria-pressed", String(enabled));
-    pointerMode.textContent = enabled ? "鼠标指针" : "屏幕触控";
+    touchMode.setAttribute("aria-pressed", String(!enabled));
     if (enabled && session?.connected) {
         const { x, y } = pad.position();
         const canvas = screen.querySelector("canvas");
@@ -311,11 +314,13 @@ function setTrackpad(enabled) {
         }
     }
 }
-pointerMode.addEventListener("click", () => {
-    const enabled = trackpad.hidden;
-    setTrackpad(enabled);
-    inputMode.write(enabled);
-});
+for (const [button, enabled] of [[touchMode, false], [pointerMode, true]]) {
+    button.addEventListener("click", () => {
+        if ((button.getAttribute("aria-pressed") === "true")) return;
+        setTrackpad(enabled);
+        inputMode.write(enabled);
+    });
+}
 viewport.addEventListener("pointerdown", event => {
     if (event.pointerType === "touch" && document.activeElement === typing) event.preventDefault();
 });

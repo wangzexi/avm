@@ -11,6 +11,7 @@ const useFallback = !supportsCursorURIs || isTouchDevice;
 export default class Cursor {
     constructor() {
         this._target = null;
+        this._enabled = true;
 
         this._canvas = document.createElement('canvas');
 
@@ -35,6 +36,11 @@ export default class Cursor {
             'mousemove': this._handleMouseMove.bind(this),
             'mouseup': this._handleMouseUp.bind(this),
         };
+    }
+
+    set enabled(enabled) {
+        this._enabled = enabled;
+        if (!enabled) this._hideCursor();
     }
 
     attach(target) {
@@ -189,7 +195,7 @@ export default class Cursor {
     }
 
     _showCursor() {
-        if (this._canvas.style.visibility === 'hidden') {
+        if (this._enabled && this._canvas.style.visibility === 'hidden') {
             this._canvas.style.visibility = '';
         }
     }
@@ -204,7 +210,7 @@ export default class Cursor {
     // (i.e. are we over the target, or a child of the target without a
     // different cursor set)
     _shouldShowCursor(target) {
-        if (!target) {
+        if (!this._enabled || !target) {
             return false;
         }
         // Easy case

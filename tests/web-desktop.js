@@ -145,3 +145,36 @@ test("触控模式在下次连接恢复，切换后以最新选择为准", async
     assert.equal(inputModePreference(() => storage).read(), false);
     assert.equal(inputModePreference(() => { throw Error("unavailable"); }).read(), false);
 });
+
+test("单击再按住移动会发送左键拖动，并在结束时松开", async () => {
+    const { trackpadController } = await controls;
+    const sent = [];
+    const pad = trackpadController((...event) => sent.push(event));
+    pad.start(1, 30, 40); pad.end(1);
+    pad.start(2, 30, 40);
+    pad.move(2, 50, 50, 200, 100);
+    pad.end(2);
+    assert.deepEqual(sent, [[.5, .5, 1], [.5, .5, 0], [.5, .5, 1], [.6, .6, 1], [.6, .6, 0]]);
+});
+
+test("双指轻点是右键，移动或取消不触发", async () => {
+    const { trackpadController } = await controls;
+    const sent = [];
+    const pad = trackpadController((...event) => sent.push(event));
+    pad.start(1, 20, 30); pad.start(2, 40, 30); pad.end(1); pad.end(2);
+    assert.deepEqual(sent, [[.5, .5, 4], [.5, .5, 0]]);
+    pad.start(3, 10, 10); pad.start(4, 30, 10); pad.move(4, 60, 10, 200, 100); pad.end(4); pad.end(3);
+    pad.start(5, 10, 10); pad.start(6, 30, 10); pad.end(5, true); pad.end(6);
+    assert.equal(sent.length, 2);
+});
+
+test("再次按住不移动时也按下左键，取消会松开", async () => {
+    const { trackpadController } = await controls;
+    const sent = [];
+    const pad = trackpadController((...event) => sent.push(event));
+    pad.start(1, 30, 40); pad.end(1);
+    pad.start(2, 30, 40);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    pad.end(2, true);
+    assert.deepEqual(sent, [[.5, .5, 1], [.5, .5, 0], [.5, .5, 1], [.5, .5, 0]]);
+});

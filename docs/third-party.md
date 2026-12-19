@@ -43,7 +43,7 @@ AVM 按根目录的 GPL-3.0 许可证发布，Go 网关链接 sing-box。macOS �
 | 依赖 | 版本 | 许可证 | 用途 |
 | --- | --- | --- | --- |
 | [coder/websocket](https://github.com/coder/websocket) | 1.8.14 | ISC | 网页远程桌面的 WebSocket 连接 |
-| [noVNC](https://github.com/novnc/noVNC/releases/tag/v1.7.0) | 1.7.0 | MPL-2.0，个别文件沿用 BSD | 浏览器 RFB 客户端，附带源码、作者与许可证。`core/crypto/aes.js` 已改用 `aes128.js`（AVM 自写的纯 JS AES-128），原因见[不用 HTTPS](design/remote-access.md#不用-https)；`core/rfb.js` 增加自适应画面解码器接口，`core/websock.js` 统计接收字节 |
+| [noVNC](https://github.com/novnc/noVNC/releases/tag/v1.7.0) | 1.7.0 | MPL-2.0，个别文件沿用 BSD | 浏览器 RFB 客户端，附带源码、作者与许可证。`core/crypto/aes.js` 已改用 `aes128.js`（AVM 自写的纯 JS AES-128），原因见[不用 HTTPS](design/remote-access.md#不用-https)；`core/rfb.js` 增加自适应画面解码器接口，`core/websock.js` 统计接收字节，`core/util/cursor.js` 控制指针显示 |
 | [zDesk](https://github.com/andrewtheguy/zdesk) | a7cf947 | MIT | 复用苹果屏幕共享自适应画面解码器，源码位于 `third_party/zdesk-apple-adaptive`；浏览器包位于 `gateway/web/zdesk` |
 | [wasm-bindgen](https://github.com/wasm-bindgen/wasm-bindgen) | 0.2.114 | MIT 或 Apache-2.0 | 生成自适应解码器的网页绑定，许可证随网页资源提供 |
 | [pako](https://github.com/nodeca/pako) | 1.0.3（noVNC 的 ES 模块版） | MIT | noVNC 内部使用的压缩库 |
