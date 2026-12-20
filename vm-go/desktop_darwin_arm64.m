@@ -298,6 +298,10 @@ static NSButton *toolbarButton(NSString *symbol, NSString *title, SEL action) {
 }
 
 - (BOOL)windowShouldClose:(NSWindow *)sender {
+    if (sender == self.networkPlanPanel) {
+        avmDesktopAction(self.callback, avmActionCloseSettings, NULL);
+        return YES;
+    }
     if (!self.quitAlert && !self.quitting)
         avmDesktopAction(self.callback, avmActionRequestQuit, NULL);
     return NO;
