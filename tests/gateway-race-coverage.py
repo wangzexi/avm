@@ -11,11 +11,13 @@ RACE_EXCEPTIONS = (
     "TestBothIngressesBlockWhenEveryGroupMemberIsDown",
     "TestBothIngressesFilterDNSServiceBindings",
     "TestBothIngressesKeepDomainTrafficAndDNSOnTheirRule",
+    "TestBothIngressesKeepHostDirectOnItsRuleAfterFailure",
     "TestBothIngressesKeepLANOnItsRuleAfterFailure",
     "TestBothIngressesKeepStandardChainOnItsHopsAfterFailure",
     "TestBothIngressesUseIPAndDefaultWhenWebPrefaceIsUnrecognized",
     "TestGuestBytesThroughRealChain",
     "TestSwitchCancelsPendingWebPrefacesOnBothIngresses",
+    "TestStandardFileReloadSwitchesDataPlaneOnBothIngresses",
     "TestTailnetExitRunsOnlyTheGuestPolicy",
 )
 

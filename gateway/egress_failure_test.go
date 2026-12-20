@@ -294,6 +294,29 @@ func TestBothIngressesKeepHostDirectOnItsRuleAfterFailure(t *testing.T) {
 	checkDataEgressFailure(t, exit, policyTarget, attempts.direct, attempts.fallback, true)
 }
 
+func TestHostDirectFailureDoesNotFallBack(t *testing.T) {
+	exit, attempts := startFailurePolicy(t, fmt.Sprintf(`{
+		"avm_allow_host_direct":true,
+		"outbounds":[%s,{"type":"direct","tag":"avm-host-direct"}],
+		"route":{"rules":[{"port":12345,"outbound":"avm-host-direct"}],"final":"ordinary"}
+	}`, ordinaryTestOutbound))
+	client, server := net.Pipe()
+	defer client.Close()
+	go exit.route(context.Background(), server, M.ParseSocksaddr("10.77.0.2:1234"), M.ParseSocksaddr("203.0.113.9:12345"))
+	_ = client.SetReadDeadline(time.Now().Add(patience))
+	if _, err := client.Read(make([]byte, 1)); err == nil {
+		t.Error("失败的直连线路返回了数据")
+	} else if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+		t.Fatalf("直连线路没有关闭：%v", err)
+	}
+	if got := attempts.direct.take(); !slices.Equal(got, []string{"tcp4 203.0.113.9:12345"}) {
+		t.Errorf("直连线路请求 = %v", got)
+	}
+	if got := attempts.fallback.take(); len(got) != 0 {
+		t.Errorf("普通线路收到请求：%v", got)
+	}
+}
+
 func checkDataEgressFailure(t *testing.T, exit *SingExit, target netip.Addr, selected, fallback *egressAttempts, direct bool) {
 	t.Helper()
 	_, clients := policyClientsFor(t, exit, target)
