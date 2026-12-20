@@ -106,12 +106,12 @@ defaults write "$updates" AutomaticallyInstallMacOSUpdates -bool false
 
 # macOS 可能因名称冲突给 Bonjour 名加后缀。
 for name in ComputerName LocalHostName HostName; do
-	if ! scutil --set "$name" AVM; then
-		printf '首启名称设置失败，无法将 %s 设为 AVM\n' "$name"
+	if ! scutil --set "$name" avm; then
+		printf '首启名称设置失败，无法将 %s 设为 avm\n' "$name"
 	elif ! actual=$(scutil --get "$name"); then
 		printf '首启名称校验失败，无法读回 %s\n' "$name"
-	elif [ "$actual" != AVM ]; then
-		printf '首启名称校验失败，%s 应为 AVM，读回为 "%s"\n' "$name" "$actual"
+	elif [ "$actual" != avm ]; then
+		printf '首启名称校验失败，%s 应为 avm，读回为 "%s"\n' "$name" "$actual"
 	else
 		printf '首启名称校验通过，%s 为 %s\n' "$name" "$actual"
 	fi

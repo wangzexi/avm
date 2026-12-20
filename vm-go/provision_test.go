@@ -22,9 +22,9 @@ func TestFirstBootSetsAndVerifiesGuestNames(t *testing.T) {
 	script := string(firstbootScript)
 	for _, want := range []string{
 		`for name in ComputerName LocalHostName HostName; do`,
-		`scutil --set "$name" AVM`,
+		`scutil --set "$name" avm`,
 		`scutil --get "$name"`,
-		`[ "$actual" != AVM ]`,
+		`[ "$actual" != avm ]`,
 		`rm -f "$daemon"`,
 	} {
 		if !strings.Contains(script, want) {
