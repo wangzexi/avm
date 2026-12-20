@@ -7,7 +7,7 @@ require (
 	github.com/miekg/dns v1.1.72
 	github.com/sagernet/gvisor v0.0.0-20250811.0-sing-box-mod.1
 	github.com/sagernet/quic-go v0.59.0-sing-box-mod.4
-	github.com/sagernet/sing v0.8.11
+	github.com/sagernet/sing v0.8.12
 	github.com/sagernet/sing-box v1.13.14
 	github.com/sagernet/tailscale v1.92.4-sing-box-1.13-mod.7
 	go4.org/netipx v0.0.0-20231129151722-fdeea329fbba

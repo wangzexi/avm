@@ -416,6 +416,55 @@ func TestSwitchCancelsPendingWebPrefacesOnBothIngresses(t *testing.T) {
 	}
 }
 
+// 保留无 gVisor 的竞态覆盖；完整双入口路径由下面的端到端测试验证。
+func TestDNSChainUsesBothHopsAndFailsClosed(t *testing.T) {
+	for _, failed := range []string{"first", "last"} {
+		t.Run(failed, func(t *testing.T) {
+			first := startSocks(t)
+			last := startSocksWithTarget(t, func(_ string, conn net.Conn) { servePolicyDNS(conn) })
+			fallback := startSocksWithTarget(t, func(_ string, conn net.Conn) { servePolicyDNS(conn) })
+			first.remap = last.addr
+			lastNode := strings.TrimSuffix(planTestSOCKS(t, last.addr, "last"), "}") + `,"detour":"first"}`
+			exit := startPolicy(t, fmt.Sprintf(`{
+		"outbounds":[%s,%s,%s],
+		"route":{"final":"ordinary"},
+		"dns":{"servers":[
+			{"type":"tcp","tag":"chain-dns","server":"127.0.0.1","detour":"last"},
+			{"type":"tcp","tag":"default-dns","server":"127.0.0.1","detour":"ordinary"}],
+			"rules":[{"domain_suffix":"chain.example","server":"chain-dns"}],"final":"default-dns"}
+	}`, planTestSOCKS(t, first.addr, "first"), lastNode, planTestSOCKS(t, fallback.addr, "ordinary")))
+			query := func(name string) (*dns.Msg, error) {
+				return resolveDNS(context.Background(), exit, "", new(dns.Msg).SetQuestion(name, dns.TypeA))
+			}
+			if reply, err := query("live.chain.example."); err != nil || len(reply.Answer) != 1 {
+				t.Fatalf("双跳 DNS: %v, %v", reply, err)
+			}
+			if got := first.seen(); !slices.Equal(got, []string{last.addr}) {
+				t.Fatalf("第一跳请求 = %v", got)
+			}
+			if got := last.seen(); !slices.Equal(got, []string{"127.0.0.1:53"}) {
+				t.Fatalf("第二跳请求 = %v", got)
+			}
+			hop := first
+			if failed == "last" {
+				hop = last
+			}
+			if err := hop.listener.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if reply, err := query("failed.chain.example."); err == nil {
+				t.Fatalf("%s 跳失效后仍得到答复：%v", failed, reply)
+			}
+			if got := fallback.seen(); len(got) != 0 {
+				t.Fatalf("失败的 DNS 请求进入默认线路：%v", got)
+			}
+			if reply, err := query("ordinary.example."); err != nil || len(reply.Answer) != 1 {
+				t.Fatalf("默认线路对照：%v, %v", reply, err)
+			}
+		})
+	}
+}
+
 func TestBothIngressesKeepStandardChainOnItsHopsAfterFailure(t *testing.T) {
 	_ = listenTestLoopback(t, "tcp4", "127.0.0.1:0")
 	const dnsTarget = "127.0.0.1:53"

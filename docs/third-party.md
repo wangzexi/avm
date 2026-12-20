@@ -31,7 +31,7 @@ AVM 按根目录的 GPL-3.0 许可证发布，Go 网关链接 sing-box。macOS �
 | --- | --- | --- | --- |
 | github.com/sagernet/sing-box | v1.13.14 | GPL-3.0-or-later | 嵌入的代理、路由和 DNS 核心 |
 | github.com/miekg/dns | v1.1.72 | BSD-3-Clause | DNS 消息编解码 |
-| github.com/sagernet/sing | v0.8.11 | GPL-3.0-or-later | sing-box 基础库 |
+| github.com/sagernet/sing | v0.8.12 | GPL-3.0-or-later | sing-box 基础库 |
 | github.com/sagernet/gvisor | v0.0.0-20250811.0-sing-box-mod.1 | Apache-2.0 | 用户态 TCP/IP 栈 |
 | github.com/sagernet/tailscale | v1.92.4-sing-box-1.13-mod.7 | BSD-3-Clause | WireGuard 隧道、ACL 与 Tailscale 登录 |
 | github.com/sagernet/quic-go | v0.59.0-sing-box-mod.4 | MIT | QUIC 支持，网关端到端测试也直接使用 |

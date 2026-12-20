@@ -236,6 +236,39 @@ func TestMagicDNSPTRUsesOnlyHostLAN(t *testing.T) {
 	}
 }
 
+// 不经过虚拟网卡也验证局域网出口失败时不会落到普通线路。
+func TestLANRouteFailureDoesNotFallBack(t *testing.T) {
+	for _, route := range []string{"office", "host"} {
+		t.Run(route, func(t *testing.T) {
+			exit, attempts := startFailurePolicy(t, fmt.Sprintf(`{
+				"avm_lan_route":%q,"outbounds":[%s,{"type":"socks","tag":"office","server":"127.0.0.1","server_port":2}],
+				"route":{"rules":[{"ip_cidr":"192.168.50.7/32","outbound":"ordinary"}],"final":"ordinary"}
+			}`, route, ordinaryTestOutbound))
+			selected := attempts.lan
+			want := "tcp 192.168.50.7:12345"
+			if route == "host" {
+				selected = attempts.direct
+				want = "tcp4 192.168.50.7:12345"
+			}
+			client, server := net.Pipe()
+			defer client.Close()
+			go exit.route(context.Background(), server, M.ParseSocksaddr("10.77.0.2:1234"), M.ParseSocksaddr("192.168.50.7:12345"))
+			_ = client.SetReadDeadline(time.Now().Add(patience))
+			if _, err := client.Read(make([]byte, 1)); err == nil {
+				t.Error("失败的局域网线路返回了数据")
+			} else if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+				t.Fatalf("局域网连接没有关闭：%v", err)
+			}
+			if got := selected.take(); !slices.Equal(got, []string{want}) {
+				t.Errorf("选中线路请求 = %v，想要 %s", got, want)
+			}
+			if got := attempts.fallback.take(); len(got) != 0 {
+				t.Errorf("普通线路收到请求：%v", got)
+			}
+		})
+	}
+}
+
 func TestBothIngressesKeepLANOnItsRuleAfterFailure(t *testing.T) {
 	for _, route := range []string{"office", "host"} {
 		t.Run(route, func(t *testing.T) {
