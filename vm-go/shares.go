@@ -93,7 +93,7 @@ while [ $# -ge 2 ]; do
 		failed=1
 		continue
 	fi
-	if /sbin/mount_nfs -o "vers=3,tcp,port=$port,mountport=$port,locallocks,hard,intr,nobrowse,actimeo=1,rsize=1048576,wsize=1048576" "host:$export/$name" "$d"; then
+	if /sbin/mount_nfs -o "vers=4,tcp,port=$port,hard,intr,nobrowse,actimeo=1,rsize=1048576,wsize=1048576" "host:$export/$name" "$d"; then
 		[ "$d" = "$HOME/Desktop" ] && finder=1
 	else
 		failed=1

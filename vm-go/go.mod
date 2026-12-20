@@ -26,3 +26,5 @@ require (
 
 // v0.59.0 会引入当前离线构建缓存未提供的 x/net 与 x/text 版本。
 exclude golang.org/x/crypto v0.59.0
+
+replace github.com/willscott/go-nfs => ../third_party/go-nfs

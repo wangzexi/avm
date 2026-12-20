@@ -27,9 +27,14 @@ type handler struct {
 	files  *FS
 	export string
 	disk   string
+	// v4 is where an NFSv4 client starts, whatever path it is mounting.
+	v4 gate
 }
 
 func (h handler) Mount(_ context.Context, _ net.Conn, request nfs.MountRequest) (nfs.MountStatus, billy.Filesystem, []nfs.AuthFlavor) {
+	if string(request.Dirpath) == "/" {
+		return nfs.MountStatusOk, h.v4, []nfs.AuthFlavor{nfs.AuthFlavorNull}
+	}
 	// The guest mounts each folder separately, at <export>/<name>.
 	if name, ok := strings.CutPrefix(string(request.Dirpath), h.export+"/"); ok {
 		if view := h.files.view(name); view != nil {
@@ -69,7 +74,7 @@ func Serve(files *FS, disk string) (*Server, error) {
 		return nil, err
 	}
 	export := "/" + rand.Text()
-	h := handler{helpers.NewNullAuthHandler(files), files, export, disk}
+	h := handler{helpers.NewNullAuthHandler(files), files, export, disk, gate{files, export}}
 	go nfs.Serve(listener, helpers.NewCachingHandler(h, 1<<20))
 	return &Server{listener.Addr().(*net.TCPAddr).Port, export, listener}, nil
 }

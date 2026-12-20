@@ -134,7 +134,7 @@ func (f *FS) Lstat(name string) (os.FileInfo, error) {
 		}
 		return renamed{info, path.Base(name)}, nil
 	}
-	return root.Lstat(rest)
+	return inDir(root, rest, func(dir *os.Root, name string) (os.FileInfo, error) { return dir.Lstat(name) })
 }
 
 func (f *FS) Stat(name string) (os.FileInfo, error) { return f.Lstat(name) }
@@ -156,19 +156,19 @@ func (f *FS) ReadDir(name string) ([]os.FileInfo, error) {
 		}
 		return entries, nil
 	}
-	dir, err := root.Open(rest)
+	opened, err := root.Open(rest)
 	if err != nil {
 		return nil, err
 	}
-	defer dir.Close()
-	found, err := dir.Readdirnames(-1)
+	defer opened.Close()
+	found, err := opened.Readdirnames(-1)
 	if err != nil && err != io.EOF {
 		return nil, err
 	}
 	slices.Sort(found)
 	for _, entry := range found {
 		// An entry removed since the listing is skipped.
-		if info, err := root.Lstat(path.Join(rest, entry)); err == nil {
+		if info, err := inDir(root, path.Join(rest, entry), func(dir *os.Root, name string) (os.FileInfo, error) { return dir.Lstat(name) }); err == nil {
 			entries = append(entries, info)
 		}
 	}
@@ -186,7 +186,9 @@ func (f *FS) OpenFile(name string, flag int, perm os.FileMode) (billy.File, erro
 		return nil, err
 	}
 	// O_NONBLOCK keeps a named pipe from stalling the server.
-	opened, err := root.OpenFile(rest, flag|syscall.O_NONBLOCK, perm.Perm())
+	opened, err := inDir(root, rest, func(dir *os.Root, name string) (*os.File, error) {
+		return dir.OpenFile(name, flag|syscall.O_NONBLOCK, perm.Perm())
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -211,6 +213,9 @@ func (f *FS) Rename(from, to string) error {
 	if root != other {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
 	}
+	// A directory that moves takes the ones below it along.
+	dirs.forget(root, oldName)
+	dirs.forget(root, newName)
 	return root.Rename(oldName, newName)
 }
 
@@ -219,7 +224,9 @@ func (f *FS) Remove(name string) error {
 	if err != nil {
 		return err
 	}
-	return root.Remove(rest)
+	dirs.forget(root, rest)
+	_, err = inDir(root, rest, func(dir *os.Root, name string) (struct{}, error) { return struct{}{}, dir.Remove(name) })
+	return err
 }
 
 func (f *FS) MkdirAll(name string, perm os.FileMode) error {
@@ -251,7 +258,8 @@ func (f *FS) Chmod(name string, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return root.Chmod(rest, mode)
+	_, err = inDir(root, rest, func(dir *os.Root, name string) (struct{}, error) { return struct{}{}, dir.Chmod(name, mode) })
+	return err
 }
 
 // Ownership stays with the host user.
@@ -263,7 +271,10 @@ func (f *FS) Chtimes(name string, accessed, modified time.Time) error {
 	if err != nil {
 		return err
 	}
-	return root.Chtimes(rest, accessed, modified)
+	_, err = inDir(root, rest, func(dir *os.Root, name string) (struct{}, error) {
+		return struct{}{}, dir.Chtimes(name, accessed, modified)
+	})
+	return err
 }
 
 func (f *FS) Join(parts ...string) string { return path.Join(parts...) }

@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/willscott/go-nfs-client/nfs"
 	"github.com/willscott/go-nfs-client/nfs/rpc"
@@ -312,4 +314,115 @@ func TestOneFolderCanBeMountedByItself(t *testing.T) {
 	if _, err := desk.Stat("a.txt"); err == nil {
 		t.Error("still readable after being switched off")
 	}
+}
+
+// An NFSv4 client starts at "/": nothing is listed there and only the export
+// exists, so the export stays the password it is for v3.
+func TestV4RootShowsOnlyTheExport(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "docs", "a.txt"), "a")
+	f := &FS{}
+	if err := f.Set([]Folder{{filepath.Join(dir, "docs"), true}}); err != nil {
+		t.Fatal(err)
+	}
+	g := gate{f, "/secret"}
+	if list, err := g.ReadDir("/"); err != nil || len(list) != 0 {
+		t.Fatalf("root lists %v, %v", list, err)
+	}
+	if _, err := g.Lstat("/guess"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a wrong name: %v", err)
+	}
+	if _, err := g.Lstat("/guess/docs/a.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a wrong export: %v", err)
+	}
+	if list, err := g.ReadDir("/secret"); err != nil || len(list) != 1 || list[0].Name() != "docs" {
+		t.Fatalf("export lists %v, %v", list, err)
+	}
+	if info, err := g.Lstat("/secret/docs/a.txt"); err != nil || info.Size() != 1 {
+		t.Fatalf("file: %v, %v", info, err)
+	}
+	if err := g.Remove("/secret"); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("removing the export: %v", err)
+	}
+	if _, err := g.OpenFile("/secret/docs/b.txt", os.O_RDWR|os.O_CREATE, 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Looking a name up in a directory that was opened a moment ago must still
+// show what changed: at once for what the guest does through here, within
+// dirLife for what happens on the host.
+func TestKeptDirectoriesFollowChanges(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "docs", "sub", "a.txt"), "a")
+	f := &FS{}
+	if err := f.Set([]Folder{{filepath.Join(dir, "docs"), true}}); err != nil {
+		t.Fatal(err)
+	}
+	view := f.view("docs")
+	if _, err := view.Lstat("sub/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := view.Rename("sub", "moved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := view.Lstat("moved/a.txt"); err != nil {
+		t.Fatalf("after the guest renamed the directory: %v", err)
+	}
+	if _, err := view.Lstat("sub/a.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("old name after the guest renamed the directory: %v", err)
+	}
+	if err := view.Remove("moved/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := view.Lstat("moved/a.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("after the guest removed the file: %v", err)
+	}
+	// The host renames a directory the guest has just looked into.
+	write(t, filepath.Join(dir, "docs", "moved", "b.txt"), "b")
+	if _, err := view.Lstat("moved/b.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "docs", "moved"), filepath.Join(dir, "docs", "host")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(dirLife + 50*time.Millisecond)
+	if _, err := view.Lstat("host/b.txt"); err != nil {
+		t.Fatalf("host renamed directory: %v", err)
+	}
+	if _, err := view.Lstat("moved/b.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("old name after the host renamed the directory: %v", err)
+	}
+}
+
+// Many goroutines using, retiring and closing kept directories at the same
+// time must not race or use a closed one.
+func TestKeptDirectoriesAreSafeToShare(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < dirKeep+20; i++ {
+		write(t, filepath.Join(dir, "docs", strconv.Itoa(i), "f"), "x")
+	}
+	f := &FS{}
+	if err := f.Set([]Folder{{filepath.Join(dir, "docs"), true}}); err != nil {
+		t.Fatal(err)
+	}
+	view := f.view("docs")
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for n := 0; n < 600; n++ {
+				i := (n*7 + g*13) % (dirKeep + 20)
+				if _, err := view.Lstat(strconv.Itoa(i) + "/f"); err != nil {
+					t.Error(err)
+					return
+				}
+				if n%100 == 0 {
+					time.Sleep(dirLife)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

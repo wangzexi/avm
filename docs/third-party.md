@@ -18,7 +18,7 @@ AVM 按根目录的 GPL-3.0 许可证发布，Go 网关链接 sing-box。macOS �
 | golang.org/x/image | v0.46.0 | BSD-3-Clause | MyGo 间接依赖 |
 | golang.org/x/net | v0.59.0 | BSD-3-Clause | MyGo 间接依赖 |
 | golang.org/x/text | v0.43.0 | BSD-3-Clause | MyGo 间接依赖 |
-| github.com/willscott/go-nfs | v0.1.0 | Apache-2.0 | 文件共享的 NFSv3 服务 |
+| github.com/willscott/go-nfs | v0.1.0（本仓库 `third_party/go-nfs`，有改动） | Apache-2.0 | 文件共享的 NFSv4 服务，改动见该目录的 `AVM-CHANGES.md` |
 | github.com/go-git/go-billy/v5 | v5.9.2 | Apache-2.0 | NFS 文件系统接口 |
 | github.com/willscott/go-nfs-client | v0.0.0-20261119163802-435f28074572 | BSD-2-Clause | NFS XDR 编码 |
 | github.com/rasky/go-xdr | v0.0.0-20170124162913-1a41d1a06c93 | ISC | NFS XDR 解码 |
