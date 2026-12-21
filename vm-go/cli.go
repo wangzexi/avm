@@ -219,11 +219,7 @@ func (c cli) advanced(args []string) error {
 		if err != nil {
 			return err
 		}
-		if version == "" {
-			fmt.Fprintln(c.out, "已经是最新版本", update.Version())
-		} else {
-			fmt.Fprintln(c.out, "已更新到", version)
-		}
+		fmt.Fprintln(c.out, updateMessage(version, pendingVersion()))
 		return nil
 	case name == "delete":
 		return c.delete(args[1:])

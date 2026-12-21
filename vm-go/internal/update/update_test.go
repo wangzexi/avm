@@ -222,3 +222,22 @@ func TestKeepsOldApplicationWhenReleaseIsBad(t *testing.T) {
 		})
 	}
 }
+
+func TestPendingIsInstalledButNotRunning(t *testing.T) {
+	_, bundle := release(t, nil)
+	running := version
+	t.Cleanup(func() { version = running })
+	for _, c := range []struct{ running, installed, want string }{
+		{"1.0.0", "1.1.0", "1.1.0"}, // 已更新，进程还是旧的
+		{"1.1.0", "1.1.0", ""},      // 正在运行的就是已安装的
+		{"1.2.0", "1.1.0", ""},      // 磁盘上更旧时不提示
+	} {
+		version = c.running
+		if err := os.WriteFile(filepath.Join(bundle, "Contents", "Resources", "version"), []byte(c.installed), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := Pending(bundle); got != c.want {
+			t.Errorf("running %s, installed %s: Pending = %q, want %q", c.running, c.installed, got, c.want)
+		}
+	}
+}

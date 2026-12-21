@@ -1719,7 +1719,7 @@ function showSettings(value) {
   $('microphone').checked = value.microphone;
   showControls(value);
   $('machine').hidden = $('danger').hidden = !value.guest;
-  $('version').textContent = value.updatable ? value.version : '开发版';
+  $('version').textContent = !value.updatable ? '开发版' : value.pending ? `${value.version}（${value.pending} 已安装，重新打开应用后生效）` : value.version;
   $('update').hidden = !value.updatable;
   for (const [id, now, min, max] of [['cpus', value.cpus, value.minCpus, value.maxCpus], ['memory', value.memory, value.minMemory, value.maxMemory]]) {
     Object.assign($(id), {min, max});

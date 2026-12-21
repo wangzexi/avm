@@ -63,6 +63,8 @@ type settingsState struct {
 	Version       string       `json:"version"`
 	// Updatable is false for a build that was not published as a release.
 	Updatable bool `json:"updatable"`
+	// Pending is a newer version already installed that starts with the next launch.
+	Pending string `json:"pending"`
 	// Guest is false for a profile with nothing installed.
 	Guest bool `json:"guest"`
 	// DataDir holds the guest and the settings, ImageDir the macOS installer.
@@ -99,6 +101,7 @@ func readSettingsState(root, home string) (settingsState, error) {
 		return state, err
 	}
 	_, state.Updatable = update.Release()
+	state.Pending = pendingVersion()
 	state.MaxCPUs, state.MaxMemory = cores, largestGuestMemory(memory)
 	if state.Folders, err = listShares(root, home); err != nil {
 		return state, err

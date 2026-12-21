@@ -66,6 +66,15 @@ func Installed(bundle string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// Pending is the version waiting on disk when it is newer than the running one,
+// which takes effect once the application is opened again, and "" otherwise.
+func Pending(bundle string) string {
+	if installed := Installed(bundle); Newer(installed, version) {
+		return installed
+	}
+	return ""
+}
+
 // Update installs the latest release if it is newer than what is on disk, and
 // returns the version it installed.
 func (s Source) Update(ctx context.Context, bundle string) (string, error) {
