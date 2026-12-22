@@ -103,7 +103,9 @@ func TestPlanBuildsParallelFullChainsAndExplicitHostRoute(t *testing.T) {
 
 func TestPlanImportsBase64SubscriptionWithoutChangingTLSName(t *testing.T) {
 	input := "vless://12345678-1234-4234-9234-123456789012@edge.example:443?type=tcp&security=reality&pbk=test&fp=chrome&sni=tls.example#HK\n" +
-		"vless://12345678-1234-4234-9234-123456789012@edge.example:443?type=ws#unsupported"
+		"vless://12345678-1234-4234-9234-123456789012@edge.example:443?type=grpc#unsupported\n" +
+		"anytls://pw@edge.example:443?type=ws#unsupported\n" +
+		"vless://12345678-1234-4234-9234-123456789012@edge.example:443?type=ws&security=tls&path=%2Fabc&host=web.example&sni=web.example#WS"
 	result, skipped := ParseSubscription(context.Background(), base64.StdEncoding.EncodeToString([]byte(input)),
 		func(_ context.Context, host string) (string, error) {
 			if host != "edge.example" {
@@ -111,7 +113,14 @@ func TestPlanImportsBase64SubscriptionWithoutChangingTLSName(t *testing.T) {
 			}
 			return "192.0.2.1", nil
 		})
-	if len(result) != 1 || skipped != 1 || result[0].Name != "HK" ||
+	if len(result) == 2 && result[1].Name == "WS" {
+		ws, _ := result[1].Dial["transport"].(map[string]any)
+		if ws["type"] != "ws" || ws["path"] != "/abc" || ws["headers"].(map[string]any)["Host"] != "web.example" {
+			t.Fatalf("ws transport: %v", result[1].Dial)
+		}
+		result = result[:1]
+	}
+	if len(result) != 1 || skipped != 2 || result[0].Name != "HK" ||
 		result[0].Dial["server"] != "192.0.2.1" || result[0].Dial["tls"].(map[string]any)["server_name"] != "tls.example" {
 		t.Fatalf("import: %v, skipped %d", result, skipped)
 	}

@@ -110,49 +110,23 @@ func (w *routingWindow) handle(action int, input string) error {
 	return nil
 }
 
-// probe measures one rule. The page includes its rules when they have not been
-// applied yet, and the route they describe is tried instead of the live one.
+// probe measures one node from the list, or the nodes of a subscription; the
+// results reach the page like any other.
 func (w *routingWindow) probe(input string) {
 	var request struct {
-		ID    string               `json:"id"`
-		Node  string               `json:"node"`
-		Rules map[string]plan.Rule `json:"rules"`
+		Node  string   `json:"node"`
+		Nodes []string `json:"nodes"`
 	}
 	if len(input) > 64<<10 || json.Unmarshal([]byte(input), &request) != nil {
 		return
 	}
 	if request.Node != "" {
-		// One node from the list; its result reaches the page like any other.
-		w.measureNodes(false, request.Node)
-		return
+		request.Nodes = append(request.Nodes, request.Node)
 	}
-	var result reading
-	message := ""
-	if request.ID == plan.LAN {
-		// The page only asks while that route is direct.
-		result = routerDelay()
-	} else if request.Rules == nil {
-		result = w.probeApplied(request.ID)
-	} else if tried, err := w.probeDraft(request.ID, request.Rules); err != nil {
-		message = err.Error()
-	} else {
-		result = tried
+	// No IDs would mean every node to measureNodes.
+	if len(request.Nodes) > 0 {
+		w.measureNodes(false, request.Nodes...)
 	}
-	if request.ID != plan.LAN && result.Sites != nil {
-		w.mu.Lock()
-		layout := w.body
-		if request.Rules != nil {
-			layout.Rules = request.Rules
-		}
-		lead := layout.LeadOf(plan.LAN)
-		direct := isDirect(layout.Rules[lead])
-		w.mu.Unlock()
-		// Local network sharing this row is measured with it, last among the sites.
-		if lead == request.ID && direct {
-			result.Sites = append(result.Sites, routerDelay().MS)
-		}
-	}
-	send(map[string]any{"action": C.avmActionProbe, "probe": request.ID, "ms": result.MS, "sites": result.Sites, "message": message})
 }
 
 // savedHash identifies the saved configuration; a missing one hashes as empty
@@ -529,9 +503,6 @@ func (w *routingWindow) publish(action int, message string) {
 			payload["message"] = err.Error()
 		}
 		payload["exits"], payload["pending"], payload["delays"] = w.exits, w.pending, w.delays
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		payload["router"] = routerAddress(ctx)
 		payload["atDefault"] = w.body.IsDefault(w.exits, w.delays)
 		// The links themselves never reach the page.
 		payload["subscriptions"] = w.body.Listed()

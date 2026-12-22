@@ -93,7 +93,7 @@ type Preset struct {
 
 type Sample struct {
 	Name string `json:"name"`
-	URL  string `json:"-"`
+	URL  string `json:"url"`
 }
 
 // Presets 定义目的地的匹配条件与默认归属。ChatGPT、Gemini 和 UDP 默认随 Claude，

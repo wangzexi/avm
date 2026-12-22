@@ -528,7 +528,7 @@ func (c cli) route(args []string) error {
 	// One still in the library has no route to switch or measure; set places it.
 	if args[0] != "set" {
 		if groups, err := c.w.body.Layout(); err == nil && !slices.ContainsFunc(groups, func(g plan.Group) bool { return slices.Contains(g.Modules, id) }) {
-			return errors.New("这个目的地还在目标库，会按图上已有规则匹配。用 route set 给它单独配置线路")
+			return errors.New("这个目的地还在「目标」栏，会按图上已有规则匹配。用 route set 给它单独配置线路")
 		}
 	}
 	if id == plan.LAN && !saved {

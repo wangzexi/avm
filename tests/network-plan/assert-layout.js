@@ -36,7 +36,7 @@ let markers = null;
 if (custom) {
   const id = 'custom-office', label = `.mod[data-id=${id}]`;
   const waiting = select('#library ' + label);
-  check(visible(waiting) && waiting.textContent === '公司内网', '目标库缺少可见的自定义目的地');
+  check(visible(waiting) && waiting.textContent === '公司内网', '「目标」栏缺少可见的自定义目的地');
   check(!select('#canvas ' + label), '拖放前自定义目的地已在线路图上');
   const drop = select('#canvas section.rule[data-rule=other]')?.previousElementSibling;
   if (waiting && drop?.classList.contains('rowgap')) {
@@ -50,7 +50,7 @@ if (custom) {
     const placed = select('#canvas ' + label), row = placed?.closest('.rule');
     check(visible(placed) && placed.textContent === '公司内网' && row?.dataset.rule === id &&
       row.nextElementSibling?.nextElementSibling?.dataset.rule === 'other', '拖放后自定义目的地未在「其他」之前单独成行');
-    check(!select('#library ' + label), '拖放后自定义目的地仍留在目标库');
+    check(!select('#library ' + label), '拖放后自定义目的地仍留在「目标」栏');
     check(placed && getComputedStyle(placed, '::before').backgroundColor === color, '拖放前后自定义目的地颜色不一致');
     check(row?.textContent.includes('阻断'), '新放置的自定义目的地应等待配置线路');
   } else {
@@ -73,15 +73,15 @@ if (custom) {
     .map(stage => all(stage, '.chip').map(chip => chip.dataset.id));
   check(JSON.stringify(stages) === JSON.stringify([['demo-a', 'demo-b'], ['manual']]),
     'Claude 行的节点和跳数不符 ' + JSON.stringify(stages));
-  check(select('#ruleShelf .listhead span')?.textContent === '目标库', '目标库标题不符');
+  check(select('#ruleShelf .listhead span')?.textContent === '目标', '目标标题不符');
   const library = all(document, '#library .mod');
-  check(library.length > 0, '目标库没有渲染任何标签');
+  check(library.length > 0, '「目标」栏没有渲染任何标签');
   const grok = library.find(label => label.dataset.id === 'grok');
-  check(visible(grok) && grok.textContent === 'Grok', '目标库缺少可见的 Grok');
+  check(visible(grok) && grok.textContent === 'Grok', '「目标」栏缺少可见的 Grok');
   const placed = new Set(expected.flatMap(([, row]) => row.map(([id]) => id)));
   const waiting = fixture.presets.filter(preset => !placed.has(preset.id)).map(({id, name}) => [id, name]);
   check(JSON.stringify(library.map(label => [label.dataset.id, label.textContent])) === JSON.stringify(waiting),
-    '目标库与未放到分流图上的预设不符');
+    '「目标」栏与未放到分流图上的预设不符');
   check(select('#nodes details[open] summary .name')?.textContent === '示例订阅', '示例订阅分组未展开');
   check(all(document, '#nodes .node').length === fixture.nodes.length, '节点列表数量不符');
   const udp = select('#canvas .mod[data-id=udp]');

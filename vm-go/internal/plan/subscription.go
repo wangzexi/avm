@@ -88,12 +88,17 @@ func parseNode(line string) (Node, string, error) {
 		return Node{}, "", bad
 	}
 	q := u.Query()
-	if transport := q.Get("type"); transport != "" && transport != "tcp" {
+	transport := q.Get("type")
+	if transport != "" && transport != "tcp" && transport != "ws" {
 		return Node{}, "", bad
 	}
 	kind := u.Scheme
 	user := u.User.Username()
 	if user == "" {
+		return Node{}, "", bad
+	}
+	// 网关只有这两种协议能走 WebSocket，写给别的协议会让整份配置被拒绝。
+	if transport == "ws" && kind != "vless" && kind != "trojan" {
 		return Node{}, "", bad
 	}
 	o := map[string]any{"type": kind, "server_port": port}
@@ -143,6 +148,16 @@ func parseNode(line string) (Node, string, error) {
 			tls["reality"] = map[string]any{"enabled": true, "public_key": q.Get("pbk"), "short_id": q.Get("sid")}
 		}
 		o["tls"] = tls
+	}
+	if transport == "ws" {
+		ws := map[string]any{"type": "ws", "path": q.Get("path")}
+		if ws["path"] == "" {
+			ws["path"] = "/"
+		}
+		if host := q.Get("host"); host != "" {
+			ws["headers"] = map[string]any{"Host": host}
+		}
+		o["transport"] = ws
 	}
 	name := strings.TrimSpace(u.Fragment)
 	if name == "" || len(name) > 120 {

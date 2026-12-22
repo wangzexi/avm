@@ -58,7 +58,7 @@ func (c cli) destination(args []string) error {
 		if asJSON {
 			return c.json(d)
 		}
-		_, err = fmt.Fprintf(c.out, "已添加 %s（%s），可在线路页的目标库找到。\n", d.Name, d.ID)
+		_, err = fmt.Fprintf(c.out, "已添加 %s（%s），可在线路页的「目标」栏找到。\n", d.Name, d.ID)
 		return err
 
 	case len(args) == 2 && args[0] == "remove":

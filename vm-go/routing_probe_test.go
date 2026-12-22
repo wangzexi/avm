@@ -4,51 +4,14 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"local.avm/vm/internal/plan"
-	"local.avm/vm/internal/profile"
 )
-
-func TestProbeRunsOnlyWhileTheSavedConfigurationIsApplied(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "singbox.json")
-	data := []byte(`{"outbounds":[]}`)
-	status := fmt.Sprintf(`{"state":"loaded","applied_hash":"%s","updated":%d,"instance":"test","revision":1}`, profile.Hash(data), time.Now().Unix())
-	write := func(name, content string) {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("singbox.json", string(data))
-	write("gateway-status.json", status)
-	w := &routingWindow{root: root, gateway: "/gateway", config: path}
-	ran := false
-	run := func() bool { ran = false; return w.whileApplied(func() { ran = true }) }
-	if !run() || !ran {
-		t.Fatal("applied configuration was not probed")
-	}
-	if w.whileApplied(func() {
-		write("gateway-status.json", strings.Replace(status, `"revision":1`, `"revision":2`, 1))
-	}) {
-		t.Fatal("a result from the previous revision was accepted")
-	}
-	write("singbox.json", `{"changed":true}`)
-	if run() || ran {
-		t.Fatal("probed an unapplied configuration")
-	}
-	write("singbox.json", string(data))
-	write("gateway-status.json", fmt.Sprintf(`{"state":"blocked","updated":%d,"instance":"test","revision":2}`, time.Now().Unix()))
-	if run() || ran {
-		t.Fatal("probed a blocked gateway")
-	}
-}
 
 func TestParseCountry(t *testing.T) {
 	for body, want := range map[string]string{
@@ -63,21 +26,6 @@ func TestParseCountry(t *testing.T) {
 		if got := parseCountry(body); got != want {
 			t.Errorf("%q: got %q, want %q", body, got, want)
 		}
-	}
-}
-
-func TestParseSamplesMarksMissingAndRefusedSites(t *testing.T) {
-	// Parallel transfers finish out of order; 000 means no answer at all.
-	got := parseSamples("2 1 0 403 0.250\n0 0 0 200 0.010\n1 0 0 200 0.040\n0 1 0 200 0.0004\n1 1 28 200 8.001\n3 0 0 200 0.030\n7 1 0 200 1\nnoise\n", 4)
-	if fmt.Sprint(got) != "[1 -1 250 -1]" {
-		t.Fatal(got)
-	}
-}
-
-func TestSampleDelayIsTheSecondVisit(t *testing.T) {
-	// Both visits of each sample report; the later one is kept.
-	if times := parseSamples("0 0 0 200 0.500\n0 1 0 200 0.030\n", 1); times[0] != 30 {
-		t.Error(times)
 	}
 }
 
